@@ -2,6 +2,23 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.16.0 (2026-11-28)
+
+Cycles get a goal, a planner and a burn-up chart, and the backlog can be put in order by hand.
+
+- **Cycle goal:** a cycle has a goal, a sentence or two on why it's worth doing. It shows on the cycle page, and you can edit it there.
+- **Cycle planner:** a cycle page has a backlog pane and a cycle pane, so you can plan a cycle by moving items into it, and it can suggest a plan from the backlog.
+- **Burn-up chart:** the cycle page draws how much work was committed and how much is done over the days of the cycle.
+- **Velocity:** the Cycles tab shows each cycle's velocity in story points, from the cycles that are already over.
+- **Frozen cycles:** a completed cycle keeps its commitment and result, frozen the first time it's read with items in it. Later changes to its items or estimates don't rewrite it, or the velocity planned from it.
+- **Backlog order:** work items list in backlog order, and can be reordered by dragging a board card or from a row's Move menu, which has Move to top and one-step moves. The order is one across all states of a project.
+- **Current cycle on the board:** the board can be filtered to the current cycle.
+- **Module points:** a module's page totals its work items' story points.
+- **Labels in lists:** module and cycle lists show each item's label chips.
+- **MCP tools:** agents can set and list a work item's labels, and reorder work items with `update_work_item`.
+
+Upgrading runs three database changes automatically: they add a goal to cycles, a backlog order to work items and a table that holds the frozen results of completed cycles. Existing cycles start with no goal. Existing work items keep the order the board showed them in, most recently changed first. Completed cycles with items are frozen the first time they're read. Back up first, as the README describes.
+
 ## 0.15.0 (2026-11-28)
 
 Work items get labels and story point estimates, and creating them takes fewer steps.
