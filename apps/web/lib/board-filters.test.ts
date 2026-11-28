@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+	ALL_CYCLES,
 	CURRENT_CYCLE,
+	effectiveBoardFilters,
 	isFiltered,
 	matchesFilters,
 	parseBoardFilters,
@@ -256,6 +258,39 @@ describe("current cycle filter", () => {
 	test("survives the URL and counts as a filter", () => {
 		expect(parseBoardFilters(bookmark).cycle).toBe(CURRENT_CYCLE);
 		expect(isFiltered(parseBoardFilters(bookmark))).toBe(true);
+	});
+});
+
+describe("board that opens on the current cycle", () => {
+	const sprints = [
+		issue("SPR-1", { cycleId: "sprint-1" }),
+		issue("SPR-2", { cycleId: "sprint-2" }),
+		issue("SPR-3"),
+	];
+
+	test("with no cycle chosen, shows the cycle running now", () => {
+		const filters = effectiveBoardFilters({}, true);
+		expect(filters.cycle).toBe(CURRENT_CYCLE);
+		expect(shown(filters, sprints, "sprint-2")).toEqual(["SPR-2"]);
+	});
+
+	test("leaves a board that doesn't open on the current cycle alone", () => {
+		expect(effectiveBoardFilters({}, false)).toEqual({});
+		expect(shown({}, sprints, "sprint-2")).toEqual(["SPR-1", "SPR-2", "SPR-3"]);
+	});
+
+	test("an explicit cycle choice wins over the default", () => {
+		expect(effectiveBoardFilters({ cycle: "none" }, true).cycle).toBe("none");
+	});
+
+	test("All cycles shows every item and isn't a filter", () => {
+		const filters = { cycle: ALL_CYCLES };
+		expect(shown(filters, sprints, "sprint-2")).toEqual([
+			"SPR-1",
+			"SPR-2",
+			"SPR-3",
+		]);
+		expect(isFiltered(filters)).toBe(false);
 	});
 });
 

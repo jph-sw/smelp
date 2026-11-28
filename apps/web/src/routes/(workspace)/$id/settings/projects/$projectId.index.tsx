@@ -1,5 +1,9 @@
 import type { tables } from "@smelp/db";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import * as v from "valibot";
@@ -25,6 +29,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/ui/popover";
+import { Switch } from "#/components/ui/switch";
 import { toast } from "#/components/ui/toast";
 import { useAppForm } from "#/hooks/form";
 import { usePageTitle } from "#/hooks/use-page-title";
@@ -146,6 +151,58 @@ function ProjectDetailsForm({
 				</form.AppForm>
 			</fieldset>
 		</form>
+	);
+}
+
+function BoardDefaultCycleCard({
+	project,
+	disabled,
+}: {
+	project: tables["project"];
+	disabled: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const { mutate, isPending } = useMutation({
+		mutationFn: (opensOnCurrentCycle: boolean) =>
+			updateProject({
+				projectId: project.id,
+				boardOpensOnCurrentCycle: opensOnCurrentCycle,
+			}),
+		onSuccess: () =>
+			Promise.all([
+				queryClient.invalidateQueries({ queryKey: ["project", project.id] }),
+				queryClient.invalidateQueries({
+					queryKey: ["projects", project.workspaceId],
+				}),
+			]),
+		onError: (error) => toastError(error),
+	});
+
+	return (
+		<Card>
+			<CardContent>
+				<div className="flex w-full items-center justify-between gap-4">
+					<div>
+						<h3
+							id="board-default-cycle-label"
+							className="text-sm font-semibold"
+						>
+							Open the board on the current cycle
+						</h3>
+						<p className="text-card-foreground/70">
+							A board opened with no cycle chosen shows the running cycle. "All
+							cycles" still shows every work item.
+						</p>
+					</div>
+					<Switch
+						aria-labelledby="board-default-cycle-label"
+						checked={project.boardOpensOnCurrentCycle === 1}
+						disabled={disabled || isPending}
+						onCheckedChange={(on) => mutate(on)}
+					/>
+				</div>
+			</CardContent>
+		</Card>
 	);
 }
 
@@ -323,6 +380,10 @@ function RouteComponent() {
 				key={project.id}
 				project={project}
 				disabled={isArchived}
+			/>
+			<BoardDefaultCycleCard
+				project={project}
+				disabled={isArchived || !canManage}
 			/>
 			<BoardBackgroundCard project={project} disabled={isArchived} />
 			<Card>

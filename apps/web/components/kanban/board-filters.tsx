@@ -2,6 +2,7 @@ import type { ProjectMember, tables } from "@smelp/db";
 import { useEffect, useState } from "react";
 import { useDebounce } from "#/hooks/use-debounce";
 import {
+	ALL_CYCLES,
 	type BoardFilters,
 	CURRENT_CYCLE,
 	DUE_FILTERS,
@@ -82,9 +83,11 @@ export function BoardFilterBar({
 	labels,
 	shownCount,
 	totalCount,
+	opensOnCurrentCycle,
 }: {
 	filters: BoardFilters;
 	onChange: (filters: BoardFilters) => void;
+	opensOnCurrentCycle: boolean;
 	members: ProjectMember[];
 	states: tables["state"][];
 	modules: { id: string; name: string }[];
@@ -185,8 +188,13 @@ export function BoardFilterBar({
 				{cycles.length > 0 && (
 					<FilterSelect
 						label="Filter by cycle"
-						value={filters.cycle}
-						onChange={(cycle) => onChange({ ...filters, cycle })}
+						value={filters.cycle === ALL_CYCLES ? undefined : filters.cycle}
+						onChange={(cycle) =>
+							onChange({
+								...filters,
+								cycle: cycle ?? (opensOnCurrentCycle ? ALL_CYCLES : undefined),
+							})
+						}
 						items={[
 							{ label: "All cycles", value: ALL },
 							{
@@ -229,7 +237,9 @@ export function BoardFilterBar({
 					<Button
 						variant="ghost"
 						className="shrink-0"
-						onClick={() => onChange({})}
+						onClick={() =>
+							onChange(opensOnCurrentCycle ? { cycle: ALL_CYCLES } : {})
+						}
 					>
 						Clear
 					</Button>

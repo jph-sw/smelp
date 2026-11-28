@@ -17,6 +17,7 @@ import { ProjectHeader } from "#/components/project/project-header";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	CURRENT_CYCLE,
+	effectiveBoardFilters,
 	isFiltered,
 	matchesFilters,
 	parseBoardSearch,
@@ -67,7 +68,11 @@ function RouteComponent() {
 	);
 	usePageTitle(project.name);
 	const search = Route.useSearch();
-	const { view, sort, ...filters } = search;
+	const { view, sort, ...urlFilters } = search;
+	const filters = effectiveBoardFilters(
+		urlFilters,
+		project.boardOpensOnCurrentCycle === 1,
+	);
 	const navigate = Route.useNavigate();
 
 	useEffect(() => {
@@ -204,6 +209,7 @@ function RouteComponent() {
 				cycles={cycles}
 				labels={labels}
 				shownCount={shownCount}
+				opensOnCurrentCycle={project.boardOpensOnCurrentCycle === 1}
 				totalCount={issues.length}
 			/>
 			{isFiltered(filters) && shownCount === 0 && (
