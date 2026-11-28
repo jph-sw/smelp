@@ -852,7 +852,7 @@ describe("states", () => {
 		await admin.client.state.update({ id: current.id, isDefault: true });
 	});
 
-	test("deleting moves its work items to the chosen state", async () => {
+	test("deleting moves its work items to the chosen state and logs each move", async () => {
 		const target = first(await statesOf(OTHER_PROJECT));
 		const doomed = await admin.client.state.create({
 			projectId: OTHER_PROJECT,
@@ -860,19 +860,38 @@ describe("states", () => {
 			color: "#000000",
 			group: "started",
 		});
-		const issue = await admin.client.issue.create({
-			...newIssue(),
-			projectId: OTHER_PROJECT,
-			state: doomed.id,
-		});
+		const issues = await Promise.all(
+			[1, 2].map(() =>
+				admin.client.issue.create({
+					...newIssue(),
+					projectId: OTHER_PROJECT,
+					state: doomed.id,
+				}),
+			),
+		);
 
 		await admin.client.state.delete({
 			id: doomed.id,
 			moveToStateId: target.id,
 		});
+		await Bun.sleep(30);
 
-		const moved = await admin.client.issue.find({ issueId: issue.id });
-		expect(moved.state).toBe(target.id);
+		for (const issue of issues) {
+			const moved = await admin.client.issue.find({ issueId: issue.id });
+			expect(moved.state).toBe(target.id);
+			const activity = await admin.client.activity.findForIssue({
+				issueId: issue.id,
+			});
+			expect(activity.map((entry) => entry.action)).toEqual([
+				"created",
+				"status_changed",
+			]);
+			expect(activity[1]).toMatchObject({
+				oldValue: doomed.id,
+				newValue: target.id,
+				actorName: admin.displayName,
+			});
+		}
 	});
 
 	test("can't move work items to itself or another project", async () => {
