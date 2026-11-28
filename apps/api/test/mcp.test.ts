@@ -197,7 +197,10 @@ test("lists the tools an agent works with", async () => {
 		"create_work_item",
 		"create_workspace",
 		"get_work_item",
+		"list_cycle_work_items",
+		"list_cycles",
 		"list_labels",
+		"list_modules",
 		"list_my_work_items",
 		"list_projects",
 		"list_states",
@@ -512,6 +515,82 @@ describe("working on an item", () => {
 			after: one,
 		});
 		expect(refused.isError).toBe(true);
+	});
+});
+
+describe("planning cycles and modules", () => {
+	const CYCLES = "MCC";
+	const day = (offset: number) =>
+		new Date(Date.now() + offset * 24 * 60 * 60 * 1000)
+			.toISOString()
+			.slice(0, 10);
+	let planner: User;
+	let plannerAgent: Client;
+
+	type CycleListing = {
+		name: string;
+		status: string;
+		progress: { total: number; points: { total: number } };
+	};
+	beforeAll(async () => {
+		planner = await createUser("Planner");
+		plannerAgent = await connect(planner.token);
+		const workspace = await value(plannerAgent, "create_workspace", {
+			name: "Planning",
+		});
+		for (const key of [CYCLES, "MNC"]) {
+			await value(plannerAgent, "create_project", {
+				workspace: workspace.id,
+				key,
+				name: `Planning ${key}`,
+			});
+		}
+		const cycles = [
+			{ name: "Sprint 1", startDate: day(-20), endDate: day(-8) },
+			{ name: "Sprint 2", startDate: day(-7), endDate: day(6), goal: "Ship" },
+			{ name: "Sprint 3", startDate: day(7), endDate: day(20) },
+			{ name: "Hardening", startDate: day(21), endDate: day(27) },
+			{ name: "Hardening", startDate: day(28), endDate: day(34) },
+		];
+		for (const cycle of cycles) {
+			await planner.client.cycles.create({ projectId: CYCLES, ...cycle });
+		}
+		await planner.client.modules.create({
+			projectId: CYCLES,
+			name: "Onboarding",
+		});
+	});
+
+	test("lists past, current and upcoming cycles", async () => {
+		const cycles = await value(plannerAgent, "list_cycles", {
+			project: CYCLES,
+		});
+		expect(
+			cycles.map((cycle: CycleListing) => [cycle.name, cycle.status]),
+		).toEqual([
+			["Sprint 1", "completed"],
+			["Sprint 2", "current"],
+			["Sprint 3", "upcoming"],
+			["Hardening", "upcoming"],
+			["Hardening", "upcoming"],
+		]);
+		expect(cycles[1]).toEqual({
+			name: "Sprint 2",
+			status: "current",
+			startDate: day(-7),
+			endDate: day(6),
+			goal: "Ship",
+			progress: {
+				total: 0,
+				backlog: 0,
+				unstarted: 0,
+				started: 0,
+				completed: 0,
+				cancelled: 0,
+				points: { total: 0, completed: 0 },
+			},
+			velocity: null,
+		});
 	});
 });
 

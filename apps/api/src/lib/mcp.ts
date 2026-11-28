@@ -19,6 +19,7 @@ type Api = ReturnType<typeof apiFor>;
 type State = Awaited<ReturnType<Api["states"]["find"]>>[number];
 type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
 type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
+type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
 
 // The header tells an MCP client where to start signing in with OAuth (RFC 9728).
 const unauthorized = (base: string, tokenSent: boolean) =>
@@ -130,6 +131,33 @@ function labelsNamed(labels: Label[], names: string[], project: string) {
 	return [...new Set(ids)];
 }
 
+function cycleNamed(cycles: Cycle[], name: string, project: string) {
+	if (cycles.length === 0) {
+		throw invalid(
+			`${project} has no cycles. A project admin adds them on the project's Cycles page.`,
+		);
+	}
+	const options = cycles.map((cycle) => cycle.name).join(", ");
+	if (same(name, "current")) {
+		const current = cycles.find((cycle) => cycle.status === "current");
+		if (current) return current;
+		throw invalid(`${project} has no current cycle. Cycles: ${options}`);
+	}
+	const matches = cycles.filter((cycle) => same(cycle.name, name));
+	if (matches.length === 1) return matches[0] as Cycle;
+	throw invalid(
+		matches.length === 0
+			? `No cycle "${name}" in ${project}. Cycles: ${options}`
+			: `More than one cycle in ${project} is named "${name}". A project admin can rename one on the project's Cycles page.`,
+	);
+}
+
+const memberName = (members: Member[], userId: string | null) =>
+	userId === null
+		? null
+		: (members.find((member) => member.userId === userId)?.displayName ??
+			"a former member");
+
 function memberNamed(members: Member[], name: string, project: string) {
 	const matches = members.filter((member) =>
 		[member.displayName, member.fullName, member.email].some(
@@ -175,6 +203,11 @@ const LabelNames = z
 	.describe(
 		"Label names from list_labels. The list replaces the item's labels, and an empty list removes them all, so to add a label pass the item's current labels plus the new one.",
 	);
+const CycleName = z
+	.string()
+	.describe(
+		'A cycle\'s name from list_cycles, or "current" for the cycle running today. "current" always means the running cycle, even when another cycle is named "current".',
+	);
 const IssueType = z
 	.enum(DEFAULTS.ISSUE_TYPES)
 	.describe(
@@ -202,31 +235,30 @@ function createServer(api: Api, appUrl: string) {
 
 	async function workItem(key: string) {
 		const issue = await api.issue.find({ issueId: key });
-		const [{ states, members }, comments, relations, labels] =
+		const [{ states, members }, comments, relations, labels, cycle, module] =
 			await Promise.all([
 				projectContext(issue.projectId),
 				api.comments.find({ issueId: key }),
 				api.issueRelations.find({ issueId: key }),
 				api.labels.find({ projectId: issue.projectId }),
+				issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
+				issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
 			]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
-		const nameOf = (userId: string | null) =>
-			userId === null
-				? null
-				: (members.find((member) => member.userId === userId)?.displayName ??
-					"a former member");
 		return {
 			key: issue.id,
 			title: issue.title,
 			type: issue.type,
 			priority: issue.priority,
 			state: states.find((state) => state.id === issue.state)?.name ?? null,
-			assignee: nameOf(issue.assignee),
+			assignee: memberName(members, issue.assignee),
 			project: issue.projectId,
 			parent: issue.parentId,
 			dueDate: issue.dueDate,
 			labels: issue.labelIds.flatMap((id) => labelName.get(id) ?? []),
 			estimate: issue.estimate,
+			cycle: cycle?.name ?? null,
+			module: module?.name ?? null,
 			url: itemUrl(issue.workspaceId, issue.id),
 			createdBy: issue.createdByName,
 			createdAt: date(issue.createdAt),
@@ -408,6 +440,79 @@ function createServer(api: Api, appUrl: string) {
 	);
 
 	server.registerTool(
+		"list_cycles",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's cycles (sprints), oldest first. Status is upcoming, current or completed, and at most one cycle is current. Progress counts the cycle's work items by state group, and its points sum their estimates, leaving cancelled items out of the total. Velocity is what a completed cycle committed to and completed, frozen when it ended, and null for other cycles.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.cycles.find({ projectId: project })).map((cycle) => ({
+					name: cycle.name,
+					status: cycle.status,
+					startDate: cycle.startDate,
+					endDate: cycle.endDate,
+					goal: cycle.goal,
+					progress: cycle.progress,
+					velocity: cycle.velocity,
+				})),
+			),
+	);
+
+	server.registerTool(
+		"list_cycle_work_items",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"The work items in one of a project's cycles, in the project's backlog order, top first.",
+			inputSchema: { project: ProjectKey, cycle: CycleName },
+		},
+		({ project: projectKey, cycle: cycleName }) =>
+			respond(async () => {
+				const [{ project, states, members }, cycles, items] = await Promise.all(
+					[
+						projectContext(projectKey),
+						api.cycles.find({ projectId: projectKey }),
+						api.issues.find({ projectId: projectKey }),
+					],
+				);
+				const cycle = cycleNamed(cycles, cycleName, project.id);
+				return items
+					.filter((item) => item.cycleId === cycle.id)
+					.map((item) => ({
+						key: item.id,
+						title: item.title,
+						state:
+							states.find((state) => state.id === item.state)?.name ?? null,
+						assignee: memberName(members, item.assignee),
+						estimate: item.estimate,
+					}));
+			}),
+	);
+
+	server.registerTool(
+		"list_modules",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's modules, the larger pieces of work its items group into. Progress counts the module's work items as done, in progress, not started or cancelled, and its points sum their estimates, leaving cancelled items out of the total.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.modules.find({ projectId: project })).map((module) => ({
+					name: module.name,
+					description: module.description,
+					lead: module.leadName,
+					targetDate: module.targetDate,
+					progress: module.progress,
+				})),
+			),
+	);
+
+	server.registerTool(
 		"search_work_items",
 		{
 			annotations: { readOnlyHint: true },
@@ -474,7 +579,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its labels, Markdown description, related items and Markdown comments, oldest comment first.",
+				"A work item with its labels, cycle, module, Markdown description, related items and Markdown comments, oldest comment first.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
