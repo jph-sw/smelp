@@ -9,7 +9,9 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { act, cleanup, render, screen, userEvent, within } from "#/test/dom";
+import type { Cycle } from "./cycle-parts";
 import { CyclePlanner } from "./cycle-planner";
 
 const states = [
@@ -31,13 +33,41 @@ const item = (id: string, estimate: number | null, cycleId: string | null) =>
 		updatedAt: 0,
 	}) as tables["issue"];
 
+const completedCycle = (name: string, committed: number, completed: number) =>
+	({
+		id: name,
+		projectId: "p1",
+		name,
+		startDate: "2026-01-01",
+		endDate: "2026-01-10",
+		goal: null,
+		createdBy: null,
+		createdAt: 0,
+		status: "completed",
+		progress: {
+			total: 0,
+			backlog: 0,
+			unstarted: 0,
+			started: 0,
+			completed: 0,
+			cancelled: 0,
+			points: { total: 0, completed: 0 },
+		},
+		velocity: {
+			committed: { items: 1, points: committed },
+			completed: { items: 1, points: completed },
+		},
+	}) satisfies Cycle;
+
 let server: tables["issue"][];
+let cycles: Cycle[];
 let updates: unknown[];
 let failUpdates: boolean;
 let gate: Promise<void> | undefined;
 
 beforeEach(() => {
 	server = [item("WEB-1", 3, null), item("WEB-2", null, null)];
+	cycles = [];
 	updates = [];
 	failUpdates = false;
 	gate = undefined;
@@ -59,6 +89,7 @@ beforeEach(() => {
 			return reply(server.find((issue) => issue.id === json.id));
 		}
 		if (pathname === "/rpc/issues/find") return reply(server);
+		if (pathname === "/rpc/cycles/find") return reply(cycles);
 		return reply([]);
 	}) as typeof fetch);
 });
@@ -74,6 +105,10 @@ async function renderPlanner() {
 	});
 	queryClient.setQueryData(["issues", "p1"], server);
 	queryClient.setQueryData(["states", "p1"], states);
+	queryClient.setQueryData(
+		cyclesQueryOptions({ projectId: "p1" }).queryKey,
+		cycles,
+	);
 	const root = createRootRoute({
 		component: () => (
 			<CyclePlanner workspaceId="team" projectId="p1" cycleId="c1" />
@@ -158,5 +193,37 @@ describe("CyclePlanner", () => {
 		);
 		expect(await within(pane("Backlog")).findByText("WEB-1")).toBeTruthy();
 		expect(totals()).toBe("0 points");
+	});
+
+	test("shows the recent velocity next to the total", async () => {
+		cycles = [
+			completedCycle("Cycle 1", 5, 2),
+			completedCycle("Cycle 2", 4, 3),
+			completedCycle("Cycle 3", 3, 2),
+		];
+		server = [item("WEB-1", 2, "c1"), item("WEB-2", null, "c1")];
+		await renderPlanner();
+		expect(totals()).toBe("2 points · 1 unestimated · velocity 2.3 points");
+	});
+
+	test("says the cycle is over velocity once the plan passes it", async () => {
+		cycles = [completedCycle("Cycle 1", 4, 2)];
+		server = [item("WEB-1", 2, "c1"), item("WEB-2", 1, null)];
+		const user = await renderPlanner();
+		expect(totals()).toBe("2 points · velocity 2 points");
+
+		await user.click(
+			screen.getByRole("button", { name: "Add WEB-2 to cycle" }),
+		);
+		expect(totals()).toBe("3 points · velocity 2 points · over velocity");
+		expect(await screen.findByText(/over velocity$/)).toBeTruthy();
+	});
+
+	test("shows no velocity without a completed cycle to measure", async () => {
+		cycles = [completedCycle("Cycle 1", 0, 0)];
+		server = [item("WEB-1", 3, "c1")];
+		await renderPlanner();
+		expect(totals()).toBe("3 points");
+		expect(screen.queryByText(/velocity/)).toBeNull();
 	});
 });

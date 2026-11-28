@@ -9,7 +9,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { planCycle } from "#/lib/cycle-plan";
-import { invalidateCycles } from "#/lib/data/cycle";
+import { cyclesQueryOptions, invalidateCycles } from "#/lib/data/cycle";
 import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { statesQueryOptions } from "#/lib/data/state";
@@ -18,6 +18,7 @@ import { formatPoints, formatShortPoints } from "#/lib/points";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { Button } from "../ui/button";
+import { averageVelocity, measuredCycles } from "./cycle-parts";
 
 type Move = { id: string; cycleId: string | null };
 type Side = "backlog" | "planned";
@@ -127,7 +128,9 @@ export function CyclePlanner({
 	const issuesQuery = issuesQueryOptions({ projectId });
 	const { data: issues } = useSuspenseQuery(issuesQuery);
 	const { data: states } = useSuspenseQuery(statesQueryOptions({ projectId }));
+	const { data: cycles } = useSuspenseQuery(cyclesQueryOptions({ projectId }));
 	const plan = planCycle(issues, states, cycleId);
+	const velocity = averageVelocity(measuredCycles(cycles));
 
 	const buttonRefs = useRef(new Map<string, HTMLButtonElement>()).current;
 	const [focusNext, setFocusNext] = useState<{ id: string }>();
@@ -183,6 +186,8 @@ export function CyclePlanner({
 	const summary = [
 		formatPoints(plan.points),
 		plan.unestimated > 0 && `${plan.unestimated} unestimated`,
+		velocity && `velocity ${formatPoints(velocity.points)}`,
+		velocity && plan.points > velocity.points && "over velocity",
 	]
 		.filter(Boolean)
 		.join(" · ");
