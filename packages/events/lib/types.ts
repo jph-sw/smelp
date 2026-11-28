@@ -37,7 +37,12 @@ type CycleChange = IssueRef & {
 };
 type MemberRef = { userId: string; userName: string | null; role: string };
 
-export type ProjectChange = "name" | "description" | "icon" | "access";
+export type ProjectChange =
+	| "name"
+	| "description"
+	| "icon"
+	| "access"
+	| "boardOpensOnCurrentCycle";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";
 export type StateChange = "name" | "color" | "group" | "isDefault";
 export type LabelChange = "name" | "color";
