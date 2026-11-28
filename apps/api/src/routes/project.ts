@@ -74,6 +74,7 @@ export const createProject = base
 			archivedAt: null,
 			archivedBy: null,
 			backgroundImage: null,
+			boardOpensOnCurrentCycle: 0,
 		};
 
 		const project_counter: tables["project_counter"] = {
@@ -176,6 +177,7 @@ export const updateProject = base
 			description: v.optional(v.pipe(v.string(), v.maxLength(2000))),
 			icon: v.optional(v.string()),
 			access: v.optional(v.picklist(["public", "private"])),
+			boardOpensOnCurrentCycle: v.optional(v.boolean()),
 		}),
 	)
 	.handler(async ({ input, context }) => {
@@ -190,6 +192,12 @@ export const updateProject = base
 			description: input.description ?? project.description,
 			icon: input.icon ?? project.icon,
 			access: input.access ?? project.access,
+			boardOpensOnCurrentCycle:
+				input.boardOpensOnCurrentCycle === undefined
+					? project.boardOpensOnCurrentCycle
+					: input.boardOpensOnCurrentCycle
+						? 1
+						: 0,
 		};
 		const changes = (Object.keys(next) as ProjectChange[]).filter(
 			(key) => next[key] !== project[key],
@@ -202,6 +210,7 @@ export const updateProject = base
 				description = ${next.description},
 				icon = ${next.icon},
 				access = ${next.access},
+				boardOpensOnCurrentCycle = ${next.boardOpensOnCurrentCycle},
 				updatedAt = ${Date.now()}
 			WHERE id = ${project.id}
 		`;

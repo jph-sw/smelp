@@ -366,3 +366,34 @@ describe("project members", () => {
 		expect(await memberRow(projectId, owner.id)).toBeUndefined();
 	});
 });
+
+describe("opening the board on the current cycle", () => {
+	test("is off for a new project and a project admin can turn it on and off", async () => {
+		const read = async () =>
+			(await owner.client.project.find({ projectId })).boardOpensOnCurrentCycle;
+		expect(await read()).toBe(0);
+
+		await owner.client.project.update({
+			projectId,
+			boardOpensOnCurrentCycle: true,
+		});
+		expect(await read()).toBe(1);
+
+		await owner.client.project.update({
+			projectId,
+			boardOpensOnCurrentCycle: false,
+		});
+		expect(await read()).toBe(0);
+	});
+
+	test("a project member can't change it", async () => {
+		await addMember(projectId, member.id, "member");
+		await expectCode(
+			member.client.project.update({
+				projectId,
+				boardOpensOnCurrentCycle: true,
+			}),
+			"FORBIDDEN",
+		);
+	});
+});

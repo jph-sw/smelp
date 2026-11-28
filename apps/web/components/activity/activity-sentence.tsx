@@ -305,6 +305,9 @@ export function ActivitySentence({
 					</>
 				);
 			}
+			if (changes.length === 1 && changes[0] === "boardOpensOnCurrentCycle") {
+				return <>changed how the board of {project} opens</>;
+			}
 			if (changes.length === 1 && changes[0] === "access") {
 				return (
 					<>

@@ -17,6 +17,8 @@ export type project = {
 	archivedBy: string | null;
 	/** The board background's address, or NULL when the board has none. */
 	backgroundImage: string | null;
+	/** 1 when the board opens on the current cycle if no cycle is chosen; 0 otherwise. */
+	boardOpensOnCurrentCycle: number;
 };
 
 export type project_background = {

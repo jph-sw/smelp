@@ -25,7 +25,23 @@ const isDueFilter = (value: unknown): value is DueFilter =>
 export const UNASSIGNED = "unassigned";
 export const NO_CYCLE = "none";
 export const CURRENT_CYCLE = "current";
+// Written only when a board opens on the current cycle by default, where no
+// cycle filter would otherwise mean the current cycle.
+export const ALL_CYCLES = "all";
 export const NO_MODULE = "none";
+
+/**
+ * The filters a board applies. When the project opens on its current cycle, a
+ * board with no cycle chosen shows that cycle.
+ */
+export function effectiveBoardFilters(
+	filters: BoardFilters,
+	opensOnCurrentCycle: boolean,
+): BoardFilters {
+	return opensOnCurrentCycle && !filters.cycle
+		? { ...filters, cycle: CURRENT_CYCLE }
+		: filters;
+}
 
 type FilterableIssue = Pick<
 	tables["issue"],
@@ -147,7 +163,8 @@ export function matchesFilters(
 		(!filters.priority || issue.priority === filters.priority) &&
 		(filters.cycle === CURRENT_CYCLE
 			? currentCycleId !== null && issue.cycleId === currentCycleId
-			: matchesRef(filters.cycle, NO_CYCLE, issue.cycleId)) &&
+			: filters.cycle === ALL_CYCLES ||
+				matchesRef(filters.cycle, NO_CYCLE, issue.cycleId)) &&
 		matchesRef(filters.module, NO_MODULE, issue.moduleId)
 	);
 }
@@ -160,7 +177,7 @@ export function isFiltered(filters: BoardFilters) {
 			filters.state ||
 			filters.type ||
 			filters.priority ||
-			filters.cycle ||
+			(filters.cycle && filters.cycle !== ALL_CYCLES) ||
 			filters.module ||
 			filters.due,
 	);
