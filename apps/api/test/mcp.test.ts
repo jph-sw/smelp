@@ -532,6 +532,13 @@ describe("planning cycles and modules", () => {
 		status: string;
 		progress: { total: number; points: { total: number } };
 	};
+	const currentCycle = async () =>
+		(
+			(await value(plannerAgent, "list_cycles", {
+				project: CYCLES,
+			})) as CycleListing[]
+		).find((cycle) => cycle.status === "current");
+
 	beforeAll(async () => {
 		planner = await createUser("Planner");
 		plannerAgent = await connect(planner.token);
@@ -591,6 +598,171 @@ describe("planning cycles and modules", () => {
 			},
 			velocity: null,
 		});
+	});
+
+	test("files an item into the current cycle and counts it there", async () => {
+		const before = await currentCycle();
+		const created = await value(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Sprint work",
+			cycle: " Current ",
+			estimate: 3,
+		});
+		expect(created.cycle).toBe("Sprint 2");
+		expect(
+			(await value(plannerAgent, "get_work_item", { key: created.key })).cycle,
+		).toBe("Sprint 2");
+
+		const after = await currentCycle();
+		expect(after?.progress.total).toBe((before?.progress.total ?? 0) + 1);
+		expect(after?.progress.points.total).toBe(
+			(before?.progress.points.total ?? 0) + 3,
+		);
+		expect(
+			await value(plannerAgent, "list_cycle_work_items", {
+				project: CYCLES,
+				cycle: "current",
+			}),
+		).toEqual([
+			{
+				key: created.key,
+				title: "Sprint work",
+				state: created.state,
+				assignee: null,
+				estimate: 3,
+			},
+		]);
+		expect(
+			await value(plannerAgent, "list_cycle_work_items", {
+				project: CYCLES,
+				cycle: "Sprint 3",
+			}),
+		).toEqual([]);
+	});
+
+	test("moves an item between cycles and modules by name, and null clears them", async () => {
+		const created = await value(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Planned later",
+		});
+		expect(created.cycle).toBeNull();
+		expect(created.module).toBeNull();
+
+		const moved = await value(plannerAgent, "update_work_item", {
+			key: created.key,
+			cycle: "sprint 3",
+			module: "onboarding",
+		});
+		expect(moved.cycle).toBe("Sprint 3");
+		expect(moved.module).toBe("Onboarding");
+		const [onboarding] = await value(plannerAgent, "list_modules", {
+			project: CYCLES,
+		});
+		expect(onboarding).toMatchObject({
+			name: "Onboarding",
+			lead: null,
+			progress: { total: 1, notStarted: 1 },
+		});
+
+		const cleared = await value(plannerAgent, "update_work_item", {
+			key: created.key,
+			cycle: null,
+			module: null,
+		});
+		expect(cleared.cycle).toBeNull();
+		expect(cleared.module).toBeNull();
+		expect(
+			(await value(plannerAgent, "list_modules", { project: CYCLES }))[0]
+				.progress.total,
+		).toBe(0);
+	});
+
+	test("an unknown cycle names the project's cycles and creates nothing", async () => {
+		const refused = await call(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Lost in time",
+			cycle: "Sprint 9",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain('No cycle "Sprint 9"');
+		expect(refused.text).toContain("Sprint 1");
+		expect(
+			await value(plannerAgent, "search_work_items", { query: "Lost in time" }),
+		).toEqual([]);
+	});
+
+	test("a cycle name two cycles share is refused as ambiguous", async () => {
+		const refused = await call(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Which one",
+			cycle: "Hardening",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain(
+			'More than one cycle in MCC is named "Hardening"',
+		);
+	});
+
+	test("asking for the current cycle when none runs today says so", async () => {
+		const empty = await call(plannerAgent, "list_cycle_work_items", {
+			project: "MNC",
+			cycle: "current",
+		});
+		expect(empty.isError).toBe(true);
+		expect(empty.text).toContain("MNC has no cycles");
+
+		await planner.client.cycles.create({
+			projectId: "MNC",
+			name: "Later",
+			startDate: day(3),
+			endDate: day(10),
+		});
+		const refused = await call(plannerAgent, "create_work_item", {
+			project: "MNC",
+			title: "Right now",
+			cycle: "current",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain("MNC has no current cycle. Cycles: Later");
+	});
+
+	test("an unknown module names the project's modules and creates nothing", async () => {
+		const refused = await call(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Modulo nothing",
+			module: "Billing",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain(
+			'No module "Billing" in MCC. Modules: Onboarding',
+		);
+		expect(
+			await value(plannerAgent, "search_work_items", {
+				query: "Modulo nothing",
+			}),
+		).toEqual([]);
+	});
+
+	test("an update with a bad cycle leaves the item unchanged", async () => {
+		const item = await value(plannerAgent, "create_work_item", {
+			project: CYCLES,
+			title: "Steady",
+			cycle: "Sprint 3",
+		});
+		const refused = await call(plannerAgent, "update_work_item", {
+			key: item.key,
+			title: "Moved",
+			module: "Onboarding",
+			cycle: "Sprint 9",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain('No cycle "Sprint 9"');
+		const after = await value(plannerAgent, "get_work_item", { key: item.key });
+		expect([after.title, after.cycle, after.module]).toEqual([
+			"Steady",
+			"Sprint 3",
+			null,
+		]);
 	});
 });
 

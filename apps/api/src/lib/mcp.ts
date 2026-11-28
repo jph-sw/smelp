@@ -20,6 +20,7 @@ type State = Awaited<ReturnType<Api["states"]["find"]>>[number];
 type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
 type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
 type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
+type Module = Awaited<ReturnType<Api["modules"]["find"]>>[number];
 
 // The header tells an MCP client where to start signing in with OAuth (RFC 9728).
 const unauthorized = (base: string, tokenSent: boolean) =>
@@ -152,6 +153,16 @@ function cycleNamed(cycles: Cycle[], name: string, project: string) {
 	);
 }
 
+function moduleNamed(modules: Module[], name: string, project: string) {
+	const module = modules.find((candidate) => same(candidate.name, name));
+	if (module) return module;
+	throw invalid(
+		modules.length === 0
+			? `${project} has no modules. A project admin adds them on the project's Modules page.`
+			: `No module "${name}" in ${project}. Modules: ${modules.map((m) => m.name).join(", ")}`,
+	);
+}
+
 const memberName = (members: Member[], userId: string | null) =>
 	userId === null
 		? null
@@ -208,6 +219,7 @@ const CycleName = z
 	.describe(
 		'A cycle\'s name from list_cycles, or "current" for the cycle running today. "current" always means the running cycle, even when another cycle is named "current".',
 	);
+const ModuleName = z.string().describe("A module's name from list_modules");
 const IssueType = z
 	.enum(DEFAULTS.ISSUE_TYPES)
 	.describe(
@@ -589,7 +601,7 @@ function createServer(api: Api, appUrl: string) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, and in no cycle or module unless you name one.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),
@@ -601,6 +613,8 @@ function createServer(api: Api, appUrl: string) {
 				dueDate: DueDate.optional(),
 				estimate: Estimate.optional(),
 				labels: LabelNames.optional(),
+				cycle: CycleName.optional(),
+				module: ModuleName.optional(),
 			},
 		},
 		({
@@ -614,6 +628,8 @@ function createServer(api: Api, appUrl: string) {
 			dueDate,
 			estimate,
 			labels,
+			cycle,
+			module,
 		}) =>
 			respond(async () => {
 				const { project, states, members } = await projectContext(projectKey);
@@ -628,6 +644,20 @@ function createServer(api: Api, appUrl: string) {
 							project.id,
 						)
 					: [];
+				const cycleId = cycle
+					? cycleNamed(
+							await api.cycles.find({ projectId: project.id }),
+							cycle,
+							project.id,
+						).id
+					: undefined;
+				const moduleId = module
+					? moduleNamed(
+							await api.modules.find({ projectId: project.id }),
+							module,
+							project.id,
+						).id
+					: undefined;
 				const created = await api.issue.create({
 					projectId: project.id,
 					workspaceId: project.workspaceId,
@@ -641,6 +671,8 @@ function createServer(api: Api, appUrl: string) {
 						: undefined,
 					dueDate,
 					estimate,
+					cycleId,
+					moduleId,
 				});
 				if (labelIds.length > 0) {
 					await api.issue.setLabels({ id: created.id, labelIds });
@@ -653,7 +685,7 @@ function createServer(api: Api, appUrl: string) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle or module. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -677,6 +709,16 @@ function createServer(api: Api, appUrl: string) {
 						"Story points, any number from 0 to 1000, like 3 or 0.5, or null to remove the estimate",
 					),
 				labels: LabelNames.optional(),
+				cycle: CycleName.nullable()
+					.optional()
+					.describe(
+						'A cycle\'s name from list_cycles, "current" for the cycle running today, or null to take the item out of its cycle. "current" always means the running cycle, even when another cycle is named "current".',
+					),
+				module: ModuleName.nullable()
+					.optional()
+					.describe(
+						"A module's name from list_modules, or null to take the item out of its module",
+					),
 				before: Key.optional().describe(
 					"Put this item directly above this other item's key in the project's backlog order. Pass before or after, not both.",
 				),
@@ -696,6 +738,8 @@ function createServer(api: Api, appUrl: string) {
 			dueDate,
 			estimate,
 			labels,
+			cycle,
+			module,
 			before,
 			after,
 		}) =>
@@ -710,6 +754,22 @@ function createServer(api: Api, appUrl: string) {
 								labels,
 								issue.projectId,
 							);
+				const cycleId =
+					cycle === undefined || cycle === null
+						? cycle
+						: cycleNamed(
+								await api.cycles.find({ projectId: issue.projectId }),
+								cycle,
+								issue.projectId,
+							).id;
+				const moduleId =
+					module === undefined || module === null
+						? module
+						: moduleNamed(
+								await api.modules.find({ projectId: issue.projectId }),
+								module,
+								issue.projectId,
+							).id;
 				await api.issue.update({
 					id: issue.id,
 					title,
@@ -726,6 +786,8 @@ function createServer(api: Api, appUrl: string) {
 							: memberNamed(members, assignee, issue.projectId).userId,
 					dueDate,
 					estimate,
+					cycleId,
+					moduleId,
 					before,
 					after,
 				});
