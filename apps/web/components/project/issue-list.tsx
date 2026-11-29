@@ -362,7 +362,7 @@ export function IssueList({
 							return (
 								<TableRow
 									key={issue.id}
-									className="group relative transition-colors duration-150 last:border-0 hover:bg-muted/60"
+									className="group relative bg-row transition-colors duration-150 last:border-0 hover:bg-row-hover"
 									onClick={followRowLink}
 								>
 									<TableCell className={cn(COLUMNS.key.className, CELL)}>

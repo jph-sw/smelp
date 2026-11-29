@@ -66,14 +66,14 @@ function RouteComponent() {
 
 	return (
 		<div className="h-dvh [--header-height:calc(--spacing(10))] pointer-coarse:[--header-height:calc(--spacing(14))]">
-			<SidebarProvider className="flex h-full min-h-0 flex-col">
+			<SidebarProvider className="flex h-full min-h-0 flex-col bg-sidebar">
 				{user && <VerifyEmailBanner user={user} />}
 				<SiteHeader workspace={workspace} />
 				<div className="flex flex-1 min-h-0 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
 					<AppSidebar workspace={workspace} projects={projects} />
 					<SidebarInset className="min-h-0 min-w-0">
 						<div className="flex flex-1 min-h-0 flex-col">
-							<div className="flex-1 min-h-0 overflow-y-auto rounded-lg border bg-background">
+							<div className="me-2 mb-2 flex-1 min-h-0 overflow-y-auto rounded-xl border bg-background shadow-pane max-md:ms-2">
 								<Outlet />
 							</div>
 						</div>
