@@ -40,6 +40,7 @@ import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
 import { type ParentOption, ParentSelect } from "./parent-select";
+import { StateDot } from "./state-dot";
 
 const NO_MODULE = "none";
 const NO_CYCLE = "none";
@@ -307,6 +308,7 @@ export function IssueProperties({
 				items={states.map((state) => ({
 					label: state.name,
 					value: state.id,
+					icon: <StateDot color={state.color} />,
 				}))}
 			/>
 			<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">

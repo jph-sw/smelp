@@ -12,7 +12,7 @@ export function StateDot({
 	return (
 		<span
 			className={cn(
-				"size-3 shrink-0 rounded-full ring-1 ring-foreground/20",
+				"inline-block size-3 shrink-0 rounded-full ring-1 ring-foreground/20",
 				className,
 			)}
 			style={{ backgroundColor: color }}
