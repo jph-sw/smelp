@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { DynamicIcon } from "#/components/dynamic-icon";
+import { StateDot } from "#/components/issue/state-dot";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { myIssuesQueryOptions } from "#/lib/data/issue";
 import { projectsQueryOptions } from "#/lib/data/project";
@@ -108,11 +109,7 @@ function MyWork({ workspaceId }: { workspaceId: string }) {
 						params={{ id: workspaceId, issueId: issue.id }}
 						className="flex items-center gap-3 rounded-md p-2 transition-colors duration-150 hover:bg-muted"
 					>
-						<span
-							className="size-3 shrink-0 rounded-full ring-1 ring-foreground/20"
-							style={{ backgroundColor: issue.stateColor }}
-							title={issue.stateName}
-						/>
+						<StateDot color={issue.stateColor} title={issue.stateName} />
 						<span className="min-w-0 flex-1">
 							<span className="block truncate text-sm font-medium">
 								{issue.title}

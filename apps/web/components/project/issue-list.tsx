@@ -25,6 +25,7 @@ import type { Placement } from "#/lib/rank";
 import { cn, initials } from "#/lib/utils";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
+import { StateDot } from "../issue/state-dot";
 import { LabelChips, labelsOf } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -366,10 +367,7 @@ export function IssueList({
 										)}
 										title={state?.name}
 									>
-										<span
-											className="size-3 shrink-0 rounded-full ring-1 ring-foreground/20"
-											style={{ backgroundColor: state?.color }}
-										/>
+										<StateDot color={state?.color} />
 										<span className="hidden truncate text-xs text-muted-foreground lg:inline">
 											{state?.name}
 										</span>

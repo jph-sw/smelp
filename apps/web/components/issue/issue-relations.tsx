@@ -26,6 +26,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "../ui/select";
+import { StateDot } from "./state-dot";
 
 type Kind = Parameters<typeof addIssueRelation>[0]["kind"];
 
@@ -115,10 +116,10 @@ function AddRelation({
 									className="flex w-full items-center gap-2 p-2 text-start text-sm transition-colors duration-150 hover:bg-muted disabled:opacity-50"
 									onClick={() => add({ issueId, relatedId: result.id, kind })}
 								>
-									<span
-										className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
-										style={{ backgroundColor: result.stateColor }}
+									<StateDot
+										color={result.stateColor}
 										title={result.stateName}
+										className="size-2.5"
 									/>
 									<span className="shrink-0 text-muted-foreground">
 										{result.id}
@@ -181,10 +182,10 @@ export function IssueRelations({
 							<span className="w-28 shrink-0 text-xs text-muted-foreground">
 								{KIND_LABELS.find((k) => k.value === relation.kind)?.label}
 							</span>
-							<span
-								className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
-								style={{ backgroundColor: relation.issue.stateColor }}
+							<StateDot
+								color={relation.issue.stateColor}
 								title={relation.issue.stateName}
+								className="size-2.5"
 							/>
 							<Link
 								to="/$id/browse/$issueId"

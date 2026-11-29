@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { projectQueryOptions } from "#/lib/data/project";
 import { Button } from "../ui/button";
 import { openCreateIssueDialog } from "./create-issue-dialog-store";
+import { StateDot } from "./state-dot";
 
 const DONE_GROUPS = ["completed", "cancelled"];
 
@@ -99,11 +100,7 @@ export function SubItems({
 											{child.title}
 										</span>
 										<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-											<span
-												aria-hidden
-												className="size-2 rounded-full"
-												style={{ backgroundColor: state?.color }}
-											/>
+											<StateDot color={state?.color} className="size-2" />
 											{state?.name ?? "Unknown"}
 										</span>
 									</Link>
