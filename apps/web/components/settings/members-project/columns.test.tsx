@@ -81,6 +81,30 @@ describe("canManageMembers", () => {
 });
 
 describe("members table", () => {
+	test("shows every member with their avatar, past the tenth", () => {
+		const twelve = Array.from({ length: 12 }, (_, i) => ({
+			...member(`m${i + 1}`, `Member ${i + 1}`),
+			image: `https://avatars.example.com/m${i + 1}.png`,
+		}));
+		const { container } = render(
+			<DataTable
+				columns={createColumns({
+					canManage: false,
+					onRemove: async () => {},
+					onRoleChange: () => {},
+				})}
+				data={twelve}
+			/>,
+		);
+		expect(screen.getAllByRole("row")).toHaveLength(13);
+		expect(screen.getByText("Member 12")).toBeTruthy();
+		expect(
+			[...container.querySelectorAll("img")].map((img) =>
+				img.getAttribute("src"),
+			),
+		).toEqual(twelve.map((m) => m.image));
+	});
+
 	test("shows a remove action on every row for someone who can manage", () => {
 		renderMembers({ canManage: true });
 		expect(removeButtons()).toHaveLength(2);

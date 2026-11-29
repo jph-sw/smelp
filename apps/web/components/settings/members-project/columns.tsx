@@ -85,9 +85,7 @@ export function createColumns({
 		columnHelper.accessor("fullName", {
 			header: "Full name",
 			cell: ({ row }) => {
-				const displayName: string = row.getValue("displayName");
-				const fullName: string = row.getValue("fullName");
-				const image: string = row.getValue("image");
+				const { displayName, fullName, image } = row.original;
 				return (
 					<div className="flex items-center gap-3">
 						<Avatar size="sm">
