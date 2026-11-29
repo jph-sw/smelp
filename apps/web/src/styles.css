@@ -325,11 +325,133 @@
   }
 }
 
+/* Motion. ui-sdk ships its parts without transitions; these add them on its
+   data-starting-style / data-ending-style hooks. Popups stay mounted until the
+   exit transition ends. Keyboard-opened surfaces (search, the slash menu, the
+   create-work-item and shortcuts dialogs) stay instant on purpose. */
+
+/* Toasts come in and leave through the bottom edge, and follow a swipe. */
+[data-slot="toast"] {
+  translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
+  transition:
+    translate 400ms var(--ease-out),
+    opacity 400ms var(--ease-out);
+  user-select: none;
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    translate: 0 100%;
+  }
+  &[data-swiping] {
+    transition: none;
+  }
+  &[data-ending-style][data-swipe-direction="down"] {
+    translate: var(--toast-swipe-x, 0px) calc(100% + 2rem);
+  }
+  &[data-ending-style][data-swipe-direction="right"] {
+    translate: calc(100% + 2rem) var(--toast-swipe-y, 0px);
+  }
+  &[data-ending-style][data-swipe-direction="left"] {
+    translate: calc(-100% - 2rem) var(--toast-swipe-y, 0px);
+  }
+}
+
+/* Dialogs stay centred and grow slightly into place. */
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  transition:
+    opacity 200ms var(--ease-out),
+    scale 200ms var(--ease-out);
+  &:is([data-starting-style], [data-ending-style]):not([data-instant]) {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+:is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"]) {
+  transition: opacity 200ms var(--ease-out);
+  &:is([data-starting-style], [data-ending-style]):not([data-instant]) {
+    opacity: 0;
+  }
+}
+[data-instant] {
+  transition: none !important;
+}
+
+/* Popups grow out of their trigger. Used tens of times a day, so short and
+   barely scaled. */
+:is(
+    [data-slot="popover-content"],
+    [data-slot="menu-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"]
+  ) {
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms var(--ease-out),
+    scale 150ms var(--ease-out);
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+[data-slot="collapsible-panel"] {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition:
+    height 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+  &:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+/* Press feedback. web.css delays the pending dimming through `filter`'s
+   transition, so it is kept alongside. */
+:is(
+    [data-slot="button"],
+    [data-slot="toggle"],
+    [data-slot="dialog-trigger"],
+    [data-slot="dialog-close"],
+    [data-slot="alert-dialog-trigger"],
+    [data-slot="alert-dialog-close"],
+    [data-slot="drawer-trigger"],
+    [data-slot="drawer-close"],
+    [data-slot="popover-trigger"],
+    [data-slot="popover-close"],
+    [data-slot="menu-trigger"]
+  ) {
+  transition:
+    filter 0s linear 0.3s,
+    scale 160ms var(--ease-out);
+  &[data-pending] {
+    transition-delay: 0.15s, 0s;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:disabled):active {
+      scale: 0.97;
+    }
+  }
+}
+
 /* Reduced motion keeps fades and color changes but removes movement. */
 @media (prefers-reduced-motion: reduce) {
   [data-slot="toast"],
   [data-slot="drawer-content"] {
     transition-property: opacity !important;
+  }
+  [data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
+    translate: none;
+  }
+  :is(
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="menu-content"],
+      [data-slot="select-content"],
+      [data-slot="combobox-content"]
+    ) {
+    transition-property: opacity;
+    scale: none !important;
   }
   [data-slot="collapsible-panel"] {
     transition: none !important;

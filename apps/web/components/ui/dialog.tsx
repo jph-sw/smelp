@@ -21,16 +21,21 @@ function DialogContent({
 	className,
 	children,
 	showCloseButton = true,
+	instant = false,
 	...props
 }: Omit<React.ComponentProps<typeof DialogContentPrimitive>, "children"> & {
 	children?: React.ReactNode;
 } & {
 	showCloseButton?: boolean;
+	/** Skips the open and close transition, for dialogs opened many times a day. */
+	instant?: boolean;
 }) {
+	const instantData = instant ? { "data-instant": "" } : undefined;
 	return (
 		<>
-			<DialogBackdrop />
+			<DialogBackdrop {...instantData} />
 			<DialogContentPrimitive
+				{...instantData}
 				className={cn(
 					"grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto sm:max-w-sm",
 					className,
