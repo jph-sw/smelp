@@ -214,7 +214,7 @@ function SidebarMenuButton({
 	const merged = {
 		"data-active": isActive || undefined,
 		className: cn(
-			"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium [&>svg]:size-4 [&>svg]:shrink-0 [&>span:last-child]:truncate group-has-[[data-sidebar=menu-action]]/menu-item:pr-8",
+			"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:shadow-[inset_0_1px_0_var(--highlight),0_1px_2px_oklch(0_0_0/20%)] [&>svg]:size-4 [&>svg]:shrink-0 [&>span:last-child]:truncate group-has-[[data-sidebar=menu-action]]/menu-item:pr-8",
 			className,
 		),
 		...props,

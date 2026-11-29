@@ -84,7 +84,7 @@ export function IssueItem({
 				params={{ id: workspaceId, issueId: issue.id }}
 				id={issue.id}
 				ref={ref}
-				className="block w-full rounded-md border bg-background p-2.5 shadow-xs outline-none transition-colors duration-150 hover:border-input focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+				className="block w-full rounded-md border bg-card p-2.5 shadow-raised outline-none transition-colors duration-150 hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
 			>
 				<div className="mb-1 flex items-center justify-between gap-2">
 					<span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">

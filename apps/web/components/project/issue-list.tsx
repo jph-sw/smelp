@@ -81,7 +81,8 @@ const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 };
 
 const ABOVE_ROW_LINK = "relative z-10 cursor-pointer";
-const CELL_HOVER = "transition-colors duration-150 group-hover:bg-muted";
+const CELL_HOVER =
+	"border-y bg-row transition-colors duration-150 group-hover:bg-row-hover";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
 // with a tooltip sits above the link and passes its clicks on. The move menu's
@@ -367,7 +368,7 @@ export function IssueList({
 									className={cn(
 										COLUMNS.key.className,
 										CELL_HOVER,
-										"rounded-s-md",
+										"rounded-s-md border-s",
 									)}
 								>
 									<span className="flex min-w-0 items-center gap-1.5">
@@ -497,7 +498,7 @@ export function IssueList({
 									className={cn(
 										COLUMNS.due.className,
 										CELL_HOVER,
-										!moving && "rounded-e-md",
+										!moving && "rounded-e-md border-e",
 									)}
 								>
 									{issue.dueDate && (
@@ -520,7 +521,9 @@ export function IssueList({
 									)}
 								</TableCell>
 								{moving && (
-									<TableCell className={cn("w-10", CELL_HOVER, "rounded-e-md")}>
+									<TableCell
+										className={cn("w-10", CELL_HOVER, "rounded-e-md border-e")}
+									>
 										<MoveMenu
 											issueId={issue.id}
 											above={rows[index - 1]?.id}

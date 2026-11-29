@@ -62,6 +62,7 @@ export function StateColumn({
 					: "w-[min(18rem,calc(100vw-3.5rem))] sm:w-87.5",
 				collapsed && isHovered && "bg-foreground/5",
 			)}
+			style={{ "--state-color": state.color } as React.CSSProperties}
 			ref={collapsed ? ref : undefined}
 			id={collapsed ? state.id : undefined}
 		>
@@ -136,7 +137,7 @@ export function StateColumn({
 					</div>
 					<div
 						className={cn(
-							"min-h-30 flex-1 overflow-y-auto rounded-lg transition-colors duration-150",
+							"state-well min-h-30 flex-1 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
 							isHovered && "bg-foreground/5",
 						)}
 						ref={ref}
