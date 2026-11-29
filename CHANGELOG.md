@@ -2,6 +2,14 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.19.0 (2026-11-29)
+
+Agents can see an epic's sub-items through MCP.
+
+- **Sub-items over MCP:** `get_work_item` lists a work item's sub-items, with each one's key, title, type and state, in backlog order.
+
+This release has no database changes.
+
 ## 0.18.0 (2026-11-29)
 
 The work item sidebar is grouped and quieter.
