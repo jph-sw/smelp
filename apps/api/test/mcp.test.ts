@@ -466,6 +466,84 @@ describe("working on an item", () => {
 		expect(refused.isError).toBe(true);
 	});
 
+	test("puts an item under a parent, moves it, and null clears it", async () => {
+		const epic = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Agent epic",
+			type: "epic",
+		});
+		const other = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Other epic",
+			type: "epic",
+		});
+		const created = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Under the epic",
+			parent: epic.key,
+		});
+		expect(created.parent).toBe(epic.key);
+		expect(
+			(await value(agent, "get_work_item", { key: created.key })).parent,
+		).toBe(epic.key);
+
+		const moved = await value(agent, "update_work_item", {
+			key: created.key,
+			parent: other.key,
+		});
+		expect(moved.parent).toBe(other.key);
+
+		const cleared = await value(agent, "update_work_item", {
+			key: created.key,
+			parent: null,
+		});
+		expect(cleared.parent).toBeNull();
+	});
+
+	test("a parent in another project is refused and changes nothing", async () => {
+		await ada.client.project.create({
+			id: "MPO",
+			name: "Elsewhere",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		const elsewhere = await value(agent, "create_work_item", {
+			project: "MPO",
+			title: "Foreign epic",
+		});
+
+		const refusedCreate = await call(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Wrong parent",
+			parent: elsewhere.key,
+		});
+		expect(refusedCreate.isError).toBe(true);
+		expect(refusedCreate.text).toContain(
+			"The parent must be a work item in the same project",
+		);
+		expect(
+			await value(agent, "search_work_items", { query: "Wrong parent" }),
+		).toEqual([]);
+
+		const item = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Stays put",
+		});
+		const refusedUpdate = await call(agent, "update_work_item", {
+			key: item.key,
+			title: "Moved away",
+			parent: elsewhere.key,
+		});
+		expect(refusedUpdate.isError).toBe(true);
+		expect(refusedUpdate.text).toContain(
+			"The parent must be a work item in the same project",
+		);
+		const after = await value(agent, "get_work_item", { key: item.key });
+		expect([after.title, after.parent]).toEqual(["Stays put", null]);
+	});
+
 	test("search finds items by title or key", async () => {
 		const created = await value(agent, "create_work_item", {
 			project: PROJECT,
