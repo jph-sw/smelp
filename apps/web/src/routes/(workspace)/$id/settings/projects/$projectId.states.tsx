@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { StateDot } from "#/components/issue/state-dot";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import {
 	AlertDialog,
@@ -211,10 +212,7 @@ function RouteComponent() {
 				<ul className="flex flex-col gap-2">
 					{states.map((state) => (
 						<li key={state.id} className="flex items-center gap-2 text-sm">
-							<span
-								className="size-3 shrink-0 rounded-full ring-1 ring-foreground/20"
-								style={{ backgroundColor: state.color }}
-							/>
+							<StateDot color={state.color} />
 							{state.name}
 						</li>
 					))}

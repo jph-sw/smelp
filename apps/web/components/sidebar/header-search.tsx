@@ -24,6 +24,7 @@ import {
 import { readRecentIssues } from "#/lib/recent-issues";
 import { initials } from "#/lib/utils";
 import { useWorkspaceViewer } from "#/lib/workspace-viewer";
+import { StateDot } from "../issue/state-dot";
 
 // Matches the server's cap, so a full page of results means there may be more.
 const RESULT_LIMIT = 50;
@@ -53,11 +54,7 @@ function IssueOption({
 			}
 			className="flex items-center gap-3"
 		>
-			<span
-				className="size-3 shrink-0 rounded-full ring-1 ring-foreground/20"
-				style={{ backgroundColor: issue.stateColor }}
-				title={issue.stateName}
-			/>
+			<StateDot color={issue.stateColor} title={issue.stateName} />
 			<span className="min-w-0 flex-1">
 				<span className="block truncate text-sm font-medium">
 					{issue.title}

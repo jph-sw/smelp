@@ -1,4 +1,10 @@
-import type { IssuePriority, IssueType, tables } from "@smelp/db";
+import {
+	DEFAULTS,
+	type IssuePriority,
+	type IssueType,
+	type StateGroup,
+	type tables,
+} from "@smelp/db";
 import { generateNKeysBetween } from "fractional-indexing";
 import * as v from "valibot";
 import { Day } from "./day";
@@ -22,7 +28,7 @@ export type StateTarget = (typeof STATE_TARGETS)[number];
 // plus "Cancelled" when something maps to it.
 const STATES: Record<
 	StateTarget,
-	{ name: string; group: string; position: number }
+	{ name: string; group: StateGroup; position: number }
 > = {
 	backlog: { name: "Backlog", group: "backlog", position: 0 },
 	todo: { name: "Todo", group: "unstarted", position: 1 },
@@ -627,7 +633,7 @@ export function buildPlan(
 			id: crypto.randomUUID(),
 			value: t,
 			name: STATES[t].name,
-			color: "#ffffff",
+			color: DEFAULTS.STATE_GROUP_COLORS[STATES[t].group],
 			group: STATES[t].group,
 			projectId: p.id,
 			isDefault: t === "backlog",

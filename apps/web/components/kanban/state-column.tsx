@@ -9,6 +9,7 @@ import type { tables } from "@smelp/db";
 import { Children, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { StateDot } from "../issue/state-dot";
 
 export function StateColumn({
 	state,
@@ -47,10 +48,7 @@ export function StateColumn({
 
 	const dot = (
 		<div className="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-xs">
-			<div
-				className="size-3 rounded-full ring-1 ring-foreground/20"
-				style={{ backgroundColor: state.color }}
-			/>
+			<StateDot color={state.color} />
 		</div>
 	);
 	const count = Children.count(props.children);

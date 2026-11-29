@@ -117,6 +117,22 @@ function RouteComponent() {
 			queryClient.invalidateQueries({ queryKey: ["activity"] }),
 		]);
 
+	const { mutate: changeState } = useMutation({
+		mutationFn: ({ id, state }: { id: string; state: string }) =>
+			updateIssue({ id, state }),
+		onMutate: async ({ id, state }) => {
+			const { queryKey } = issuesQueryOptions({ projectId });
+			await queryClient.cancelQueries({ queryKey });
+			queryClient.setQueryData(queryKey, (current) =>
+				current?.map((issue) =>
+					issue.id === id ? { ...issue, state } : issue,
+				),
+			);
+		},
+		onError: (e) => toastError(e, "Couldn't change the state."),
+		onSettled: refresh,
+	});
+
 	const { mutate: addItem, isPending: isAdding } = useMutation({
 		mutationFn: (issueId: string) =>
 			updateIssue({ id: issueId, moduleId: found.id }),
@@ -305,6 +321,9 @@ function RouteComponent() {
 							states={states}
 							members={members}
 							workspaceId={workspaceId}
+							onStateChange={
+								canWrite ? (id, state) => changeState({ id, state }) : undefined
+							}
 						/>
 					</div>
 				)}

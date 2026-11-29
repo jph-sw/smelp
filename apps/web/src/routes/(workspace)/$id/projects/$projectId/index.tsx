@@ -237,6 +237,9 @@ function RouteComponent() {
 					members={members}
 					labels={labels}
 					workspaceId={workspaceId}
+					onStateChange={
+						canWrite ? (id, state) => moveIssue({ id, state }) : undefined
+					}
 					reorder={
 						canWrite && firstIssue && lastIssue
 							? {

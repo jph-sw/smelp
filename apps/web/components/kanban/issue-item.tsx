@@ -10,6 +10,7 @@ import { formatPoints, formatShortPoints } from "#/lib/points";
 import { cn, initials } from "#/lib/utils";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
+import { StateDot } from "../issue/state-dot";
 import { LabelChips } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -159,10 +160,7 @@ export function IssueItem({
 							>
 								{states.map((state) => (
 									<DropdownMenuRadioItem key={state.id} value={state.id}>
-										<span
-											className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
-											style={{ backgroundColor: state.color }}
-										/>
+										<StateDot color={state.color} className="size-2.5" />
 										{state.name}
 									</DropdownMenuRadioItem>
 								))}
