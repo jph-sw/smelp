@@ -11,7 +11,6 @@ import { IssueAttachments } from "#/components/issue/attachments";
 import { CopyItemMenu } from "#/components/issue/copy-item-menu";
 import { IssueActivity } from "#/components/issue/issue-activity";
 import { IssueDescription } from "#/components/issue/issue-description";
-import { IssueDevelopment } from "#/components/issue/issue-development";
 import { IssueLinks } from "#/components/issue/issue-links";
 import { IssueProperties } from "#/components/issue/issue-properties";
 import { IssueRelations } from "#/components/issue/issue-relations";
@@ -377,7 +376,6 @@ function RouteComponent() {
 							labels={labels}
 							onUpdate={update}
 						/>
-						<IssueDevelopment issueId={issue.id} className="pb-4" />
 					</div>
 					<IssueRelations
 						issueId={issue.id}
@@ -418,7 +416,6 @@ function RouteComponent() {
 						labels={labels}
 						onUpdate={update}
 					/>
-					<IssueDevelopment issueId={issue.id} className="border-t p-4" />
 				</aside>
 			</div>
 		</div>
