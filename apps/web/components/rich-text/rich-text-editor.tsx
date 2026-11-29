@@ -366,7 +366,11 @@ export function RichTextEditor({
 					if (!view.editable || !link || !(event.metaKey || event.ctrlKey)) {
 						return false;
 					}
-					window.open(link.getAttribute("href") ?? "", "_blank", "noopener");
+					window.open(
+						link.getAttribute("href") ?? "",
+						"_blank",
+						"noopener,noreferrer",
+					);
 					return true;
 				},
 				handlePaste: (_view, event) => {

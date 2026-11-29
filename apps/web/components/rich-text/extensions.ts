@@ -25,14 +25,20 @@ import { Marked, type marked, Tokenizer, type Tokens } from "marked";
 import { isAttachmentUrl } from "#/lib/attachment-url";
 import type { WorkItemKeyLink } from "#/lib/data/issue";
 
-// Anything with a scheme other than these is dropped, so a description can't
-// carry a javascript: or data: link. Paths without a scheme stay.
+const safeProtocols = new Set(["http:", "https:", "mailto:"]);
+
+// Browsers drop tabs and newlines inside a URL and trim control characters
+// around it, so "java\tscript:" still runs. Such an href is refused outright,
+// and the rest is parsed the way the browser will, against a placeholder base
+// so a path without a scheme counts as https.
 export function isSafeHref(href: string | null | undefined) {
-	if (!href) return false;
-	const scheme = /^\s*([a-z][a-z\d+.-]*):/i.exec(href)?.[1]?.toLowerCase();
-	return (
-		!scheme || scheme === "http" || scheme === "https" || scheme === "mailto"
-	);
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: these are what it rejects.
+	if (!href || /[\u0000-\u001f\u007f]/.test(href)) return false;
+	try {
+		return safeProtocols.has(new URL(href, "https://example.invalid").protocol);
+	} catch {
+		return false;
+	}
 }
 
 // Raw HTML in a description is shown as the text it is, never parsed into
