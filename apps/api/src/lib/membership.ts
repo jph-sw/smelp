@@ -19,9 +19,11 @@ async function adminsOf(tx: Transaction, spaceId: string) {
 
 export const LAST_ADMIN_MESSAGE =
 	"Make someone else an admin first, or delete the workspace.";
+export const LAST_PROJECT_ADMIN_MESSAGE =
+	"Make someone else a project admin first.";
 
-// Every workspace needs an admin. Checks inside the transaction so that two admins
-// removing each other at the same moment can't leave none.
+// Every workspace and project needs an admin. Checks inside the transaction so that
+// two admins removing each other at the same moment can't leave none.
 async function requireAnotherAdmin(
 	tx: Transaction,
 	spaceId: string,
@@ -37,21 +39,32 @@ async function requireAnotherAdmin(
 	}
 }
 
-export async function changeWorkspaceRole(
-	workspace: tables["workspace"],
+export async function changeRole(
+	spaceId: string,
 	member: Member,
 	role: Member["role"],
+	lastAdminMessage: string,
 ) {
 	await sql.begin(async (tx) => {
 		if (role !== "admin") {
-			await requireAnotherAdmin(
-				tx,
-				workspace.spaceId,
-				member,
-				LAST_ADMIN_MESSAGE,
-			);
+			await requireAnotherAdmin(tx, spaceId, member, lastAdminMessage);
 		}
 		await tx`UPDATE auth_space_member SET role = ${role} WHERE id = ${member.id}`;
+	});
+}
+
+export async function removeFromProject(
+	project: tables["project"],
+	member: Member,
+) {
+	await sql.begin(async (tx) => {
+		await requireAnotherAdmin(
+			tx,
+			project.spaceId,
+			member,
+			LAST_PROJECT_ADMIN_MESSAGE,
+		);
+		await tx`DELETE FROM auth_space_member WHERE id = ${member.id}`;
 	});
 }
 

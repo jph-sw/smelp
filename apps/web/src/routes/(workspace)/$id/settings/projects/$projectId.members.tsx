@@ -1,6 +1,6 @@
 import type { ProjectMember } from "@smelp/db";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { AddMemberDialog } from "#/components/settings/members-project/add-member-dialog";
@@ -9,6 +9,7 @@ import {
 	createColumns,
 } from "#/components/settings/members-project/columns";
 import { DataTable } from "#/components/settings/members-project/data-table";
+import type { Role } from "#/components/settings/role-select";
 import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
@@ -16,7 +17,9 @@ import { projectQueryOptions } from "#/lib/data/project";
 import {
 	projectMembersQueryOptions,
 	removeProjectMember,
+	updateProjectMemberRole,
 } from "#/lib/data/project-members";
+import { toastError } from "#/lib/errors";
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/settings/projects/$projectId/members",
@@ -34,6 +37,7 @@ function RouteComponent() {
 	usePageTitle("Project members");
 	const { projectId } = Route.useParams();
 	const queryClient = useQueryClient();
+	const router = useRouter();
 	const { data: members } = useSuspenseQuery(
 		projectMembersQueryOptions({ projectId }),
 	);
@@ -72,11 +76,24 @@ function RouteComponent() {
 				});
 			}
 		};
+		const handleRoleChange = async (member: ProjectMember, role: Role) => {
+			try {
+				await updateProjectMemberRole({ projectId, memberId: member.id, role });
+			} catch (e) {
+				toastError(e);
+			}
+			await queryClient.invalidateQueries({
+				queryKey: ["project-members", projectId],
+			});
+			// Controls everywhere follow the viewer's own role, which may have changed.
+			await router.invalidate();
+		};
 		return createColumns({
-			canRemove: canManage,
+			canManage,
 			onRemove: handleRemove,
+			onRoleChange: handleRoleChange,
 		});
-	}, [canManage, projectId, queryClient]);
+	}, [canManage, projectId, queryClient, router]);
 
 	return (
 		<div className="flex flex-col gap-1">

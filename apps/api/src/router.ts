@@ -133,6 +133,7 @@ import {
 	findAvailableProjectMembers,
 	findProjectMembers,
 	removeProjectMember,
+	updateProjectMemberRole,
 } from "./routes/project-members";
 import { findProjects } from "./routes/projects";
 import {
@@ -247,6 +248,7 @@ export const router = {
 		findAvailable: findAvailableProjectMembers,
 		add: addProjectMember,
 		remove: removeProjectMember,
+		updateRole: updateProjectMemberRole,
 	},
 	issue: {
 		find: findIssue,

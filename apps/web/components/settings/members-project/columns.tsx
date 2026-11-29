@@ -2,6 +2,7 @@ import { Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember } from "@smelp/db";
 import { createColumnHelper } from "@tanstack/react-table";
+import { type Role, RoleSelect } from "#/components/settings/role-select";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -57,7 +58,8 @@ function RemoveMemberCell({
 	);
 }
 
-// Members of an archived project can't be added or removed until it is unarchived.
+// Members of an archived project can't be added, removed or given another role
+// until it is unarchived.
 export function canManageMembers({
 	isArchived,
 	instanceRole,
@@ -71,11 +73,13 @@ export function canManageMembers({
 }
 
 export function createColumns({
-	canRemove,
+	canManage,
 	onRemove,
+	onRoleChange,
 }: {
-	canRemove: boolean;
+	canManage: boolean;
 	onRemove: (member: ProjectMember) => Promise<void>;
+	onRoleChange: (member: ProjectMember, role: Role) => void;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("fullName", {
@@ -104,9 +108,16 @@ export function createColumns({
 		columnHelper.accessor("role", {
 			header: "Role",
 			cell: ({ row }) => {
-				const role: string = row.getValue("role");
-
-				return <span className="capitalize">{role}</span>;
+				const member = row.original;
+				return canManage ? (
+					<RoleSelect
+						label={`Role for ${member.displayName}`}
+						value={member.role}
+						onChange={(role) => onRoleChange(member, role)}
+					/>
+				) : (
+					<span className="capitalize">{member.role}</span>
+				);
 			},
 		}),
 		columnHelper.accessor("createdAt", {
@@ -115,7 +126,7 @@ export function createColumns({
 				return formatDate(row.getValue("createdAt"));
 			},
 		}),
-		...(canRemove
+		...(canManage
 			? [
 					columnHelper.display({
 						id: "actions",

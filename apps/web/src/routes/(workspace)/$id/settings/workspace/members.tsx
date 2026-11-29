@@ -8,16 +8,10 @@ import { useState } from "react";
 import * as v from "valibot";
 import { ConfirmButton } from "#/components/confirm-button";
 import { CopyLink } from "#/components/copy-link";
+import { RoleSelect } from "#/components/settings/role-select";
 import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { FieldGroup } from "#/components/ui/field";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/components/ui/select";
 import { toast } from "#/components/ui/toast";
 import { useAppForm } from "#/hooks/form";
 import { usePageTitle } from "#/hooks/use-page-title";
@@ -43,14 +37,6 @@ const InviteMemberSchema = v.object({
 	),
 	role: v.picklist(["guest", "member", "admin"]),
 });
-
-type Role = "guest" | "member" | "admin";
-
-const ROLE_ITEMS: { label: string; value: Role }[] = [
-	{ label: "Guest", value: "guest" },
-	{ label: "Member", value: "member" },
-	{ label: "Admin", value: "admin" },
-];
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/settings/workspace/members",
@@ -212,35 +198,6 @@ function InviteSection({ workspaceId }: { workspaceId: string }) {
 				</div>
 			)}
 		</>
-	);
-}
-
-function RoleSelect({
-	label,
-	value,
-	onChange,
-}: {
-	label: string;
-	value: string;
-	onChange: (role: Role) => void;
-}) {
-	return (
-		<Select
-			items={ROLE_ITEMS}
-			value={value}
-			onValueChange={(next) => next && onChange(next as Role)}
-		>
-			<SelectTrigger aria-label={label} className="w-24 shrink-0">
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				{ROLE_ITEMS.map((item) => (
-					<SelectItem key={item.value} value={item.value}>
-						{item.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
 	);
 }
 

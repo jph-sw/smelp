@@ -263,6 +263,16 @@ const writes: Record<string, () => Promise<unknown>> = {
 			memberId: id,
 		});
 	},
+	"change a project member's role": async () => {
+		const user = await createUser("promoted");
+		const id = crypto.randomUUID();
+		await sql`INSERT INTO auth_space_member ${sql({ id, spaceId: PROJECT, userId: user.id, role: "member", createdAt: Date.now() })}`;
+		return admin.client.projectMembers.updateRole({
+			projectId: PROJECT,
+			memberId: id,
+			role: "guest",
+		});
+	},
 	"update project settings": () =>
 		admin.client.project.update({ projectId: PROJECT, description: "New" }),
 	"join the project": async () => {
