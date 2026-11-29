@@ -1,12 +1,15 @@
 
-Smoother daily use: find anything across the workspace, put finished projects away and see what changed.
+Work items get a priority, a due date and watchers.
 
-- **Search:** a Search page in the sidebar finds work items by title or key across every project you're in. Each project also has a List view beside its board, using the same filters.
-- **Archiving projects:** project admins can archive a finished project. It becomes read-only, is hidden from the sidebar, the home page and "My work", and is listed under "Archived" on the projects page. Unarchiving brings it back.
-- **Activity:** an Activity page shows what changed in the workspace, newest first and grouped by day. It covers work items, comments, projects, states and members, and only shows what you're allowed to see.
-- **Comments:** authors can edit their own comments, and edited comments say so next to their time. Admins can't edit other people's comments.
-- **Assignee when creating:** the new work item dialog has an assignee picker.
-- **Fixed:** adding or removing a project member was logged as someone joining or leaving the workspace.
+- **Priority:** each work item has a priority: none, low, medium, high or urgent. It shows on the item page, board cards and list rows, can be set when creating an item, and the board can be filtered by it. Jira imports map Jira priorities onto it.
+- **Due dates:** a work item can have a due date. The item page and the board card say "Overdue" once it has passed and the item isn't completed or cancelled, and the board can be filtered to overdue items or items due this week. Jira imports bring in the Due date column.
+- **Watching:** a Watch toggle on the item page, with the watcher count, lets you follow an item without commenting, or stop following it. Watchers hear about new comments and state changes, and the inbox now says when an item changed state. Creating an item, being assigned to it or commenting on it makes you a watcher, as before.
+- **MCP tools:** agents can read and set a work item's priority and due date.
+- **Theme:** the account menu lets you pick System, Light or Dark. The choice is saved in each browser.
+- **Image previews:** PNG, JPEG and WebP attachments show a thumbnail, and clicking one opens the full image.
+- **Parent search:** the Parent field on a work item lets you search by key or title instead of scrolling a list.
+- **Fixed:** the sidebar keeps the project highlighted while you're on one of its work items.
+- **Fixed:** confirm dialogs, like removing a member or deleting a project, stay open with a busy button until their action finishes, instead of closing at once.
 
-Upgrading runs three database changes automatically: a column for comment edits, two for archiving, and an index for the activity page. Back up first, as the README describes.
+Upgrading runs three database changes automatically: they add a priority and a due date to work items and a table for watchers. Existing items start with no priority and no due date, and each item's creator, assignee and commenters become its watchers, so everyone who was notified before still is. Back up first, as the README describes.
 

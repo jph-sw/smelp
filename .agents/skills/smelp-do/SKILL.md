@@ -7,8 +7,8 @@ description: Take a feature idea, bug or chore the user names and carry it all t
 
 This skill chains two others. Read both in full before you start, and follow them as written except where this file says otherwise:
 
-1. `.claude/skills/smelp-ticket/SKILL.md`
-2. `.claude/skills/smelp-work/SKILL.md`
+1. `.agents/skills/smelp-ticket/SKILL.md`
+2. `.agents/skills/smelp-work/SKILL.md`
 
 ## 1. File the item
 

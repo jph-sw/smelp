@@ -18,8 +18,8 @@ For each item keep: key, title, type, state, parent (the `parent` field, or a `P
 From the repo root, run the bundled index:
 
 ```sh
-.claude/skills/smelp-sync/scripts/pr-index.sh          # recent PRs grouped by the SMELP keys they mention
-.claude/skills/smelp-sync/scripts/pr-index.sh 84 91    # state of specific PRs
+.agents/skills/smelp-sync/scripts/pr-index.sh          # recent PRs grouped by the SMELP keys they mention
+.agents/skills/smelp-sync/scripts/pr-index.sh 84 91    # state of specific PRs
 ```
 
 The first form finds PRs whose title, branch or body mention a key (`Fixes [SMELP-5](…)`). Many links live only on the smelp side, in a `PR: https://github.com/jph-sw/smelp/pull/84` comment or the description. Pull every PR URL out of each open item's text and check those numbers with the second form. A PR counts for an item if either side links it.

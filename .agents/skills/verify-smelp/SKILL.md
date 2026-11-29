@@ -10,7 +10,7 @@ smelp's user surface is the web app, served by the API from one Bun process. Thi
 Everything goes through one helper. Use its full path, or put it on `PATH`:
 
 ```sh
-V=.claude/skills/verify-smelp/scripts/smelp-verify   # from the repo root
+V=.agents/skills/verify-smelp/scripts/smelp-verify   # from the repo root
 $V                                                   # help
 ```
 
@@ -61,7 +61,7 @@ It also prints the version and git revision the run was built from (`-dirty` mea
 A **journey** is an ES module (`.mjs`) that drives the page with Playwright locators:
 
 ```sh
-SMELP_RUN=<id> $V browse .claude/skills/verify-smelp/journeys/create-work-item.mjs
+SMELP_RUN=<id> $V browse .agents/skills/verify-smelp/journeys/create-work-item.mjs
 SMELP_RUN=<id> $V browse path/to/journey.mjs --fresh   # signed out, no session
 ```
 
