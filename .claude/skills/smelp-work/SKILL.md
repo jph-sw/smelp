@@ -28,6 +28,9 @@ If the plugin isn't installed, say so once and carry on with the same shape by h
 - **A comment links an open PR or branch**: this is a pickup, not a fresh start. Use poteto-mode's Session pickup playbook on that branch.
 - **The description is too thin to act on**: ground it in the code first. If a real product question remains, ask it. Otherwise make the call, and write it into the ticket in step 2.
 
+- **It has a `parent`, or its description starts with `Part of SMELP-<n>`**: fetch the parent too. Its goal and out-of-scope list bound what this sub-item should do, and its checklist shows what comes before and after. Leave work that belongs to a sibling to that sibling.
+- **It's an epic**: see the epic row in step 3.
+
 The ticket's `Done when` line is the acceptance check. Your first message restates the user's goal (poteto-mode's first trigger) in terms of that line and the smallest change you expect to meet it.
 
 ## 2. Claim it
@@ -45,7 +48,9 @@ Route by what the work is, using the ticket type as a hint:
 | `story` | Feature |
 | `task` that changes structure only | Refactoring |
 | `task` that adds tests, tooling or docs | Feature, scaled down |
-| `epic` | Don't implement it whole. Propose child items with the smelp-ticket skill and ask which to start. |
+| `epic` | Don't implement it whole. If it has sub-items (its `subItems`, or its `## Sub-items` checklist), pick the first open sub-item (or ask, if the order isn't clear) and work that key instead. If it has none yet, file the sub-items with smelp-ticket's "Epics and sub-items" and ask which to start. Move the epic to `In Progress` when its first sub-item starts. |
+
+If the work turns out to need more than one PR, don't stretch a single PR over it. Turn the item's remaining parts into sub-items, through smelp-ticket. A ticket that is really an epic can have its type changed to `epic` with `update_work_item`. Comment on the item with what you split off, then finish only your part.
 
 ## 4. Branch
 
@@ -81,7 +86,7 @@ plus, for any change a user can see in `apps/web` or reach through `apps/api`, t
 
 Follow poteto-mode's Opening a PR, with these smelp additions:
 
-- The body's first line is `Fixes [SMELP-<n>](https://smelp.philipps.io/smelp/browse/SMELP-<n>).` (use `Part of` instead of `Fixes` when the PR covers only some of the ticket). The smelp-sync skill relies on this link to close the ticket when the PR merges.
+- The body's first line is `Fixes [SMELP-<n>](https://smelp.philipps.io/smelp/browse/SMELP-<n>).` (use `Part of` instead of `Fixes` when the PR covers only some of the ticket). The smelp-sync skill relies on this link to close the ticket when the PR merges. For a sub-item, link the sub-item, not the epic, and add `Part of epic [SMELP-<epic>](…).` on the next line, so merging one PR doesn't look like it finished the epic.
 - Then poteto-mode's sections: `## Why` (opening with the user's goal), `## What changed`, `## Scope`, `## Blast Radius`, `## Verification`.
 - Skills poteto-mode names that aren't installed here, such as `/deslop` and `/no-comments` from cursor-team-kit, get applied by intent (strip slop, drop comments that don't explain a non-obvious why) and noted in one line.
 - `git push -u origin <branch>`, then `gh pr create --base main` (ready, not draft). Don't merge it unless the user asks.
@@ -91,6 +96,8 @@ Follow poteto-mode's Opening a PR, with these smelp additions:
 Comment on the item with the PR and what proves it, in the style the board already uses:
 
 > PR: https://github.com/jph-sw/smelp/pull/84. `account.tsx` went from 699 to 73 lines and `issue-activity.tsx` from 688 to 248, with code moves only. Lint, typecheck, the web tests and a verify-smelp journey (account sections and creating a token; comment, react, edit, reload) all pass.
+
+For a sub-item, don't tick the epic's checklist yet. smelp-sync does that when the PR merges.
 
 Leave the state at `In Progress`. It moves to `Done` when the PR merges, through the smelp-sync skill, or right away if the user merges in this session and asks.
 

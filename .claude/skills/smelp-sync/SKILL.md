@@ -11,7 +11,7 @@ The SMELP board (production smelp, project key `SMELP`, states `Backlog → Todo
 
 The MCP tools can't list a whole project. Walk the keys with `mcp__smelp__get_work_item`, SMELP-1, SMELP-2, … in parallel batches of about 10, until you've seen 5 `Not Found` in a row past the highest key that exists. Gaps from deleted items are normal, so don't stop at the first miss.
 
-For each item keep: key, title, type, state, description, and the comments. Skip items already `Done` unless they look wrong (step 3, last row).
+For each item keep: key, title, type, state, parent (the `parent` field, or a `Part of SMELP-<n>` first line), description, and the comments. Skip items already `Done` unless they look wrong (step 3, last row).
 
 ## 2. Collect GitHub
 
@@ -40,11 +40,21 @@ For an item with no linked PR at all, look for unlinked work. Check `git log ori
 
 "Nothing says more work remains" means reading the description and comments, not just matching a key. An item whose PR description or comment says "part 1", "follow-up needed", or whose `Done when` line names something the PR's Scope leaves out stays where it is, and goes in the report.
 
+**Epics** are decided by their sub-items, not by PRs. Their sub-items are the epic's `subItems` from `get_work_item` (where the tool returns them), plus any item whose `parent` is the epic and anything on the epic's `## Sub-items` checklist. Decide every sub-item first, then the epic:
+
+| Sub-items after this sync | Epic |
+| --- | --- |
+| All `Done`, and the epic's `Done when` line asks for nothing more | Move to `Done`. Comment `All sub-items done: SMELP-a, SMELP-b, …`. |
+| At least one `In Progress` or `Done`, epic still `Backlog` or `Todo` | Move to `In Progress`. |
+| None, or none started | Leave it. |
+
+A PR that says `Fixes SMELP-<epic>` doesn't close the epic by itself while open sub-items remain. Report it instead. When a sub-item moves to `Done`, also tick its line on the epic's checklist (`- [x]`). This is the one description edit a sync makes. Fetch the epic fresh and change only those lines, because `description` replaces the whole text. If a sub-item isn't on the checklist yet, add it. If a sub-item shows `Part of` but has no real `parent`, list it in the report so the user can link it in the web UI.
+
 Before you comment, check the item's comments for one that already cites the same PR, so running the sync twice doesn't repeat itself.
 
 ## 4. Apply
 
-Use `mcp__smelp__update_work_item` with only `key` and `state`. Don't touch titles, descriptions or assignees in a sync. Then `mcp__smelp__add_comment`. Run independent items in parallel.
+Use `mcp__smelp__update_work_item` with only `key` and `state`. Don't touch titles, descriptions or assignees in a sync, except for ticking an epic's checklist (step 3). Apply sub-items before their epic. Then `mcp__smelp__add_comment`. Run independent items in parallel.
 
 If the user only asked "what's done" or "is the board up to date", report the plan from step 3 first and apply it only after they agree. If they asked you to sync or update, apply directly.
 
