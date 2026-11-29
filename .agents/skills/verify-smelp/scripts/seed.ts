@@ -18,7 +18,7 @@ let token = "";
 async function ok<T = Record<string, string>>(procedure: string, json: unknown = {}) {
 	const res = await fetch(`${base}/rpc/${procedure}`, {
 		method: "POST",
-		headers: { "content-type": "application/json", cookie },
+		headers: { "content-type": "application/json", "x-csrf-token": "orpc", cookie },
 		body: JSON.stringify({ json }),
 	});
 	const session = res.headers.getSetCookie().find((c) => c.startsWith("auth_session="));

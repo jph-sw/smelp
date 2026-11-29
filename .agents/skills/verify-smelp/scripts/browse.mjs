@@ -39,6 +39,14 @@ const context = await browser.newContext({
 });
 await context.tracing.start({ screenshots: true, snapshots: true });
 const page = await context.newPage();
+// The API refuses cookie calls without the web client's CSRF header. Journeys read
+// state back through page.request, so add it there and not to the browser's own
+// requests, which must get it from the web app.
+for (const method of ["fetch", "post"]) {
+	const send = page.request[method].bind(page.request);
+	page.request[method] = (url, options = {}) =>
+		send(url, { ...options, headers: { "x-csrf-token": "orpc", ...options.headers } });
+}
 page.on("console", (m) => m.type() === "error" && note(`  console.error: ${m.text()}`));
 page.on("pageerror", (e) => note(`  pageerror: ${e.message}`));
 page.on("response", (r) => r.status() >= 500 && note(`  HTTP ${r.status()} ${r.url()}`));
