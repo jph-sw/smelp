@@ -615,6 +615,9 @@ function createServer(api: Api, appUrl: string) {
 				labels: LabelNames.optional(),
 				cycle: CycleName.optional(),
 				module: ModuleName.optional(),
+				parent: Key.optional().describe(
+					'The key of the work item to put this one under, like an epic\'s, such as "ABC-7". It must be in the same project.',
+				),
 			},
 		},
 		({
@@ -630,6 +633,7 @@ function createServer(api: Api, appUrl: string) {
 			labels,
 			cycle,
 			module,
+			parent,
 		}) =>
 			respond(async () => {
 				const { project, states, members } = await projectContext(projectKey);
@@ -673,6 +677,7 @@ function createServer(api: Api, appUrl: string) {
 					estimate,
 					cycleId,
 					moduleId,
+					parentId: parent,
 				});
 				if (labelIds.length > 0) {
 					await api.issue.setLabels({ id: created.id, labelIds });
@@ -685,7 +690,7 @@ function createServer(api: Api, appUrl: string) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle or module. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -719,6 +724,11 @@ function createServer(api: Api, appUrl: string) {
 					.describe(
 						"A module's name from list_modules, or null to take the item out of its module",
 					),
+				parent: Key.nullable()
+					.optional()
+					.describe(
+						'The key of the work item to put this one under, like an epic\'s, such as "ABC-7", in the same project, or null to move it back to the top level',
+					),
 				before: Key.optional().describe(
 					"Put this item directly above this other item's key in the project's backlog order. Pass before or after, not both.",
 				),
@@ -740,6 +750,7 @@ function createServer(api: Api, appUrl: string) {
 			labels,
 			cycle,
 			module,
+			parent,
 			before,
 			after,
 		}) =>
@@ -788,6 +799,7 @@ function createServer(api: Api, appUrl: string) {
 					estimate,
 					cycleId,
 					moduleId,
+					parentId: parent,
 					before,
 					after,
 				});
