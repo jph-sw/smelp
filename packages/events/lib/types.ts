@@ -201,6 +201,8 @@ export type DomainEvent =
 				projectId: string;
 				projectName: string;
 				name: string;
+				// The burn-up reads it to place items on days before the state was deleted.
+				group: string;
 				movedToName: string;
 			}
 	  >

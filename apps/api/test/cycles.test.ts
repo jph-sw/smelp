@@ -970,6 +970,56 @@ describe("burn-up", () => {
 		});
 	});
 
+	test("keeps the group of a deleted state for days before it was deleted", async () => {
+		const [d0, d1, d2] = [day(-40), day(-39), day(-38)] as [
+			string,
+			string,
+			string,
+		];
+		const cycle = await admin.client.cycles.create(
+			newCycle("Deleted state", { startDate: d0, endDate: d2 }, BURNUP_PROJECT),
+		);
+		const shipped = await admin.client.state.create({
+			projectId: BURNUP_PROJECT,
+			name: "Shipped",
+			color: "#00aa00",
+			group: "completed",
+		});
+		const issue = await seed(
+			{ title: "Shipped", state: "Todo", cycleId: cycle.id, estimate: null },
+			[
+				{
+					field: "cycle",
+					newValue: "Deleted state",
+					metadata: { oldCycleId: null, newCycleId: cycle.id },
+					createdAt: at(day(-50), 9),
+				},
+				{
+					field: "status",
+					oldValue: states[BURNUP_PROJECT]?.Todo,
+					newValue: shipped.id,
+					createdAt: at(d1, 12),
+				},
+			],
+		);
+		await sql`UPDATE issue SET state = ${shipped.id} WHERE id = ${issue.id}`;
+
+		await admin.client.state.delete({
+			id: shipped.id,
+			moveToStateId: states[BURNUP_PROJECT]?.Done ?? "",
+		});
+		await Bun.sleep(30);
+
+		expect(await member.client.cycles.burnup({ id: cycle.id })).toEqual({
+			unit: "items",
+			days: [
+				{ day: d0, scope: 1, completed: 0 },
+				{ day: d1, scope: 1, completed: 1 },
+				{ day: d2, scope: 1, completed: 1 },
+			],
+		});
+	});
+
 	test("is empty for an upcoming cycle", async () => {
 		const cycle = await admin.client.cycles.create(newCycle("Not yet"));
 		const issue = await member.client.issue.create({
