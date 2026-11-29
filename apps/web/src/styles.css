@@ -159,7 +159,6 @@
 /* ui-sdk's tokens follow the app's theme, including the .dark class, instead of
    the system setting. The look itself is minimal for now. */
 :root {
-  color-scheme: light;
   --ui-background: var(--background);
   --ui-foreground: var(--foreground);
   --ui-muted: var(--muted);
