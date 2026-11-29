@@ -342,6 +342,12 @@ export function ActivitySentence({
 					removed {userName} from {project}
 				</>
 			);
+		case "project.member_role_changed":
+			return (
+				<>
+					changed {userName}'s role in {project} from {d.from} to {d.to}
+				</>
+			);
 		case "state.created":
 			return (
 				<>

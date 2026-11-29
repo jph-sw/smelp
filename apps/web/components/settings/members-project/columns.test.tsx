@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { ProjectMember } from "@smelp/db";
+import type { Role } from "#/components/settings/role-select";
 import { act, render, screen, setupDom, userEvent, within } from "#/test/dom";
 import { canManageMembers, createColumns } from "./columns";
 import { DataTable } from "./data-table";
@@ -22,15 +23,17 @@ const ana = member("ana", "Ana Lopez");
 const ben = member("ben", "Ben Okafor");
 
 function renderMembers({
-	canRemove,
+	canManage,
 	onRemove = async () => {},
+	onRoleChange = () => {},
 }: {
-	canRemove: boolean;
+	canManage: boolean;
 	onRemove?: (member: ProjectMember) => Promise<void>;
+	onRoleChange?: (member: ProjectMember, role: Role) => void;
 }) {
 	render(
 		<DataTable
-			columns={createColumns({ canRemove, onRemove })}
+			columns={createColumns({ canManage, onRemove, onRoleChange })}
 			data={[ana, ben]}
 		/>,
 	);
@@ -78,13 +81,13 @@ describe("canManageMembers", () => {
 });
 
 describe("members table", () => {
-	test("shows a remove action on every row for someone who can remove", () => {
-		renderMembers({ canRemove: true });
+	test("shows a remove action on every row for someone who can manage", () => {
+		renderMembers({ canManage: true });
 		expect(removeButtons()).toHaveLength(2);
 	});
 
 	test("hides the remove action from everyone else", () => {
-		renderMembers({ canRemove: false });
+		renderMembers({ canManage: false });
 		expect(screen.getAllByRole("row")).toHaveLength(3);
 		expect(removeButtons()).toHaveLength(0);
 		expect(
@@ -92,15 +95,30 @@ describe("members table", () => {
 		).toEqual(["Full name", "Display name", "Email", "Role", "Joining date"]);
 	});
 
+	test("gives someone who can manage a role picker per member", async () => {
+		const onRoleChange = mock((_: ProjectMember, __: Role) => {});
+		const user = renderMembers({ canManage: true, onRoleChange });
+		await user.click(screen.getByRole("combobox", { name: "Role for Ben" }));
+		await user.click(screen.getByRole("option", { name: "Admin" }));
+		expect(onRoleChange).toHaveBeenCalledTimes(1);
+		expect(onRoleChange.mock.calls[0]).toEqual([ben, "admin"]);
+	});
+
+	test("shows everyone else the role as text", () => {
+		renderMembers({ canManage: false });
+		expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+		expect(screen.getAllByText("member")).toHaveLength(2);
+	});
+
 	test("asks before removing, naming the member", async () => {
-		const user = renderMembers({ canRemove: true });
+		const user = renderMembers({ canManage: true });
 		const dialog = await openRemoveDialog(user, 1);
 		expect(dialog.getByRole("heading").textContent).toBe("Remove Ben Okafor?");
 	});
 
 	test("Cancel keeps the member", async () => {
 		const onRemove = mock(async () => {});
-		const user = renderMembers({ canRemove: true, onRemove });
+		const user = renderMembers({ canManage: true, onRemove });
 		const dialog = await openRemoveDialog(user, 1);
 		await user.click(dialog.getByRole("button", { name: "Cancel" }));
 		expect(onRemove).not.toHaveBeenCalled();
@@ -109,7 +127,7 @@ describe("members table", () => {
 
 	test("Remove member removes that row's member", async () => {
 		const onRemove = mock(async (_: ProjectMember) => {});
-		const user = renderMembers({ canRemove: true, onRemove });
+		const user = renderMembers({ canManage: true, onRemove });
 		const dialog = await openRemoveDialog(user, 1);
 		await user.click(dialog.getByRole("button", { name: "Remove member" }));
 		expect(onRemove).toHaveBeenCalledTimes(1);
@@ -123,7 +141,7 @@ describe("members table", () => {
 			new Promise<void>((resolve) => {
 				finish = resolve;
 			});
-		const user = renderMembers({ canRemove: true, onRemove });
+		const user = renderMembers({ canManage: true, onRemove });
 		const dialog = await openRemoveDialog(user, 0);
 		const confirm = dialog.getByRole("button", { name: "Remove member" });
 		await user.click(confirm);

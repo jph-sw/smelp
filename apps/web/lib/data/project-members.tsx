@@ -47,6 +47,16 @@ export const removeProjectMember = ({
 	memberId: string;
 }) => orpc.projectMembers.remove({ projectId, memberId });
 
+export const updateProjectMemberRole = ({
+	projectId,
+	memberId,
+	role,
+}: {
+	projectId: string;
+	memberId: string;
+	role: "guest" | "member" | "admin";
+}) => orpc.projectMembers.updateRole({ projectId, memberId, role });
+
 // What the person on the page can do in a project. The API enforces these rules
 // too; this only decides which controls to show.
 export function useProjectAccess(projectId: string) {
