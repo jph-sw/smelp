@@ -18,6 +18,7 @@ async function createUser(name: string) {
 	);
 	return {
 		id: user.id,
+		sessionToken: session.authSessionToken,
 		client: createRouterClient(router, {
 			context: {
 				headers: new Headers({
@@ -96,6 +97,48 @@ describe("when the database is busy", () => {
 		expect(created.length).toBe(30);
 		// Every item got its own number.
 		expect(new Set(created.map((i) => i.id)).size).toBe(30);
+	});
+
+	test("items created at once, here and in another process, get consecutive numbers", async () => {
+		const before = (await owner.client.issues.find({ projectId })).length;
+		const other = Bun.spawn(
+			[
+				"bun",
+				"-e",
+				`const {createRouterClient}=await import("@orpc/server");
+				const {router}=await import(${JSON.stringify(`${import.meta.dir}/../src/router`)});
+				const client=createRouterClient(router,{context:{headers:new Headers({cookie:"auth_session=${owner.sessionToken}"}),ip:"198.18.4.2"}});
+				console.log("ready");
+				const results=await Promise.allSettled(Array.from({length:20},(_,i)=>client.issue.create({...${JSON.stringify({ description: "", state, workspaceId, projectId })},title:"other process "+i})));
+				console.log(JSON.stringify(results.filter(r=>r.status==="rejected").map(r=>String(r.reason))));`,
+			],
+			{ cwd: import.meta.dir, stdout: "pipe", env: process.env },
+		);
+		const output = other.stdout.getReader();
+		await output.read();
+
+		const here = await Promise.allSettled(
+			Array.from({ length: 20 }, (_, i) => createIssue(`this process ${i}`)),
+		);
+		let rest = "";
+		for (
+			let chunk = await output.read();
+			!chunk.done;
+			chunk = await output.read()
+		) {
+			rest += new TextDecoder().decode(chunk.value);
+		}
+		await other.exited;
+
+		expect(rejections(here)).toEqual([]);
+		expect(JSON.parse(rest.trim().split("\n").at(-1) ?? "null")).toEqual([]);
+		const numbers = (await owner.client.issues.find({ projectId }))
+			.map((issue) => Number(issue.id.split("-")[1]))
+			.sort((a, b) => a - b)
+			.slice(before);
+		expect(numbers).toEqual(
+			Array.from({ length: 40 }, (_, i) => before + 1 + i),
+		);
 	});
 
 	test("transactions from several people at once all succeed", async () => {
