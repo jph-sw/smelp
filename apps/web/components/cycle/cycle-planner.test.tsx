@@ -195,6 +195,78 @@ describe("CyclePlanner", () => {
 		expect(totals()).toBe("0 points");
 	});
 
+	test("adds every selected backlog item to the cycle at once", async () => {
+		server = [
+			item("WEB-1", 3, null),
+			item("WEB-2", null, null),
+			item("WEB-3", 2, null),
+			item("WEB-4", 1, null),
+		];
+		const user = await renderPlanner();
+		for (const id of ["WEB-1", "WEB-2", "WEB-3"]) {
+			await user.click(screen.getByRole("checkbox", { name: `Select ${id}` }));
+		}
+
+		await user.click(screen.getByRole("button", { name: "Add 3 to cycle" }));
+		const planned = pane("In this cycle");
+		for (const id of ["WEB-1", "WEB-2", "WEB-3"]) {
+			expect(within(planned).getByText(id)).toBeTruthy();
+		}
+		expect(within(pane("Backlog")).getByText("WEB-4")).toBeTruthy();
+		expect(totals()).toBe("5 points · 1 unestimated");
+		expect(
+			screen.queryByRole("button", { name: /^Add \d+ to cycle$/ }),
+		).toBeNull();
+		expect(document.activeElement).toBe(
+			screen.getByRole("button", { name: "Add WEB-4 to cycle" }),
+		);
+		expect(updates).toEqual([
+			{ id: "WEB-1", cycleId: "c1" },
+			{ id: "WEB-2", cycleId: "c1" },
+			{ id: "WEB-3", cycleId: "c1" },
+		]);
+	});
+
+	test("a selected item that leaves the backlog comes back unselected", async () => {
+		const user = await renderPlanner();
+		await user.click(screen.getByRole("checkbox", { name: "Select WEB-1" }));
+		await user.click(
+			screen.getByRole("button", { name: "Add WEB-1 to cycle" }),
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Remove WEB-1 from cycle" }),
+		);
+		expect(
+			screen.getByRole("checkbox", { name: "Select WEB-1", checked: false }),
+		).toBeTruthy();
+		expect(
+			screen.queryByRole("button", { name: /^Add \d+ to cycle$/ }),
+		).toBeNull();
+	});
+
+	test("a selected item that leaves the backlog stops counting", async () => {
+		const user = await renderPlanner();
+		await user.click(screen.getByRole("checkbox", { name: "Select WEB-1" }));
+		await user.click(screen.getByRole("checkbox", { name: "Select WEB-2" }));
+		expect(screen.getByRole("button", { name: "Add 2 to cycle" })).toBeTruthy();
+
+		await user.click(
+			screen.getByRole("button", { name: "Add WEB-1 to cycle" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Add 1 to cycle" }));
+		expect(updates).toEqual([
+			{ id: "WEB-1", cycleId: "c1" },
+			{ id: "WEB-2", cycleId: "c1" },
+		]);
+	});
+
+	test("only backlog items can be selected", async () => {
+		server = [item("WEB-1", 3, null), item("WEB-2", 1, "c1")];
+		await renderPlanner();
+		expect(screen.getByRole("checkbox", { name: "Select WEB-1" })).toBeTruthy();
+		expect(screen.queryByRole("checkbox", { name: "Select WEB-2" })).toBeNull();
+	});
+
 	test("shows the recent velocity next to the total", async () => {
 		cycles = [
 			completedCycle("Cycle 1", 5, 2),

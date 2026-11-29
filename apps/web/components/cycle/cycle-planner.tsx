@@ -20,7 +20,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { planCycle } from "#/lib/cycle-plan";
 import { cyclesQueryOptions, invalidateCycles } from "#/lib/data/cycle";
 import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
@@ -31,10 +31,15 @@ import { formatPoints, formatShortPoints } from "#/lib/points";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { averageVelocity, measuredCycles } from "./cycle-parts";
 
 type Move = { id: string; cycleId: string | null };
 type Side = "backlog" | "planned";
+type Selection = {
+	selected: Set<string>;
+	onSelect: (id: string, selected: boolean) => void;
+};
 
 const sensors = [
 	PointerSensor.configure({
@@ -65,12 +70,14 @@ function PlanRow({
 	side,
 	workspaceId,
 	buttonRefs,
+	selection,
 	onMove,
 }: {
 	issue: tables["issue"];
 	side: Side;
 	workspaceId: string;
 	buttonRefs: Map<string, HTMLButtonElement>;
+	selection?: Selection;
 	onMove: (issue: tables["issue"], side: Side) => void;
 }) {
 	const adding = side === "backlog";
@@ -85,6 +92,15 @@ function PlanRow({
 			data-dragging={isDragging || undefined}
 			className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 hover:bg-muted data-dragging:bg-card data-dragging:opacity-60 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
 		>
+			{selection && (
+				<Checkbox
+					aria-label={`Select ${issue.id}`}
+					checked={selection.selected.has(issue.id)}
+					onCheckedChange={(checked) =>
+						selection.onSelect(issue.id, checked === true)
+					}
+				/>
+			)}
 			<IssueTypeIcon type={issue.type} />
 			<span className="w-16 shrink-0 truncate text-xs font-semibold text-foreground/70">
 				{issue.id}
@@ -129,20 +145,24 @@ function PlanRow({
 function PlanPane({
 	title,
 	summary,
+	action,
 	issues,
 	side,
 	emptyText,
 	workspaceId,
 	buttonRefs,
+	selection,
 	onMove,
 }: {
 	title: string;
 	summary?: string;
+	action?: ReactNode;
 	issues: tables["issue"][];
 	side: Side;
 	emptyText: string;
 	workspaceId: string;
 	buttonRefs: Map<string, HTMLButtonElement>;
+	selection?: Selection;
 	onMove: (issue: tables["issue"], side: Side) => void;
 }) {
 	const { ref, isDropTarget } = useDroppable({
@@ -167,6 +187,7 @@ function PlanPane({
 						{summary}
 					</p>
 				)}
+				{action}
 			</header>
 			{issues.length === 0 ? (
 				<p className="p-3 text-sm text-muted-foreground">{emptyText}</p>
@@ -179,6 +200,7 @@ function PlanPane({
 							side={side}
 							workspaceId={workspaceId}
 							buttonRefs={buttonRefs}
+							selection={selection}
 							onMove={onMove}
 						/>
 					))}
@@ -218,11 +240,18 @@ export function CyclePlanner({
 			),
 		);
 
+	const [selected, setSelected] = useState(() => new Set<string>());
+
 	const mutationKey = ["plan-cycle", cycleId];
 	const { mutate: move } = useMutation({
 		mutationKey,
 		mutationFn: updateIssue,
 		onMutate: async (change: Move) => {
+			setSelected((current) => {
+				const next = new Set(current);
+				next.delete(change.id);
+				return next;
+			});
 			await queryClient.cancelQueries({ queryKey: issuesQuery.queryKey });
 			const previous = issues.find((issue) => issue.id === change.id);
 			setCycleId(change);
@@ -256,6 +285,28 @@ export function CyclePlanner({
 		move({ id: issue.id, cycleId: side === "backlog" ? cycleId : null });
 	};
 
+	const chosen = plan.backlog.filter((issue) => selected.has(issue.id));
+	const selection: Selection = {
+		selected,
+		onSelect: (id, on) =>
+			setSelected((current) => {
+				const next = new Set(current);
+				if (on) next.add(id);
+				else next.delete(id);
+				return next;
+			}),
+	};
+
+	const addChosen = () => {
+		// The button goes away with the selection, so focus goes to a row left behind.
+		const first = plan.backlog.findIndex((issue) => selected.has(issue.id));
+		const remaining =
+			plan.backlog.slice(first).find((issue) => !selected.has(issue.id)) ??
+			plan.backlog[first - 1];
+		setFocusNext(remaining && { id: remaining.id });
+		for (const issue of chosen) move({ id: issue.id, cycleId });
+	};
+
 	const summary = [
 		formatPoints(plan.points),
 		plan.unestimated > 0 && `${plan.unestimated} unestimated`,
@@ -281,11 +332,24 @@ export function CyclePlanner({
 			<div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4 md:grid-cols-2 md:grid-rows-[minmax(0,1fr)] md:items-start">
 				<PlanPane
 					title="Backlog"
+					action={
+						chosen.length > 0 && (
+							<Button
+								variant="outline"
+								size="xs"
+								className="-my-1 ms-auto self-center"
+								onClick={addChosen}
+							>
+								Add {chosen.length} to cycle
+							</Button>
+						)
+					}
 					issues={plan.backlog}
 					side="backlog"
 					emptyText="Every open work item is already in a cycle."
 					workspaceId={workspaceId}
 					buttonRefs={buttonRefs}
+					selection={selection}
 					onMove={onMove}
 				/>
 				<PlanPane
