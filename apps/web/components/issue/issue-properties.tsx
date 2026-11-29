@@ -1,4 +1,4 @@
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
 import { type IssuePriority, isIssuePriority } from "#/lib/issue-priorities";
 import { type IssueType, isIssueType } from "#/lib/issue-types";
-import { formatDate, formatRelativeTime } from "#/lib/utils";
+import { cn, formatDate, formatRelativeTime } from "#/lib/utils";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -36,14 +36,25 @@ import {
 } from "../ui/select";
 import { toast } from "../ui/toast";
 import { AssigneeSelect } from "./assignee-select";
+import { IssueDevelopment } from "./issue-development";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
 import { type ParentOption, ParentSelect } from "./parent-select";
+import {
+	PropertyGroup,
+	PropertyRow,
+	QUIET_TRIGGER,
+	REVEAL_ON_ROW_HOVER,
+} from "./property-group";
 import { StateDot } from "./state-dot";
 
 const NO_MODULE = "none";
 const NO_CYCLE = "none";
+
+// Inputs that read as text until you point at them, like the selects.
+const QUIET_INPUT =
+	"h-8 border-transparent bg-transparent px-2 shadow-none hover:bg-accent disabled:opacity-100 dark:bg-transparent";
 
 type IssueDetail = tables["issue"] & {
 	labelIds: string[];
@@ -55,18 +66,20 @@ function PropertySelect({
 	label,
 	value,
 	items,
+	empty,
 	disabled,
 	onChange,
 }: {
 	label: string;
 	value: string;
 	items: { label: string; value: string; icon?: ReactNode }[];
+	/** The value means "not set", so it shows muted. */
+	empty?: boolean;
 	disabled: boolean;
 	onChange: (value: string) => void;
 }) {
 	return (
-		<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-			<span className="text-muted-foreground">{label}</span>
+		<PropertyRow label={label}>
 			<Select
 				items={items}
 				value={value}
@@ -75,7 +88,7 @@ function PropertySelect({
 			>
 				<SelectTrigger
 					aria-label={label}
-					className="w-full min-w-0 border-transparent bg-transparent px-2 hover:border-transparent hover:bg-accent disabled:after:hidden"
+					className={cn(QUIET_TRIGGER, "h-8", empty && "text-muted-foreground")}
 				>
 					<SelectValueWithIcon
 						icon={items.find((item) => item.value === value)?.icon}
@@ -90,7 +103,7 @@ function PropertySelect({
 					))}
 				</SelectContent>
 			</Select>
-		</div>
+		</PropertyRow>
 	);
 }
 
@@ -106,42 +119,45 @@ function DueDateProperty({
 	onChange: (dueDate: string | null) => void;
 }) {
 	return (
-		<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-			<span className="text-muted-foreground">Due date</span>
-			<div className="flex min-w-0 items-center gap-1">
-				{/* Saved on blur: a date input changes with every digit typed. */}
-				<Input
-					key={dueDate ?? ""}
-					type="date"
-					aria-label="Due date"
-					defaultValue={dueDate ?? ""}
-					disabled={disabled}
-					className="w-auto border-transparent bg-transparent px-2 hover:bg-accent"
-					onBlur={(event) => {
-						const next = event.currentTarget.value || null;
-						if (next !== dueDate) onChange(next);
-					}}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") event.currentTarget.blur();
-					}}
-				/>
-				{overdue && (
-					<span className="shrink-0 text-xs font-medium text-destructive">
-						Overdue
-					</span>
+		<PropertyRow label="Due date">
+			{/* Saved on blur: a date input changes with every digit typed. */}
+			<Input
+				key={dueDate ?? ""}
+				type="date"
+				aria-label="Due date"
+				defaultValue={dueDate ?? ""}
+				disabled={disabled}
+				className={cn(
+					QUIET_INPUT,
+					"w-auto min-w-0 [&::-webkit-calendar-picker-indicator]:opacity-0 hover:[&::-webkit-calendar-picker-indicator]:opacity-60 focus-visible:[&::-webkit-calendar-picker-indicator]:opacity-60",
+					!dueDate && "text-muted-foreground",
+					overdue && "font-medium text-destructive",
 				)}
-				{dueDate && !disabled && (
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Clear due date"
-						onClick={() => onChange(null)}
-					>
-						<HugeiconsIcon icon={Cancel01Icon} />
-					</Button>
-				)}
-			</div>
-		</div>
+				onBlur={(event) => {
+					const next = event.currentTarget.value || null;
+					if (next !== dueDate) onChange(next);
+				}}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") event.currentTarget.blur();
+				}}
+			/>
+			{overdue && (
+				<span className="shrink-0 rounded-sm bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive">
+					Overdue
+				</span>
+			)}
+			{dueDate && !disabled && (
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Clear due date"
+					className={cn("ml-auto text-muted-foreground", REVEAL_ON_ROW_HOVER)}
+					onClick={() => onChange(null)}
+				>
+					<HugeiconsIcon icon={Cancel01Icon} />
+				</Button>
+			)}
+		</PropertyRow>
 	);
 }
 
@@ -155,46 +171,46 @@ function EstimateProperty({
 	onChange: (estimate: number | null) => void;
 }) {
 	return (
-		<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-			<span className="text-muted-foreground">Estimate</span>
-			<div className="flex min-w-0 items-center gap-1">
-				<Input
-					key={estimate ?? ""}
-					type="number"
-					inputMode="decimal"
-					min={0}
-					max={1000}
-					step="any"
-					aria-label="Estimate"
-					placeholder="Points"
-					defaultValue={estimate === null ? "" : String(estimate)}
-					disabled={disabled}
-					className="w-24 border-transparent bg-transparent px-2 hover:bg-accent"
-					onBlur={(event) => {
-						const input = event.currentTarget;
-						const text = input.value.trim();
-						const next = text === "" ? null : Number(text);
-						if (next !== null && !(next >= 0 && next <= 1000)) {
-							input.value = estimate === null ? "" : String(estimate);
-							return;
-						}
-						if (next !== estimate) onChange(next);
-					}}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") event.currentTarget.blur();
-					}}
-				/>
-				{estimate !== null && (
-					<span className="text-muted-foreground">
-						{estimate === 1 ? "point" : "points"}
-					</span>
+		<PropertyRow label="Estimate">
+			<Input
+				key={estimate ?? ""}
+				type="number"
+				inputMode="decimal"
+				min={0}
+				max={1000}
+				step="any"
+				aria-label="Estimate"
+				placeholder="No estimate"
+				defaultValue={estimate === null ? "" : String(estimate)}
+				disabled={disabled}
+				className={cn(
+					QUIET_INPUT,
+					"field-sizing-content w-auto min-w-7 placeholder:text-muted-foreground [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
 				)}
-			</div>
-		</div>
+				onBlur={(event) => {
+					const input = event.currentTarget;
+					const text = input.value.trim();
+					const next = text === "" ? null : Number(text);
+					if (next !== null && !(next >= 0 && next <= 1000)) {
+						input.value = estimate === null ? "" : String(estimate);
+						return;
+					}
+					if (next !== estimate) onChange(next);
+				}}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") event.currentTarget.blur();
+				}}
+			/>
+			{estimate !== null && (
+				<span className="text-muted-foreground">
+					{estimate === 1 ? "point" : "points"}
+				</span>
+			)}
+		</PropertyRow>
 	);
 }
 
-function PersonAndTime({
+function Authorship({
 	label,
 	name,
 	time,
@@ -204,13 +220,18 @@ function PersonAndTime({
 	time: number;
 }) {
 	return (
-		<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-			<span className="text-muted-foreground">{label}</span>
-			<span className="px-2" title={formatDate(time)}>
-				{name ? `${name}, ` : ""}
+		<p>
+			{label}
+			{name && (
+				<>
+					{" by "}
+					<span className="font-medium text-foreground/80">{name}</span>
+				</>
+			)}{" "}
+			<time dateTime={new Date(time).toISOString()} title={formatDate(time)}>
 				{formatRelativeTime(time)}
-			</span>
-		</div>
+			</time>
+		</p>
 	);
 }
 
@@ -283,168 +304,194 @@ export function IssueProperties({
 	});
 
 	return (
-		<div className="flex flex-col gap-1 py-4 lg:p-4">
-			<PropertySelect
-				label="Type"
-				value={issue.type}
-				disabled={!canWrite}
-				onChange={(type) => isIssueType(type) && onUpdate({ type })}
-				items={ISSUE_TYPE_ITEMS}
-			/>
-			<PropertySelect
-				label="Priority"
-				value={issue.priority}
-				disabled={!canWrite}
-				onChange={(priority) =>
-					isIssuePriority(priority) && onUpdate({ priority })
-				}
-				items={ISSUE_PRIORITY_ITEMS}
-			/>
-			<PropertySelect
-				label="State"
-				value={issue.state}
-				disabled={!canWrite}
-				onChange={(state) => onUpdate({ state })}
-				items={states.map((state) => ({
-					label: state.name,
-					value: state.id,
-					icon: <StateDot color={state.color} />,
-				}))}
-			/>
-			<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-				<span className="text-muted-foreground">Assignee</span>
-				<div className="flex min-w-0 items-center gap-1">
+		<div className="flex flex-col">
+			<PropertyGroup title="Status">
+				<PropertySelect
+					label="State"
+					value={issue.state}
+					disabled={!canWrite}
+					onChange={(state) => onUpdate({ state })}
+					items={states.map((state) => ({
+						label: state.name,
+						value: state.id,
+						icon: <StateDot color={state.color} />,
+					}))}
+				/>
+				<PropertyRow label="Assignee">
 					<AssigneeSelect
 						value={issue.assignee}
 						members={members}
 						disabled={!canWrite}
 						offerSelf={canWrite}
-						className="min-w-0 flex-1 border-transparent bg-transparent px-2 font-normal hover:border-transparent hover:bg-accent disabled:after:hidden"
+						className={cn(
+							QUIET_TRIGGER,
+							"h-8 flex-1",
+							!issue.assignee && "text-muted-foreground",
+						)}
+						selfClassName={cn(
+							"text-muted-foreground hover:text-foreground",
+							REVEAL_ON_ROW_HOVER,
+						)}
 						onChange={(assignee) => onUpdate({ assignee })}
 					/>
-				</div>
-			</div>
-			<PropertySelect
-				label="Cycle"
-				value={issue.cycleId ?? NO_CYCLE}
-				disabled={!canWrite}
-				onChange={(cycleId) =>
-					onUpdate({ cycleId: cycleId === NO_CYCLE ? null : cycleId })
-				}
-				items={[
-					{ label: "No cycle", value: NO_CYCLE },
-					...cycles.map((cycle) => ({ label: cycle.name, value: cycle.id })),
-				]}
-			/>
-			<DueDateProperty
-				dueDate={issue.dueDate}
-				overdue={isOverdue(
-					issue.dueDate,
-					states.find((state) => state.id === issue.state)?.group,
-					localDay(),
-				)}
-				disabled={!canWrite}
-				onChange={(dueDate) => onUpdate({ dueDate })}
-			/>
-			<EstimateProperty
-				estimate={issue.estimate}
-				disabled={!canWrite}
-				onChange={(estimate) => onUpdate({ estimate })}
-			/>
-			<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-				<span className="text-muted-foreground">Parent</span>
-				<ParentSelect
-					value={issue.parentId}
-					options={parentOptions}
+				</PropertyRow>
+				<PropertySelect
+					label="Priority"
+					value={issue.priority}
+					empty={issue.priority === "none"}
 					disabled={!canWrite}
-					className="w-full border-transparent bg-transparent px-2 font-normal hover:border-transparent hover:bg-accent disabled:after:hidden"
-					onChange={(parentId) => onUpdate({ parentId })}
+					onChange={(priority) =>
+						isIssuePriority(priority) && onUpdate({ priority })
+					}
+					items={ISSUE_PRIORITY_ITEMS}
 				/>
-			</div>
-			<PropertySelect
-				label="Module"
-				value={issue.moduleId ?? NO_MODULE}
-				disabled={!canWrite}
-				onChange={(moduleId) =>
-					onUpdate({ moduleId: moduleId === NO_MODULE ? null : moduleId })
-				}
-				items={[
-					{ label: "No module", value: NO_MODULE },
-					...modules.map((item) => ({ label: item.name, value: item.id })),
-				]}
-			/>
-			<div className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-				<span className="text-muted-foreground">Labels</span>
-				{labels.length > 0 ? (
-					<LabelSelect
-						value={issue.labelIds}
-						labels={labels}
+				<PropertySelect
+					label="Type"
+					value={issue.type}
+					disabled={!canWrite}
+					onChange={(type) => isIssueType(type) && onUpdate({ type })}
+					items={ISSUE_TYPE_ITEMS}
+				/>
+			</PropertyGroup>
+
+			<PropertyGroup title="Planning">
+				<PropertySelect
+					label="Cycle"
+					value={issue.cycleId ?? NO_CYCLE}
+					empty={!issue.cycleId}
+					disabled={!canWrite}
+					onChange={(cycleId) =>
+						onUpdate({ cycleId: cycleId === NO_CYCLE ? null : cycleId })
+					}
+					items={[
+						{ label: "No cycle", value: NO_CYCLE },
+						...cycles.map((cycle) => ({ label: cycle.name, value: cycle.id })),
+					]}
+				/>
+				<PropertySelect
+					label="Module"
+					value={issue.moduleId ?? NO_MODULE}
+					empty={!issue.moduleId}
+					disabled={!canWrite}
+					onChange={(moduleId) =>
+						onUpdate({ moduleId: moduleId === NO_MODULE ? null : moduleId })
+					}
+					items={[
+						{ label: "No module", value: NO_MODULE },
+						...modules.map((item) => ({ label: item.name, value: item.id })),
+					]}
+				/>
+				<DueDateProperty
+					dueDate={issue.dueDate}
+					overdue={isOverdue(
+						issue.dueDate,
+						states.find((state) => state.id === issue.state)?.group,
+						localDay(),
+					)}
+					disabled={!canWrite}
+					onChange={(dueDate) => onUpdate({ dueDate })}
+				/>
+				<EstimateProperty
+					estimate={issue.estimate}
+					disabled={!canWrite}
+					onChange={(estimate) => onUpdate({ estimate })}
+				/>
+			</PropertyGroup>
+
+			<PropertyGroup title="Organization">
+				<PropertyRow label="Parent">
+					<ParentSelect
+						value={issue.parentId}
+						options={parentOptions}
 						disabled={!canWrite}
-						className="w-full min-w-0 border-transparent bg-transparent px-2 font-normal hover:border-transparent hover:bg-accent disabled:after:hidden"
-						onChange={(labelIds) => setLabels(labelIds)}
-					/>
-				) : (
-					<span className="px-2 text-muted-foreground">
-						No labels in this project.
-						{canManage && (
-							<>
-								{" "}
-								<Link
-									to="/$id/settings/projects/$projectId/labels"
-									params={{ id: workspaceId, projectId: issue.projectId }}
-									className="text-foreground underline-offset-4 hover:underline"
-								>
-									Create one
-								</Link>
-							</>
+						className={cn(
+							QUIET_TRIGGER,
+							"h-8",
+							!issue.parentId && "text-muted-foreground",
 						)}
-					</span>
+						onChange={(parentId) => onUpdate({ parentId })}
+					/>
+				</PropertyRow>
+				<PropertyRow label="Labels">
+					{labels.length > 0 ? (
+						<LabelSelect
+							value={issue.labelIds}
+							labels={labels}
+							disabled={!canWrite}
+							className={QUIET_TRIGGER}
+							onChange={(labelIds) => setLabels(labelIds)}
+						/>
+					) : (
+						<span className="px-2 text-muted-foreground">
+							No labels yet
+							{canManage && (
+								<>
+									{" · "}
+									<Link
+										to="/$id/settings/projects/$projectId/labels"
+										params={{ id: workspaceId, projectId: issue.projectId }}
+										className="text-foreground/80 underline-offset-4 hover:text-foreground hover:underline"
+									>
+										Create one
+									</Link>
+								</>
+							)}
+						</span>
+					)}
+				</PropertyRow>
+			</PropertyGroup>
+
+			<IssueDevelopment issueId={issue.id} />
+
+			<footer className="flex items-end justify-between gap-3 border-t py-3.5 text-xs text-muted-foreground lg:px-4">
+				<div className="min-w-0 space-y-0.5">
+					<Authorship
+						label="Created"
+						name={issue.createdByName}
+						time={issue.createdAt}
+					/>
+					<Authorship
+						label="Updated"
+						name={issue.updatedByName}
+						time={issue.updatedAt}
+					/>
+				</div>
+				{canWrite && (
+					<AlertDialog pendingAnnouncement="Deleting work item">
+						<AlertDialogTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="xs"
+									className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+								/>
+							}
+						>
+							<HugeiconsIcon icon={Delete02Icon} />
+							Delete<span className="sr-only"> work item</span>
+						</AlertDialogTrigger>
+						<AlertDialogContent>
+							<AlertDialogHeader>
+								<AlertDialogTitle>Delete {issue.id}?</AlertDialogTitle>
+								<AlertDialogDescription>
+									This permanently deletes the work item and its comments. This
+									action cannot be undone.
+								</AlertDialogDescription>
+							</AlertDialogHeader>
+							<AlertDialogFooter>
+								<AlertDialogCancel>Cancel</AlertDialogCancel>
+								<AlertDialogAction
+									variant="destructive"
+									// onError already reports the failure.
+									action={() => remove({ id: issue.id }).catch(() => {})}
+								>
+									Delete work item
+								</AlertDialogAction>
+							</AlertDialogFooter>
+						</AlertDialogContent>
+					</AlertDialog>
 				)}
-			</div>
-			<PersonAndTime
-				label="Created"
-				name={issue.createdByName}
-				time={issue.createdAt}
-			/>
-			<PersonAndTime
-				label="Last changed"
-				name={issue.updatedByName}
-				time={issue.updatedAt}
-			/>
-			{canWrite && (
-				<AlertDialog pendingAnnouncement="Deleting work item">
-					<AlertDialogTrigger
-						render={
-							<Button
-								variant="ghost"
-								size="sm"
-								className="mt-3 self-start text-destructive hover:text-destructive"
-							/>
-						}
-					>
-						Delete work item
-					</AlertDialogTrigger>
-					<AlertDialogContent>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Delete {issue.id}?</AlertDialogTitle>
-							<AlertDialogDescription>
-								This permanently deletes the work item and its comments. This
-								action cannot be undone.
-							</AlertDialogDescription>
-						</AlertDialogHeader>
-						<AlertDialogFooter>
-							<AlertDialogCancel>Cancel</AlertDialogCancel>
-							<AlertDialogAction
-								variant="destructive"
-								// onError already reports the failure.
-								action={() => remove({ id: issue.id }).catch(() => {})}
-							>
-								Delete work item
-							</AlertDialogAction>
-						</AlertDialogFooter>
-					</AlertDialogContent>
-				</AlertDialog>
-			)}
+			</footer>
 		</div>
 	);
 }

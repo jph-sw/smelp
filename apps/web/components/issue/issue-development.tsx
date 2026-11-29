@@ -10,6 +10,7 @@ import type { PullRequestState, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { githubRefsQueryOptions } from "#/lib/data/github";
 import { cn } from "#/lib/utils";
+import { PropertyGroup } from "./property-group";
 
 type GithubRef = tables["issue_github_ref"];
 
@@ -78,41 +79,40 @@ export function IssueDevelopment({
 	if (refs.length === 0) return null;
 
 	return (
-		<section className={cn("space-y-2", className)} aria-label="Development">
-			<h2 className="text-sm font-semibold">Development</h2>
-			<ul className="space-y-1">
+		<PropertyGroup title="Development" className={className}>
+			<ul className="-mx-2 flex flex-col">
 				{refs.map((ref) => {
 					const shown = describe(ref);
 					return (
-						<li key={ref.id} className="flex items-center gap-2 text-sm">
-							<HugeiconsIcon
-								icon={shown.icon}
-								className={cn("size-4 shrink-0", shown.iconClassName)}
-								aria-label={shown.kind}
-							/>
+						<li key={ref.id}>
 							<a
 								href={ref.url}
 								target="_blank"
 								rel="noopener noreferrer"
 								title={`${ref.repo}${ref.author ? ` by ${ref.author}` : ""}`}
-								className="min-w-0 flex-1 truncate underline-offset-3 hover:underline"
+								className="flex min-h-8 items-center gap-2 rounded-md px-2 hover:bg-accent"
 							>
-								{shown.label}
+								<HugeiconsIcon
+									icon={shown.icon}
+									className={cn("size-4 shrink-0", shown.iconClassName)}
+									aria-label={shown.kind}
+								/>
+								<span className="min-w-0 flex-1 truncate">{shown.label}</span>
+								{shown.state && (
+									<span
+										className={cn(
+											"shrink-0 text-xs font-medium",
+											shown.state.className,
+										)}
+									>
+										{shown.state.label}
+									</span>
+								)}
 							</a>
-							{shown.state && (
-								<span
-									className={cn(
-										"shrink-0 text-xs font-medium",
-										shown.state.className,
-									)}
-								>
-									{shown.state.label}
-								</span>
-							)}
 						</li>
 					);
 				})}
 			</ul>
-		</section>
+		</PropertyGroup>
 	);
 }

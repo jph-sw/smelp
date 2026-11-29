@@ -22,6 +22,7 @@ export function AssigneeSelect({
 	disabled,
 	className,
 	offerSelf,
+	selfClassName,
 	onChange,
 }: {
 	value: string | null;
@@ -29,6 +30,8 @@ export function AssigneeSelect({
 	disabled?: boolean;
 	className?: string;
 	offerSelf?: boolean;
+	/** Classes for the "Assign to me" link. */
+	selfClassName?: string;
 	onChange: (value: string | null) => void;
 }) {
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
@@ -99,7 +102,7 @@ export function AssigneeSelect({
 					type="button"
 					variant="link"
 					size="xs"
-					className="w-fit shrink-0"
+					className={cn("w-fit shrink-0", selfClassName)}
 					onClick={() => {
 						onChange(user.id);
 						// This link unmounts once you're the assignee, which drops focus to the body.
