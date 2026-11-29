@@ -1,6 +1,10 @@
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { CORSPlugin, ResponseHeadersPlugin } from "@orpc/server/plugins";
+import {
+	CORSPlugin,
+	ResponseHeadersPlugin,
+	SimpleCsrfProtectionHandlerPlugin,
+} from "@orpc/server/plugins";
 import "./lib/notifications";
 import { logRequestError } from "./lib/request-errors";
 import { findIssueActivity } from "./routes/activity";
@@ -362,6 +366,12 @@ export const handler = new RPCHandler(router, {
 			origin: (origin) => (allowedOrigins.includes(origin) ? origin : []),
 		}),
 		new ResponseHeadersPlugin(),
+		// A browser form can POST here from a sibling subdomain with the Lax session
+		// cookie attached, but it can't set a custom header. A bearer token is never
+		// sent on its own, and it overrides the cookie, so those calls are exempt.
+		new SimpleCsrfProtectionHandlerPlugin({
+			exclude: ({ context }) => context.headers.has("authorization"),
+		}),
 	],
 	interceptors: [
 		onError((error, { request }) => {

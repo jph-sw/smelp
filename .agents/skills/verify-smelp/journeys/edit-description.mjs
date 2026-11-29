@@ -291,7 +291,10 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 	step("A read-only member sees rendered content, not an editor");
 	const invite = await rpc("workspaceInvites/create", { workspaceId: seed.workspaceId, role: "member" });
 	const browser = page.context().browser();
-	const other = await browser.newContext({ baseURL: new URL(page.url()).origin });
+	const other = await browser.newContext({
+		baseURL: new URL(page.url()).origin,
+		extraHTTPHeaders: { "x-csrf-token": "orpc" },
+	});
 	const reader = await other.newPage();
 	const signUp = await reader.request.post("/rpc/auth/signUp", {
 		data: {

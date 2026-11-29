@@ -25,6 +25,7 @@ curl --fail --silent --show-error --max-time 10 "$base/signin" | grep -q 'id="ro
 
 curl --fail --silent --show-error --max-time 10 "$base/rpc/auth/signUp" \
 	-H 'content-type: application/json' \
+	-H 'x-csrf-token: orpc' \
 	-d '{"json":{"email":"smoke@example.test","fullName":"Smoke","displayName":"smoke","password":"correct-horse-battery"}}' >/dev/null
 
 docker compose exec -T smelp bun run --silent backup | grep -q 'Backup saved'

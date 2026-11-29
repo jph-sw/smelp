@@ -16,7 +16,7 @@ const env = Object.fromEntries(
 const seed = await Bun.file(path.join(dir, "seed.json")).json();
 const res = await fetch(`${env.BASE}/rpc/${procedure}`, {
 	method: "POST",
-	headers: { "content-type": "application/json", cookie: seed.cookie },
+	headers: { "content-type": "application/json", "x-csrf-token": "orpc", cookie: seed.cookie },
 	body: JSON.stringify({ json: JSON.parse(input) }),
 });
 const body = (await res.json().catch(() => null)) as { json?: unknown } | null;
