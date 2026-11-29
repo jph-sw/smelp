@@ -27,7 +27,7 @@ export function KeyboardShortcutsDialog() {
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogContent>
+			<DialogContent instant>
 				<DialogHeader>
 					<DialogTitle>Keyboard shortcuts</DialogTitle>
 				</DialogHeader>

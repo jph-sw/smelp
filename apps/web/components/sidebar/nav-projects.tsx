@@ -57,7 +57,7 @@ export function NavProjects({
 						>
 							<HugeiconsIcon
 								icon={ChevronUpIcon}
-								className="transition-transform group-data-open/collapsible:rotate-180"
+								className="transition-transform duration-200 ease-out motion-reduce:transition-none group-data-open/collapsible:rotate-180"
 							/>
 						</Button>
 					</div>

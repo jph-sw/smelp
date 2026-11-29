@@ -47,7 +47,7 @@ export function CreateIssueDialog() {
 				if (!open) closeCreateIssueDialog();
 			}}
 		>
-			<DialogContent ref={content} className="sm:max-w-2xl">
+			<DialogContent ref={content} instant className="sm:max-w-2xl">
 				{state.isOpen && (
 					<>
 						<DialogHeader>
