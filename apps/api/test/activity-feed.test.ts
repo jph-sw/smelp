@@ -351,6 +351,37 @@ describe("private projects", () => {
 		await sql`DELETE FROM auth_space_member WHERE spaceId = ${PRIVATE_PROJECT} AND userId = ${member.id}`;
 	});
 
+	test("a role change in one is only shown to its members", async () => {
+		const { id: memberId } = (
+			await sql`SELECT id FROM auth_space_member WHERE spaceId = ${PRIVATE_PROJECT} AND userId = ${privateMember.id}`
+		)[0] as { id: string };
+		await owner.client.projectMembers.updateRole({
+			projectId: PRIVATE_PROJECT,
+			memberId,
+			role: "admin",
+		});
+		await settle();
+
+		const events = await feedTypes(privateMember);
+		expect(events[0]?.type).toBe("project.member_role_changed");
+		expect(events[0]?.project?.id).toBe(PRIVATE_PROJECT);
+		expect(events[0]?.details).toMatchObject({
+			userName: privateMember.displayName,
+			from: "member",
+			to: "admin",
+		});
+		expect(
+			(await feedTypes(member)).some(
+				(event) => event.type === "project.member_role_changed",
+			),
+		).toBe(false);
+		await owner.client.projectMembers.updateRole({
+			projectId: PRIVATE_PROJECT,
+			memberId,
+			role: "member",
+		});
+	});
+
 	test("deleting one is only shown to its former members", async () => {
 		await owner.client.project.create(newProject("GONE", "private"));
 		await addMember("GONE", privateMember.id, "member");

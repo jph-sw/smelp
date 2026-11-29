@@ -367,6 +367,76 @@ describe("project members", () => {
 	});
 });
 
+describe("changing a project role", () => {
+	const projectRole = async (userId: string) =>
+		(await owner.client.projectMembers.find({ projectId })).find(
+			(m) => m.userId === userId,
+		)?.role;
+
+	test("a project admin changes a role, and it sticks", async () => {
+		const memberId = await addMember(projectId, member.id, "member");
+		await owner.client.projectMembers.updateRole({
+			projectId,
+			memberId,
+			role: "admin",
+		});
+		expect(await projectRole(member.id)).toBe("admin");
+	});
+
+	test("only project admins can do it", async () => {
+		const memberId = await addMember(projectId, member.id, "member");
+		await addMember(projectId, guest.id, "guest");
+		for (const user of [member, guest, outsider]) {
+			await expectCode(
+				user.client.projectMembers.updateRole({
+					projectId,
+					memberId,
+					role: "admin",
+				}),
+				"FORBIDDEN",
+			);
+		}
+		expect(await projectRole(member.id)).toBe("member");
+	});
+
+	test("can't demote the only project admin", async () => {
+		const row = await memberRow(projectId, owner.id);
+		await expect(
+			owner.client.projectMembers.updateRole({
+				projectId,
+				memberId: row?.id ?? "",
+				role: "member",
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "Make someone else a project admin first.",
+		});
+		expect(await projectRole(owner.id)).toBe("admin");
+	});
+
+	test("an admin can step down when another project admin remains", async () => {
+		await addMember(projectId, admin2.id, "admin");
+		const row = await memberRow(projectId, owner.id);
+		await owner.client.projectMembers.updateRole({
+			projectId,
+			memberId: row?.id ?? "",
+			role: "member",
+		});
+		expect(await projectRole(owner.id)).toBe("member");
+	});
+
+	test("a member of another space isn't found", async () => {
+		await expectCode(
+			owner.client.projectMembers.updateRole({
+				projectId,
+				memberId: await idOf(member.id),
+				role: "admin",
+			}),
+			"NOT_FOUND",
+		);
+	});
+});
+
 describe("opening the board on the current cycle", () => {
 	test("is off for a new project and a project admin can turn it on and off", async () => {
 		const read = async () =>

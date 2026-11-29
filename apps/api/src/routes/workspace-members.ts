@@ -4,7 +4,11 @@ import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import * as v from "valibot";
 import { requireUser, requireWorkspacePermission } from "../lib/access";
-import { changeWorkspaceRole, removeFromWorkspace } from "../lib/membership";
+import {
+	changeRole,
+	LAST_ADMIN_MESSAGE,
+	removeFromWorkspace,
+} from "../lib/membership";
 import { displayNameOf } from "../lib/names";
 import { base } from "../orpc";
 
@@ -103,7 +107,7 @@ export const updateWorkspaceMemberRole = base
 		const member = await findMemberOrThrow(workspace.spaceId, input.memberId);
 		if (member.role === input.role) return member;
 
-		await changeWorkspaceRole(workspace, member, input.role);
+		await changeRole(workspace.spaceId, member, input.role, LAST_ADMIN_MESSAGE);
 
 		eventBus.emit({
 			type: "workspace.member_role_changed",

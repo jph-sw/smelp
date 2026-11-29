@@ -230,6 +230,7 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 				role: text("role"),
 			};
 			break;
+		case "project.member_role_changed":
 		case "workspace.member_role_changed":
 			details = {
 				userId: row.memberUserId,

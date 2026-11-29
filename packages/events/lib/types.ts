@@ -36,6 +36,11 @@ type CycleChange = IssueRef & {
 	newCycleId: string | null;
 };
 type MemberRef = { userId: string; userName: string | null; role: string };
+type RoleChange = Omit<MemberRef, "role"> & {
+	field: "role";
+	oldValue: string;
+	newValue: string;
+};
 
 export type ProjectChange =
 	| "name"
@@ -180,6 +185,7 @@ export type DomainEvent =
 	  >
 	| Event<"project.member_added", MemberRef & { projectId: string }>
 	| Event<"project.member_removed", MemberRef & { projectId: string }>
+	| Event<"project.member_role_changed", RoleChange & { projectId: string }>
 	| Event<
 			"state.created",
 			{ projectId: string; projectName: string; name: string; group: string }
@@ -245,14 +251,7 @@ export type DomainEvent =
 	  >
 	| Event<"workspace.member_invited", { email: string | null; role: string }>
 	| Event<"workspace.member_joined", MemberRef>
-	| Event<
-			"workspace.member_role_changed",
-			Omit<MemberRef, "role"> & {
-				field: "role";
-				oldValue: string;
-				newValue: string;
-			}
-	  >
+	| Event<"workspace.member_role_changed", RoleChange>
 	| Event<"workspace.member_removed", MemberRef>;
 
 export type DomainEventType = DomainEvent["type"];

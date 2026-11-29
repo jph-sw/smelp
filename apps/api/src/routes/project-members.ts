@@ -5,6 +5,11 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import {
+	changeRole,
+	LAST_PROJECT_ADMIN_MESSAGE,
+	removeFromProject,
+} from "../lib/membership";
 import { displayNameOf } from "../lib/names";
 import { base } from "../orpc";
 
@@ -177,20 +182,7 @@ export const removeProjectMember = base
 			throw new ORPCError("NOT_FOUND");
 		}
 
-		await sql.begin(async (tx) => {
-			if (member.role === "admin") {
-				const others = await tx`
-					SELECT id FROM auth_space_member
-					WHERE spaceId = ${project.spaceId} AND role = 'admin' AND id != ${member.id}
-				`;
-				if (others.length === 0) {
-					throw new ORPCError("BAD_REQUEST", {
-						message: "Make someone else a project admin first.",
-					});
-				}
-			}
-			await tx`DELETE FROM auth_space_member WHERE id = ${member.id}`;
-		});
+		await removeFromProject(project, member);
 
 		eventBus.emit({
 			type: "project.member_removed",
@@ -206,4 +198,55 @@ export const removeProjectMember = base
 		});
 
 		return { id: member.id };
+	});
+
+export const updateProjectMemberRole = base
+	.input(
+		v.object({
+			projectId: v.string(),
+			memberId: v.string(),
+			role: v.picklist(["guest", "member", "admin"]),
+		}),
+	)
+	.handler(async ({ input, context }) => {
+		const { caller, project } = await requireProjectPermission(
+			context.headers,
+			input.projectId,
+			"members:invite",
+		);
+
+		const member = (
+			await sql`
+				SELECT * FROM auth_space_member
+				WHERE id = ${input.memberId} AND spaceId = ${project.spaceId}
+			`
+		)[0] as tables["auth_space_member"] | undefined;
+		if (!member) {
+			throw new ORPCError("NOT_FOUND");
+		}
+		if (member.role === input.role) return member;
+
+		await changeRole(
+			project.spaceId,
+			member,
+			input.role,
+			LAST_PROJECT_ADMIN_MESSAGE,
+		);
+
+		eventBus.emit({
+			type: "project.member_role_changed",
+			workspaceId: project.workspaceId,
+			actorId: caller.userId,
+			entityId: member.id,
+			payload: {
+				projectId: project.id,
+				userId: member.userId,
+				userName: await displayNameOf(member.userId),
+				field: "role",
+				oldValue: member.role,
+				newValue: input.role,
+			},
+		});
+
+		return { ...member, role: input.role };
 	});
