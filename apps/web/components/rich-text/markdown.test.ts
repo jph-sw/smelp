@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getSchema, type JSONContent } from "@tiptap/core";
-import { markdownManager, richTextExtensions } from "./extensions";
+import { isSafeHref, markdownManager, richTextExtensions } from "./extensions";
 
 // The editor's own Markdown setup, without a DOM: what it reads from a stored
 // description and what it writes back on save.
@@ -108,6 +108,10 @@ describe("description Markdown", () => {
 		);
 	});
 
+	test("drops javascript: links hidden by characters browsers ignore", () => {
+		expect(save("[click](<java\tscript:alert(1)>) ok")).toBe("click ok");
+	});
+
 	test("turns images from other sites into links", () => {
 		expect(save("![tracker](https://evil.example/a.png)")).toBe(
 			"[tracker](https://evil.example/a.png)",
@@ -126,5 +130,32 @@ describe("description Markdown", () => {
 		expect(save("see https://example.com/docs now")).toBe(
 			"see [https://example.com/docs](https://example.com/docs) now",
 		);
+	});
+});
+
+describe("isSafeHref", () => {
+	test.each([
+		"java\tscript:alert(1)",
+		"java\nscript:alert(1)",
+		"\u0001javascript:alert(1)",
+		"javascript\u007f:alert(1)",
+		" javascript:alert(1)",
+		"JavaScript:alert(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"vbscript:msgbox(1)",
+		"",
+	])("rejects %j", (href) => {
+		expect(isSafeHref(href)).toBe(false);
+	});
+
+	test.each([
+		"https://example.com/a?b#c",
+		"http://example.com",
+		"mailto:ada@example.com",
+		"/smelp/browse/SMELP-1",
+		"#heading",
+		"docs/readme",
+	])("allows %j", (href) => {
+		expect(isSafeHref(href)).toBe(true);
 	});
 });
