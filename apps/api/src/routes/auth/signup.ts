@@ -6,7 +6,7 @@ import { SQL } from "bun";
 import * as v from "valibot";
 import { useSecureCookies } from "../../lib/cookies";
 import { emailVerificationLink } from "../../lib/email-verification";
-import { isFirstRun, isSignupOpen, makeFirstAdmin } from "../../lib/instance";
+import { isFirstRun, isSignupOpen } from "../../lib/instance";
 import { findUsableInvite } from "../../lib/invites";
 import { isMailEnabled } from "../../lib/mail";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
@@ -28,35 +28,37 @@ const Params = v.object({
 export const signUp = base.input(Params).handler(async ({ input, context }) => {
 	enforceRateLimit(signUpsByIp, context.ip);
 
-	const firstRun = await isFirstRun();
-	const signupOpen = await isSignupOpen();
-	const invite =
-		input.inviteToken !== undefined
-			? await findUsableInvite(input.inviteToken)
-			: undefined;
-	if (!(firstRun || signupOpen || invite !== undefined)) {
-		throw new ORPCError("FORBIDDEN", {
-			message: "Sign-ups are closed. Ask an admin for an invite link.",
-		});
-	}
-
-	// Only public sign-up on an instance that can send the link needs it. An invite
-	// proves the address, and the first account is the instance admin.
-	const needsVerification =
-		!firstRun && signupOpen && invite === undefined && isMailEnabled();
-
 	try {
 		const { session, user } = await auth.signUp(
 			input.email,
 			input.fullName,
 			input.displayName,
 			input.password,
-			!needsVerification,
+			async () => {
+				const firstRun = await isFirstRun();
+				const signupOpen = await isSignupOpen();
+				const invite =
+					input.inviteToken !== undefined
+						? await findUsableInvite(input.inviteToken)
+						: undefined;
+				if (!(firstRun || signupOpen || invite !== undefined)) {
+					throw new ORPCError("FORBIDDEN", {
+						message: "Sign-ups are closed. Ask an admin for an invite link.",
+					});
+				}
+
+				// Only public sign-up on an instance that can send the link needs it. An
+				// invite proves the address, and the first account is the instance admin.
+				const needsVerification =
+					!firstRun && signupOpen && invite === undefined && isMailEnabled();
+				return {
+					role: firstRun ? "admin" : "user",
+					emailVerified: !needsVerification,
+				};
+			},
 		);
 
-		if (firstRun) await makeFirstAdmin(user.id);
-
-		if (needsVerification) {
+		if (user.emailVerified === 0) {
 			emailVerificationLink(user.id, user.email).catch((error) => {
 				utils.logger.error(`Couldn't send a verification email: ${error}`);
 			});
