@@ -648,12 +648,7 @@ export const createIssue = base
 		const newCycleName = await cycleName(input.cycleId ?? null);
 		const newModuleName = await moduleName(input.moduleId ?? null);
 
-		const project_counter = (
-			await sql`SELECT * FROM project_counter WHERE projectId = ${input.projectId}`
-		)[0] as tables["project_counter"];
-
-		const draft: Omit<tables["issue"], "rank"> = {
-			id: `${project.id}-${project_counter.lastNumber + 1}`,
+		const draft: Omit<tables["issue"], "id" | "rank"> = {
 			assignee: input.assignee || null,
 			state: input.state,
 			title: input.title,
@@ -675,11 +670,23 @@ export const createIssue = base
 
 		let issue: tables["issue"];
 		try {
-			// In one transaction, so two items created at once don't share a rank. It
-			// takes the write lock before reading, so another process's write makes it
-			// wait instead of failing.
+			// In one transaction, so two items created at once don't share a number or
+			// a rank. It takes the write lock before reading, so another process's write
+			// makes it wait instead of failing.
 			issue = await sql.begin("IMMEDIATE", async (tx) => {
-				const row = { ...draft, rank: await rankAtEnd(tx, project.id) };
+				const [counter] = (await tx`
+					UPDATE project_counter SET lastNumber = lastNumber + 1
+					WHERE projectId = ${project.id}
+					RETURNING lastNumber`) as Pick<
+					tables["project_counter"],
+					"lastNumber"
+				>[];
+				if (!counter) throw new Error(`Project ${project.id} has no counter`);
+				const row = {
+					...draft,
+					id: `${project.id}-${counter.lastNumber}`,
+					rank: await rankAtEnd(tx, project.id),
+				};
 				await tx`INSERT INTO issue ${tx(row)}`;
 				return row;
 			});
@@ -703,7 +710,6 @@ export const createIssue = base
 			throw e;
 		}
 
-		await sql`UPDATE project_counter SET lastNumber = lastNumber + 1 WHERE projectId = ${project.id}`;
 		await watch(issue.id, [issue.createdBy, issue.assignee]);
 
 		eventBus.emit({
