@@ -247,25 +247,43 @@ function createServer(api: Api, appUrl: string) {
 
 	async function workItem(key: string) {
 		const issue = await api.issue.find({ issueId: key });
-		const [{ states, members }, comments, relations, labels, cycle, module] =
-			await Promise.all([
-				projectContext(issue.projectId),
-				api.comments.find({ issueId: key }),
-				api.issueRelations.find({ issueId: key }),
-				api.labels.find({ projectId: issue.projectId }),
-				issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
-				issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
-			]);
+		const [
+			{ states, members },
+			comments,
+			relations,
+			labels,
+			cycle,
+			module,
+			items,
+		] = await Promise.all([
+			projectContext(issue.projectId),
+			api.comments.find({ issueId: key }),
+			api.issueRelations.find({ issueId: key }),
+			api.labels.find({ projectId: issue.projectId }),
+			issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
+			issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
+			api.issues.find({ projectId: issue.projectId }),
+		]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
+		const stateName = (id: string) =>
+			states.find((state) => state.id === id)?.name ?? null;
 		return {
 			key: issue.id,
 			title: issue.title,
 			type: issue.type,
 			priority: issue.priority,
-			state: states.find((state) => state.id === issue.state)?.name ?? null,
+			state: stateName(issue.state),
 			assignee: memberName(members, issue.assignee),
 			project: issue.projectId,
 			parent: issue.parentId,
+			subItems: items
+				.filter((item) => item.parentId === issue.id)
+				.map((item) => ({
+					key: item.id,
+					title: item.title,
+					type: item.type,
+					state: stateName(item.state),
+				})),
 			dueDate: issue.dueDate,
 			labels: issue.labelIds.flatMap((id) => labelName.get(id) ?? []),
 			estimate: issue.estimate,
@@ -591,7 +609,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its labels, cycle, module, Markdown description, related items and Markdown comments, oldest comment first.",
+				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items and Markdown comments, oldest comment first.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
