@@ -81,7 +81,7 @@ const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 };
 
 const ABOVE_ROW_LINK = "relative z-10 cursor-pointer";
-const CELL_HOVER = "transition-colors duration-150 group-hover:bg-muted";
+const CELL = "px-2 py-1";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
 // with a tooltip sits above the link and passes its clicks on. The move menu's
@@ -233,6 +233,7 @@ function MoveMenu({
 						<Button
 							variant="ghost"
 							size="icon-sm"
+							className="size-6"
 							aria-label={`Move ${issueId} in the backlog`}
 						/>
 					}
@@ -334,206 +335,190 @@ export function IssueList({
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto p-4">
 			{sorting && <CompactSortBar sorting={sorting} />}
-			<Table
-				aria-label="Work items"
-				className="table-fixed border-separate border-spacing-x-0 border-spacing-y-0.5 sm:min-w-[34rem] lg:min-w-[44rem]"
-			>
-				<TableHeader className="hidden sm:table-header-group">
-					<TableRow className="border-0">
-						{LIST_SORT_COLUMNS.map((column) => (
-							<ColumnHeader key={column} column={column} sorting={sorting} />
-						))}
-						{moving && (
-							<TableHead className="h-8 w-10">
-								<span className="sr-only">Move</span>
-							</TableHead>
-						)}
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{rows.map((issue, index) => {
-						const state = states.find((s) => s.id === issue.state);
-						const assignee = members.find(
-							(member) => member.userId === issue.assignee,
-						);
-						const overdue = isOverdue(issue.dueDate, state?.group, today);
-						return (
-							<TableRow
-								key={issue.id}
-								className="group relative border-0"
-								onClick={followRowLink}
-							>
-								<TableCell
-									className={cn(
-										COLUMNS.key.className,
-										CELL_HOVER,
-										"rounded-s-md",
-									)}
+			<div className="overflow-hidden rounded-md border">
+				<Table
+					aria-label="Work items"
+					className="table-fixed sm:min-w-[34rem] lg:min-w-[44rem]"
+				>
+					<TableHeader className="hidden bg-muted/60 sm:table-header-group">
+						<TableRow>
+							{LIST_SORT_COLUMNS.map((column) => (
+								<ColumnHeader key={column} column={column} sorting={sorting} />
+							))}
+							{moving && (
+								<TableHead className="h-8 w-10">
+									<span className="sr-only">Move</span>
+								</TableHead>
+							)}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{rows.map((issue, index) => {
+							const state = states.find((s) => s.id === issue.state);
+							const assignee = members.find(
+								(member) => member.userId === issue.assignee,
+							);
+							const overdue = isOverdue(issue.dueDate, state?.group, today);
+							return (
+								<TableRow
+									key={issue.id}
+									className="group relative transition-colors duration-150 last:border-0 hover:bg-muted/60"
+									onClick={followRowLink}
 								>
-									<span className="flex min-w-0 items-center gap-1.5">
-										<IssueTypeIcon
-											type={issue.type}
-											className={ABOVE_ROW_LINK}
-										/>
-										<span className="truncate text-xs font-semibold text-foreground/70">
-											{issue.id}
-										</span>
-									</span>
-								</TableCell>
-								<TableCell className={CELL_HOVER}>
-									<span className="flex min-w-0 items-center gap-1.5">
-										{issue.priority !== "none" && (
-											<IssuePriorityIcon
-												priority={issue.priority}
-												className={cn(ABOVE_ROW_LINK, "sm:hidden")}
+									<TableCell className={cn(COLUMNS.key.className, CELL)}>
+										<span className="flex min-w-0 items-center gap-1.5">
+											<IssueTypeIcon
+												type={issue.type}
+												className={ABOVE_ROW_LINK}
 											/>
-										)}
-										<Link
-											to="/$id/browse/$issueId"
-											params={{ id: workspaceId, issueId: issue.id }}
-											className="truncate outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-										>
-											{issue.title}
-										</Link>
-										<LabelChips
-											labels={labelsOf(labels, issue.labelIds ?? [])}
-											max={2}
-											className={cn(
-												ABOVE_ROW_LINK,
-												"hidden shrink-0 flex-nowrap lg:flex",
+											<span className="truncate text-xs font-semibold text-foreground/70">
+												{issue.id}
+											</span>
+										</span>
+									</TableCell>
+									<TableCell className={CELL}>
+										<span className="flex min-w-0 items-center gap-1.5">
+											{issue.priority !== "none" && (
+												<IssuePriorityIcon
+													priority={issue.priority}
+													className={cn(ABOVE_ROW_LINK, "sm:hidden")}
+												/>
 											)}
-										/>
-										{issue.dueDate && (
+											<Link
+												to="/$id/browse/$issueId"
+												params={{ id: workspaceId, issueId: issue.id }}
+												className="truncate outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+											>
+												{issue.title}
+											</Link>
+											<LabelChips
+												labels={labelsOf(labels, issue.labelIds ?? [])}
+												max={2}
+												className={cn(
+													ABOVE_ROW_LINK,
+													"hidden shrink-0 flex-nowrap lg:flex",
+												)}
+											/>
+											{issue.dueDate && (
+												<span
+													className={cn(
+														ABOVE_ROW_LINK,
+														"ms-auto shrink-0 text-xs text-muted-foreground sm:hidden",
+														overdue && "font-medium text-destructive",
+													)}
+													title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
+												>
+													{formatShortDay(issue.dueDate)}
+													{overdue && (
+														<span className="sr-only"> · Overdue</span>
+													)}
+												</span>
+											)}
+										</span>
+									</TableCell>
+									<TableCell className={cn(COLUMNS.state.className, CELL)}>
+										{onStateChange ? (
+											<StateSelect
+												issueId={issue.id}
+												value={issue.state}
+												states={states}
+												onChange={onStateChange}
+											/>
+										) : (
 											<span
 												className={cn(
 													ABOVE_ROW_LINK,
-													"ms-auto shrink-0 text-xs text-muted-foreground sm:hidden",
-													overdue && "font-medium text-destructive",
+													"flex w-fit max-w-full items-center gap-2",
 												)}
-												title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
+												title={state?.name}
 											>
-												{formatShortDay(issue.dueDate)}
-												{overdue && <span className="sr-only"> · Overdue</span>}
+												<StateDot color={state?.color} />
+												<span className="hidden truncate text-xs text-muted-foreground lg:inline">
+													{state?.name}
+												</span>
 											</span>
 										)}
-									</span>
-								</TableCell>
-								<TableCell className={cn(COLUMNS.state.className, CELL_HOVER)}>
-									{onStateChange ? (
-										<StateSelect
-											issueId={issue.id}
-											value={issue.state}
-											states={states}
-											onChange={onStateChange}
-										/>
-									) : (
+									</TableCell>
+									<TableCell className={cn(COLUMNS.assignee.className, CELL)}>
 										<span
 											className={cn(
 												ABOVE_ROW_LINK,
 												"flex w-fit max-w-full items-center gap-2",
 											)}
-											title={state?.name}
+											title={
+												assignee
+													? `Assigned to ${assignee.displayName}`
+													: "Unassigned"
+											}
 										>
-											<StateDot color={state?.color} />
-											<span className="hidden truncate text-xs text-muted-foreground lg:inline">
-												{state?.name}
-											</span>
-										</span>
-									)}
-								</TableCell>
-								<TableCell
-									className={cn(
-										COLUMNS.assignee.className,
-										CELL_HOVER,
-										!moving && "max-sm:rounded-e-md",
-									)}
-								>
-									<span
-										className={cn(
-											ABOVE_ROW_LINK,
-											"flex w-fit max-w-full items-center gap-2",
-										)}
-										title={
-											assignee
-												? `Assigned to ${assignee.displayName}`
-												: "Unassigned"
-										}
-									>
-										{assignee ? (
-											<>
-												<Avatar size="sm">
-													<AvatarImage
-														src={assignee.image ?? undefined}
-														alt=""
-													/>
-													<AvatarFallback>
-														{initials(assignee.displayName)}
-													</AvatarFallback>
-												</Avatar>
-												<span className="hidden truncate text-xs lg:inline">
-													{assignee.displayName}
-												</span>
-											</>
-										) : (
-											<span className="hidden text-xs text-muted-foreground lg:inline">
-												Unassigned
-											</span>
-										)}
-									</span>
-								</TableCell>
-								<TableCell
-									className={cn(COLUMNS.priority.className, CELL_HOVER)}
-								>
-									{issue.priority !== "none" && (
-										<span className="flex min-w-0 items-center gap-1.5 text-xs">
-											<IssuePriorityIcon priority={issue.priority} />
-											<span className="hidden truncate lg:inline">
-												{ISSUE_PRIORITY_INFO[issue.priority].label}
-											</span>
-										</span>
-									)}
-								</TableCell>
-								<TableCell
-									className={cn(
-										COLUMNS.due.className,
-										CELL_HOVER,
-										!moving && "rounded-e-md",
-									)}
-								>
-									{issue.dueDate && (
-										<span
-											className={cn(
-												ABOVE_ROW_LINK,
-												"block w-fit max-w-full truncate text-xs text-muted-foreground",
-												overdue && "font-medium text-destructive",
-											)}
-											title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
-										>
-											{formatShortDay(issue.dueDate)}
-											{overdue && (
-												<span className="sr-only lg:not-sr-only">
-													{" "}
-													· Overdue
+											{assignee ? (
+												<>
+													<Avatar size="sm">
+														<AvatarImage
+															src={assignee.image ?? undefined}
+															alt=""
+														/>
+														<AvatarFallback>
+															{initials(assignee.displayName)}
+														</AvatarFallback>
+													</Avatar>
+													<span className="hidden truncate text-xs lg:inline">
+														{assignee.displayName}
+													</span>
+												</>
+											) : (
+												<span className="hidden text-xs text-muted-foreground lg:inline">
+													Unassigned
 												</span>
 											)}
 										</span>
-									)}
-								</TableCell>
-								{moving && (
-									<TableCell className={cn("w-10", CELL_HOVER, "rounded-e-md")}>
-										<MoveMenu
-											issueId={issue.id}
-											above={rows[index - 1]?.id}
-											below={rows[index + 1]?.id}
-											reorder={moving}
-										/>
 									</TableCell>
-								)}
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
+									<TableCell className={cn(COLUMNS.priority.className, CELL)}>
+										{issue.priority !== "none" && (
+											<span className="flex min-w-0 items-center gap-1.5 text-xs">
+												<IssuePriorityIcon priority={issue.priority} />
+												<span className="hidden truncate lg:inline">
+													{ISSUE_PRIORITY_INFO[issue.priority].label}
+												</span>
+											</span>
+										)}
+									</TableCell>
+									<TableCell className={cn(COLUMNS.due.className, CELL)}>
+										{issue.dueDate && (
+											<span
+												className={cn(
+													ABOVE_ROW_LINK,
+													"block w-fit max-w-full truncate text-xs text-muted-foreground",
+													overdue && "font-medium text-destructive",
+												)}
+												title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
+											>
+												{formatShortDay(issue.dueDate)}
+												{overdue && (
+													<span className="sr-only lg:not-sr-only">
+														{" "}
+														· Overdue
+													</span>
+												)}
+											</span>
+										)}
+									</TableCell>
+									{moving && (
+										<TableCell className={cn("w-10", CELL)}>
+											<MoveMenu
+												issueId={issue.id}
+												above={rows[index - 1]?.id}
+												below={rows[index + 1]?.id}
+												reorder={moving}
+											/>
+										</TableCell>
+									)}
+								</TableRow>
+							);
+						})}
+					</TableBody>
+				</Table>
+			</div>
 		</div>
 	);
 }
