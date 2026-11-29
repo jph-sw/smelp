@@ -145,6 +145,12 @@ export async function oidcCallback(request: Request, ip: string) {
 		maxAge: auth.authSessionExpiresInSeconds,
 	});
 
+	if (account.joinedWorkspaceId) {
+		return redirect(
+			`/${encodeURIComponent(account.joinedWorkspaceId)}`,
+			headers,
+		);
+	}
 	if (outcome.invite) {
 		return redirect(`/invite/${encodeURIComponent(outcome.invite)}`, headers);
 	}

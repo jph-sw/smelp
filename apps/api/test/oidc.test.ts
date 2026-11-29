@@ -900,9 +900,30 @@ describe("new accounts", () => {
 			query: `?invite=${encodeURIComponent(invite.token)}`,
 		});
 		expect(result.error).toBeNull();
-		expect(result.location).toBe(`/invite/${encodeURIComponent(invite.token)}`);
+		expect(result.location).toBe(`/${workspaceId}`);
 		const user = await userByEmail(email);
 		expect(await sessionUser(result.sessionToken)).toBe(user?.id);
+
+		const again = `${unique("invited-again")}@${EMAIL_DOMAIN}`;
+		const reused = await signInWith(verified(unique("sub"), again), {
+			query: `?invite=${encodeURIComponent(invite.token)}`,
+		});
+		expect(reused.error).toBe("not_linked");
+		expect(await userByEmail(again)).toBeUndefined();
+	});
+
+	test("an invite for another address doesn't make an account", async () => {
+		const invite = await clientFor(admin.token).workspaceInvites.create({
+			workspaceId,
+			email: `intended-${unique("x")}@${EMAIL_DOMAIN}`,
+			role: "member",
+		});
+		const email = `${unique("not-intended")}@${EMAIL_DOMAIN}`;
+		const result = await signInWith(verified(unique("sub"), email), {
+			query: `?invite=${encodeURIComponent(invite.token)}`,
+		});
+		expect(result.error).toBe("not_linked");
+		expect(await userByEmail(email)).toBeUndefined();
 	});
 
 	test("an invalid invite link doesn't open anything, and the message keeps the link", async () => {

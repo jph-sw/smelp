@@ -3,7 +3,7 @@ import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import { isFirstRun, isSignupOpen, makeFirstAdmin } from "./instance";
-import { findUsableInvite } from "./invites";
+import { announceJoin, claimInvite, findUsableInvite } from "./invites";
 import type { LinkTarget, OidcClaims } from "./oidc";
 
 const sql = new DB().sqlite;
@@ -17,7 +17,13 @@ export type OidcAccountError =
 	| "not_linked";
 
 export type OidcAccountResult =
-	| { ok: true; userId: string; created: boolean }
+	| {
+			ok: true;
+			userId: string;
+			created: boolean;
+			// The workspace a new account joined through its invite link.
+			joinedWorkspaceId: string | null;
+	  }
 	| { ok: false; error: OidcAccountError };
 
 export type OidcLinkResult =
@@ -82,10 +88,14 @@ export async function resolveOidcAccount(options: {
 }): Promise<OidcAccountResult> {
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
-			return (await sql.begin((tx) =>
+			const { result, member } = (await sql.begin((tx) =>
 				resolve(tx as typeof sql, options),
-			)) as OidcAccountResult;
+			)) as Resolved;
+			if (!result.ok || !member) return result;
+			return { ...result, joinedWorkspaceId: await announceJoin(member) };
 		} catch (error) {
+			if (error instanceof InviteGone)
+				return { ok: false, error: "not_linked" };
 			// Lost a race against an identical sign-in: the retry finds what it wrote.
 			if (isUniqueViolation(error) && attempt === 0) continue;
 			if (isUniqueViolation(error)) return { ok: false, error: "not_linked" };
@@ -95,6 +105,14 @@ export async function resolveOidcAccount(options: {
 	return { ok: false, error: "not_linked" };
 }
 
+type Resolved = {
+	result: OidcAccountResult;
+	member?: tables["auth_space_member"];
+};
+
+// Thrown to roll back an account whose invite another sign-up used first.
+class InviteGone extends Error {}
+
 async function resolve(
 	tx: typeof sql,
 	{
@@ -102,31 +120,39 @@ async function resolve(
 		claims,
 		invite,
 	}: { providerId: string; claims: OidcClaims; invite: string | null },
-): Promise<OidcAccountResult> {
+): Promise<Resolved> {
 	const now = Date.now();
 
 	const linked = (await tx`
 		SELECT userId FROM auth_account
 		WHERE providerId = ${providerId} AND accountId = ${claims.sub}
 	`) as Pick<tables["auth_account"], "userId">[];
-	if (linked[0]) return { ok: true, userId: linked[0].userId, created: false };
+	if (linked[0]) {
+		return {
+			result: {
+				ok: true,
+				userId: linked[0].userId,
+				created: false,
+				joinedWorkspaceId: null,
+			},
+		};
+	}
 
+	const notLinked: Resolved = { result: { ok: false, error: "not_linked" } };
 	const firstRun = await isFirstRun();
-	const allowed =
-		firstRun ||
-		(await isSignupOpen()) ||
-		(invite !== null && (await findUsableInvite(invite)) !== undefined);
-	if (!allowed) return { ok: false, error: "not_linked" };
+	const usable = invite === null ? undefined : await findUsableInvite(invite);
+	const allowed = firstRun || (await isSignupOpen()) || usable !== undefined;
+	if (!allowed) return notLinked;
 
 	// Only the claims decide this one, so it says nothing about existing accounts.
 	if (!claims.email || !claims.emailVerified) {
-		return { ok: false, error: "email_unverified" };
+		return { result: { ok: false, error: "email_unverified" } };
 	}
 
 	const taken = await tx`
 		SELECT 1 FROM auth_user WHERE lower(email) = ${claims.email}
 	`;
-	if (taken.length > 0) return { ok: false, error: "not_linked" };
+	if (taken.length > 0) return notLinked;
 
 	const localPart = claims.email.split("@")[0] ?? "";
 	const fullName = clip(
@@ -155,7 +181,20 @@ async function resolve(
 	await tx`INSERT INTO auth_account ${tx(identityRow(userId, providerId, claims.sub))}`;
 	if (firstRun) await makeFirstAdmin(userId);
 
-	return { ok: true, userId, created: true };
+	let member: tables["auth_space_member"] | undefined;
+	if (usable) {
+		const claim = await claimInvite(tx, usable, {
+			id: userId,
+			email: claims.email,
+		});
+		if (!claim.ok) throw new InviteGone();
+		member = claim.member;
+	}
+
+	return {
+		result: { ok: true, userId, created: true, joinedWorkspaceId: null },
+		member,
+	};
 }
 
 // Adds a provider identity to the account of someone who is signed in. Everything is

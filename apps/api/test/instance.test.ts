@@ -306,7 +306,6 @@ describe("invite links", () => {
 	test("only workspace admins can create or list links", async () => {
 		const { token } = await newInvite("member");
 		const member = await signUp("plain-member", token);
-		await member.client.workspaceInvites.accept({ token });
 
 		await expectCode(
 			member.client.workspaceInvites.create({

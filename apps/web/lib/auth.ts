@@ -29,7 +29,7 @@ export async function signUp(
 		inviteToken,
 	});
 
-	return res.user;
+	return { user: res.user, workspaceId: res.workspaceId };
 }
 
 export async function signOut() {
