@@ -10,6 +10,8 @@ type ActivityRow = Pick<
 	"id" | "action" | "field" | "oldValue" | "newValue" | "createdAt"
 > & {
 	actorName: string | null;
+	oldName: string | null;
+	newName: string | null;
 	relatedId: string | null;
 	relatedProjectId: string | null;
 };
@@ -30,6 +32,8 @@ export const findIssueActivity = base
 				activity_logs.oldValue,
 				activity_logs.newValue,
 				activity_logs.createdAt,
+				json_extract(activity_logs.metadata, '$.oldName') AS oldName,
+				json_extract(activity_logs.metadata, '$.newName') AS newName,
 				related.id AS relatedId,
 				related.projectId AS relatedProjectId,
 				-- Events from GitHub have no smelp actor, only the GitHub login.

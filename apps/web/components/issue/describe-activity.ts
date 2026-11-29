@@ -14,6 +14,8 @@ type Activity = {
 	field: string | null;
 	oldValue: string | null;
 	newValue: string | null;
+	oldName?: string | null;
+	newName?: string | null;
 };
 
 export function describeActivity(
@@ -21,8 +23,10 @@ export function describeActivity(
 	states: tables["state"][],
 	members: ProjectMember[],
 ) {
-	const stateName = (id: string | null) =>
-		states.find((state) => state.id === id)?.name ?? "a deleted state";
+	const stateName = (id: string | null, loggedName?: string | null) =>
+		states.find((state) => state.id === id)?.name ??
+		loggedName ??
+		"a deleted state";
 	const memberName = (id: string | null) =>
 		members.find((member) => member.userId === id)?.displayName ??
 		"a former member";
@@ -31,7 +35,7 @@ export function describeActivity(
 		case "created":
 			return "created this work item";
 		case "status_changed":
-			return `moved this from ${stateName(entry.oldValue)} to ${stateName(entry.newValue)}`;
+			return `moved this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}`;
 		case "assigned":
 			return entry.newValue
 				? `assigned this to ${memberName(entry.newValue)}`

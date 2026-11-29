@@ -1,5 +1,5 @@
-import type { tables } from "@smelp/db";
 import { describe, expect, test } from "bun:test";
+import type { tables } from "@smelp/db";
 import { describeActivity } from "./describe-activity";
 
 const priorityChange = (newValue: string | null) =>
