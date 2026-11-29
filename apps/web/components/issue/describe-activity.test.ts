@@ -1,3 +1,4 @@
+import type { tables } from "@smelp/db";
 import { describe, expect, test } from "bun:test";
 import { describeActivity } from "./describe-activity";
 
@@ -28,6 +29,25 @@ describe("describeActivity", () => {
 			"changed the estimate from 3 to 5 points",
 		);
 		expect(estimateChange("5", null)).toBe("removed the estimate");
+	});
+
+	test("names a deleted state from the logged name", () => {
+		const done = { id: "done", name: "Done" } as tables["state"];
+		const move = (oldName: string | null) =>
+			describeActivity(
+				{
+					action: "status_changed",
+					field: "status",
+					oldValue: "gone",
+					newValue: "done",
+					oldName,
+					newName: "Done",
+				},
+				[done],
+				[],
+			);
+		expect(move("Review")).toBe("moved this from Review to Done");
+		expect(move(null)).toBe("moved this from a deleted state to Done");
 	});
 
 	test("names the new priority", () => {
