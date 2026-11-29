@@ -2,6 +2,16 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.18.0 (2026-11-29)
+
+The work item sidebar is grouped and quieter.
+
+- **Grouped properties:** the work item sidebar is split into Status, Planning, Organization and Development groups.
+- **Quieter sidebar:** unset values are muted, and chevrons and secondary controls show only on hover or focus.
+- **Footer:** authorship and delete move into a quiet footer at the bottom of the sidebar.
+
+This release has no database changes.
+
 ## 0.17.0 (2026-11-29)
 
 Cycles get drag-and-drop planning, the list view changes states in place, and states get colors by group.
