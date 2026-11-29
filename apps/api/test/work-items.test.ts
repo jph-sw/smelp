@@ -99,6 +99,20 @@ beforeAll(async () => {
 	stateIds = states.map((state) => state.id);
 });
 
+describe("a new project's states", () => {
+	test("each default state gets its group's color", async () => {
+		const states = await admin.client.states.find({ projectId: PROJECT });
+		expect(
+			states.map(({ name, group, color }) => ({ name, group, color })),
+		).toEqual([
+			{ name: "Backlog", group: "backlog", color: "#94a3b8" },
+			{ name: "Todo", group: "unstarted", color: "#3b82f6" },
+			{ name: "In Progress", group: "started", color: "#f59e0b" },
+			{ name: "Done", group: "completed", color: "#22c55e" },
+		]);
+	});
+});
+
 describe("editing work items", () => {
 	test("records who created and last changed a work item", async () => {
 		const created = await admin.client.issue.create(newIssue());

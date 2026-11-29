@@ -44,7 +44,7 @@ import type { module } from "../types/tables/module";
 import type { notification } from "../types/tables/notification";
 import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
-import { STATE_GROUPS, type state } from "../types/tables/state";
+import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
 import type { workspace } from "../types/tables/workspace";
 
 export function databasePath() {
@@ -208,7 +208,7 @@ export type tables = {
 };
 
 export const DEFAULTS = {
-	STATE_GROUPS: STATE_GROUPS,
+	STATE_GROUP_COLORS: STATE_GROUP_COLORS,
 	REACTION_EMOJIS: REACTION_EMOJIS,
 	ISSUE_TYPES: ISSUE_TYPES,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
@@ -216,6 +216,7 @@ export const DEFAULTS = {
 
 export type { PullRequestState } from "../types/tables/github";
 export type { IssuePriority, IssueType } from "../types/tables/issue";
+export type { StateGroup } from "../types/tables/state";
 
 export type ProjectMember = tables["auth_space_member"] &
 	Pick<tables["auth_user"], "fullName" | "displayName" | "image"> & {

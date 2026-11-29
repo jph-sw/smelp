@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { Auth } from "@smelp/auth";
-import { DB, type tables } from "@smelp/db";
+import { DB, DEFAULTS, type tables } from "@smelp/db";
 import { eventBus, type ProjectChange } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
@@ -87,7 +87,7 @@ export const createProject = base
 				id: crypto.randomUUID(),
 				value: "backlog",
 				name: "Backlog",
-				color: "#ffffff",
+				color: DEFAULTS.STATE_GROUP_COLORS.backlog,
 				group: "backlog",
 				projectId: project.id,
 				isDefault: true,
@@ -97,7 +97,7 @@ export const createProject = base
 				id: crypto.randomUUID(),
 				value: "todo",
 				name: "Todo",
-				color: "#ffffff",
+				color: DEFAULTS.STATE_GROUP_COLORS.unstarted,
 				group: "unstarted",
 				projectId: project.id,
 				isDefault: false,
@@ -107,7 +107,7 @@ export const createProject = base
 				id: crypto.randomUUID(),
 				value: "in_progress",
 				name: "In Progress",
-				color: "#ffffff",
+				color: DEFAULTS.STATE_GROUP_COLORS.started,
 				group: "started",
 				projectId: project.id,
 				isDefault: false,
@@ -117,7 +117,7 @@ export const createProject = base
 				id: crypto.randomUUID(),
 				value: "done",
 				name: "Done",
-				color: "#ffffff",
+				color: DEFAULTS.STATE_GROUP_COLORS.completed,
 				group: "completed",
 				projectId: project.id,
 				isDefault: false,
