@@ -500,6 +500,63 @@ describe("working on an item", () => {
 		expect(cleared.parent).toBeNull();
 	});
 
+	test("lists a work item's sub-items in backlog order", async () => {
+		const epic = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Epic with children",
+			type: "epic",
+		});
+		const first = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "First child",
+			parent: epic.key,
+		});
+		const second = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Second child",
+			type: "bug",
+			parent: epic.key,
+		});
+		await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Not a child",
+		});
+		await value(agent, "update_work_item", {
+			key: second.key,
+			before: first.key,
+		});
+
+		const fetched = await value(agent, "get_work_item", { key: epic.key });
+		expect(fetched.subItems).toEqual([
+			{
+				key: second.key,
+				title: "Second child",
+				type: "bug",
+				state: second.state,
+			},
+			{
+				key: first.key,
+				title: "First child",
+				type: first.type,
+				state: first.state,
+			},
+		]);
+		expect(fetched.subItems[0].state).toEqual(expect.any(String));
+		expect(first.subItems).toEqual([]);
+
+		await value(agent, "update_work_item", { key: second.key, parent: null });
+		expect(
+			(await value(agent, "get_work_item", { key: epic.key })).subItems,
+		).toEqual([
+			{
+				key: first.key,
+				title: "First child",
+				type: first.type,
+				state: first.state,
+			},
+		]);
+	});
+
 	test("a parent in another project is refused and changes nothing", async () => {
 		await ada.client.project.create({
 			id: "MPO",
