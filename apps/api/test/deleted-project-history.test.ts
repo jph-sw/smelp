@@ -1,10 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
+const { Migrator } = await import("@smelp/migrate");
 const { router } = await import("../src/router");
 
 const sql = new DB().sqlite;
@@ -162,5 +166,74 @@ describe("a project key used again after a delete", () => {
 			workspaceId: OLD_WORKSPACE,
 		});
 		expect(events.map((event) => event.type)).toContain("project.deleted");
+	});
+});
+
+describe("the migration for events left by earlier deletes", () => {
+	const MIGRATION = "1795987986043_purge_deleted_project_activity.sql";
+
+	async function log(
+		workspaceId: string,
+		entityType: string,
+		entityId: string,
+		action: string,
+		metadata: Record<string, unknown> = {},
+	) {
+		const id = crypto.randomUUID();
+		await sql`INSERT INTO activity_logs ${sql({
+			id,
+			workspaceId,
+			entityType,
+			entityId,
+			action,
+			actorId: oldOwner.id,
+			field: null,
+			oldValue: null,
+			newValue: null,
+			metadata: JSON.stringify(metadata),
+			createdAt: Date.now(),
+		})}`;
+		return id;
+	}
+
+	test("removes them and keeps live projects' events and the delete record", async () => {
+		const leftover = [
+			await log(OLD_WORKSPACE, "issue", ITEM, "created"),
+			await log(OLD_WORKSPACE, "project", KEY, "project.created"),
+			await log(OLD_WORKSPACE, "comment", crypto.randomUUID(), "commented", {
+				issueId: ITEM,
+			}),
+			await log(OLD_WORKSPACE, "state", crypto.randomUUID(), "state.created", {
+				projectId: "GONE",
+			}),
+		];
+		const kept = [
+			await log(OLD_WORKSPACE, "project", "GONE", "project.deleted", {
+				projectId: "GONE",
+			}),
+			await log(NEW_WORKSPACE, "issue", ITEM, "issue.updated", {
+				projectId: KEY,
+			}),
+			await log(NEW_WORKSPACE, "workspace", "", "workspace.created"),
+		];
+
+		const folder = mkdtempSync(path.join(tmpdir(), "smelp-purge-"));
+		try {
+			const text = readFileSync(
+				path.join(import.meta.dir, "../../../migrations", MIGRATION),
+				"utf8",
+			);
+			// setup.ts already ran it, and the migrator skips a file it has seen.
+			writeFileSync(path.join(folder, MIGRATION), `${text}\n-- again\n`);
+			await new Migrator(folder).up();
+		} finally {
+			rmSync(folder, { recursive: true });
+		}
+
+		const ids = [...leftover, ...kept];
+		const rows = (await sql`
+			SELECT id FROM activity_logs WHERE id IN ${sql(ids)}
+		`) as { id: string }[];
+		expect(rows.map((row) => row.id).sort()).toEqual([...kept].sort());
 	});
 });

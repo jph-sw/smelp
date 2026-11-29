@@ -260,10 +260,36 @@ export const deleteProject = base
 			SELECT userId FROM auth_space_member WHERE spaceId = ${project.spaceId}
 		`) as Pick<tables["auth_space_member"], "userId">[];
 
-		// deleting the space cascades to project, issue, state, project_counter,
-		// auth_space_member, and auth_space_invite
 		const files = await attachmentKeysOfProject(project.id);
-		await sql`DELETE FROM auth_space WHERE id = ${project.spaceId}`;
+		await sql.begin(async (tx) => {
+			// The project's key and its work item keys can be used again, so its
+			// events go too. Older events carry no projectId, only an entity key.
+			await tx`
+				DELETE FROM activity_logs
+				WHERE workspaceId = ${project.workspaceId}
+					AND action <> 'project.deleted'
+					AND (
+						json_extract(metadata, '$.projectId') = ${project.id}
+						OR (entityType = 'project' AND entityId = ${project.id})
+						OR (
+							entityType = 'issue'
+							AND substr(entityId, 1, length(rtrim(entityId, '0123456789')) - 1)
+								= ${project.id}
+						)
+						OR (
+							entityType = 'comment'
+							AND substr(
+								json_extract(metadata, '$.issueId'),
+								1,
+								length(rtrim(json_extract(metadata, '$.issueId'), '0123456789')) - 1
+							) = ${project.id}
+						)
+					)
+			`;
+			// deleting the space cascades to project, issue, state, project_counter,
+			// auth_space_member, and auth_space_invite
+			await tx`DELETE FROM auth_space WHERE id = ${project.spaceId}`;
+		});
 		await removeAttachmentFiles(files);
 
 		eventBus.emit({
