@@ -175,10 +175,36 @@ export const deleteState = base
 			});
 		}
 
-		await sql.begin(async (tx) => {
-			await tx`UPDATE issue SET state = ${input.moveToStateId} WHERE state = ${state.id}`;
+		const moved = await sql.begin(async (tx) => {
+			const moved = (await tx`
+				UPDATE issue SET
+					state = ${target.id},
+					updatedAt = ${Date.now()},
+					updatedBy = ${caller.userId}
+				WHERE state = ${state.id}
+				RETURNING id, title
+			`) as Pick<tables["issue"], "id" | "title">[];
 			await tx`DELETE FROM state WHERE id = ${state.id}`;
+			return moved;
 		});
+
+		for (const item of moved) {
+			eventBus.emit({
+				type: "issue.status_changed",
+				entityId: item.id,
+				workspaceId: project.workspaceId,
+				actorId: caller.userId,
+				payload: {
+					projectId: project.id,
+					title: item.title,
+					field: "status",
+					oldValue: state.id,
+					newValue: target.id,
+					oldName: state.name,
+					newName: target.name,
+				},
+			});
+		}
 
 		eventBus.emit({
 			...eventBase(caller, project, state.id),
@@ -187,6 +213,7 @@ export const deleteState = base
 				projectId: project.id,
 				projectName: project.name,
 				name: state.name,
+				group: state.group,
 				movedToName: target.name,
 			},
 		});

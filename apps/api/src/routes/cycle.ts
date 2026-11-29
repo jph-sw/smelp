@@ -438,6 +438,12 @@ export const findCycleBurnup = base
 
 		const states = (await sql`
 			SELECT id, "group" FROM state WHERE projectId = ${cycle.projectId}
+			UNION ALL
+			SELECT entityId, json_extract(metadata, '$.group') FROM activity_logs
+			WHERE entityType = 'state'
+				AND action = 'state.deleted'
+				AND json_extract(metadata, '$.projectId') = ${cycle.projectId}
+				AND json_type(metadata, '$.group') = 'text'
 		`) as Pick<tables["state"], "id" | "group">[];
 		return burnup(items, logs, days, {
 			cycle,
