@@ -16,13 +16,13 @@ Follow smelp-ticket steps 1 to 6, with these changes:
 
 - **Duplicates.** If the search finds an open item that covers the idea, don't create a second one. Tell the user which key you're taking, and continue with that key in step 3 below. smelp-work's step 1 then decides whether it is a fresh start or a pickup.
 - **State.** Create the item with `state: "In Progress"`, because work starts now.
-- **One item.** If the idea splits into parts that ship on their own, file each part, then work only the first. Name the others in the reply.
+- **One item, or one epic.** If the idea splits into parts that ship on their own, file it as an epic with sub-items, as in smelp-ticket's "Epics and sub-items". Create the first sub-item `In Progress` and leave the epic and the other sub-items in `Backlog`. Then work only that first sub-item, and name the others in the reply.
 
 ## 2. Stop or go
 
 Stop after filing, report the key as smelp-ticket step 7 says, and ask the user, when either is true:
 
-- The item is an `epic`.
+- The item is an epic and you can't tell which sub-item to start with, or the split is a product call (what's in and what's out). File the epic and its sub-items, then ask which to start. If the order is obvious, such as a schema change that the others need, go on with the first sub-item.
 - Scoping turned up a product call that only the user can make. Put the question in the item's description too, so the answer has a home.
 
 Otherwise go straight on. Don't ask for confirmation.
