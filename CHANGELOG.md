@@ -2,6 +2,23 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.17.0 (2026-11-29)
+
+Cycles get drag-and-drop planning, the list view changes states in place, and states get colors by group.
+
+- **Planner drag and drop:** drag a work item between the backlog and cycle panes of the cycle planner, or select several backlog items and add them to a cycle at once.
+- **Planner velocity:** the cycle planner shows recent velocity beside the cycle's commitment.
+- **Board on the current cycle:** a project admin can have the board open on the current cycle when no cycle is chosen. All cycles and Clear still show every work item.
+- **State from the list:** in the List view, the State cell is a select for anyone who can write, on the project, cycle and module pages.
+- **State colors:** new projects and Jira imports color each state by its group. States still on the old white default get their group's color, and colors you picked stay.
+- **Deleting a state:** each work item moved by deleting a state gets a status entry in its timeline.
+- **Denser lists:** list rows are shorter, with a divider between them and a tinted header.
+- **Depth:** the sidebar and header form a darker frame, and the page sits on it as a raised pane. Board columns are sunk into the pane, and cards and list rows are raised above it.
+- **Motion:** toasts, dialogs, popups and collapsibles fade and slide in and out, and buttons press slightly. Reduced motion keeps the fades only.
+- **Fixed:** the item timeline names a deleted state by the name it had when it was deleted.
+
+Upgrading runs two database changes automatically: they add the board-on-current-cycle setting to projects, and recolor states that still have the old white default. Existing projects keep their board as it was. Back up first, as the README describes.
+
 ## 0.16.0 (2026-11-28)
 
 Cycles get a goal, a planner and a burn-up chart, and the backlog can be put in order by hand.
