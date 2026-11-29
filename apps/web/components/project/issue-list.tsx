@@ -40,6 +40,14 @@ import {
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectItemIcon,
+	SelectTrigger,
+	SelectValue,
+} from "../ui/select";
+import {
 	Table,
 	TableBody,
 	TableCell,
@@ -77,9 +85,13 @@ const CELL_HOVER = "transition-colors duration-150 group-hover:bg-muted";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
 // with a tooltip sits above the link and passes its clicks on. The move menu's
-// clicks stay its own, since its popup opens inside the row.
+// and state select's clicks stay their own, since their popups open inside the row.
 function followRowLink(event: ReactMouseEvent<HTMLTableRowElement>) {
-	if ((event.target as Element).closest("button, [role=menu]")) return;
+	if (
+		(event.target as Element).closest("button, [role=menu], [role=listbox]")
+	) {
+		return;
+	}
 	const link = event.currentTarget.querySelector("a");
 	if (link && !link.contains(event.target as Node)) {
 		link.dispatchEvent(new MouseEvent("click", event.nativeEvent));
@@ -246,9 +258,54 @@ function MoveMenu({
 	);
 }
 
+function StateSelect({
+	issueId,
+	value,
+	states,
+	onChange,
+}: {
+	issueId: string;
+	value: string;
+	states: tables["state"][];
+	onChange: (issueId: string, stateId: string) => void;
+}) {
+	const current = states.find((s) => s.id === value);
+	return (
+		<span className={cn(ABOVE_ROW_LINK, "block")}>
+			<Select
+				items={states.map((s) => ({ label: s.name, value: s.id }))}
+				value={value}
+				onValueChange={(next) => {
+					if (next != null && next !== value) onChange(issueId, next);
+				}}
+			>
+				<SelectTrigger
+					aria-label={`State of ${issueId}`}
+					title={current?.name}
+					className="-mx-1 h-6 w-[calc(100%+0.5rem)] min-w-0 justify-start border-transparent bg-transparent px-1 hover:bg-accent after:hidden"
+				>
+					<StateDot color={current?.color} />
+					<SelectValue className="hidden truncate text-xs text-muted-foreground lg:inline" />
+				</SelectTrigger>
+				<SelectContent align="start" className="min-w-40">
+					{states.map((s) => (
+						<SelectItem key={s.id} value={s.id}>
+							<SelectItemIcon>
+								<StateDot color={s.color} />
+							</SelectItemIcon>
+							{s.name}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</span>
+	);
+}
+
 // The board's items as a table, in backlog order unless `sorting` says
 // otherwise. With `sorting`, the column headers change the order. With
-// `reorder`, each row in backlog order has a menu to move it.
+// `reorder`, each row in backlog order has a menu to move it. With
+// `onStateChange`, each row's state is a select.
 export function IssueList({
 	issues,
 	states,
@@ -257,6 +314,7 @@ export function IssueList({
 	workspaceId,
 	sorting,
 	reorder,
+	onStateChange,
 }: {
 	issues: (tables["issue"] & { labelIds?: string[] })[];
 	states: tables["state"][];
@@ -265,6 +323,7 @@ export function IssueList({
 	workspaceId: string;
 	sorting?: ListSorting;
 	reorder?: ListReorder;
+	onStateChange?: (issueId: string, stateId: string) => void;
 }) {
 	const rows = sortIssues(issues, sorting?.sort, { states, members });
 	const today = localDay();
@@ -360,18 +419,27 @@ export function IssueList({
 									</span>
 								</TableCell>
 								<TableCell className={cn(COLUMNS.state.className, CELL_HOVER)}>
-									<span
-										className={cn(
-											ABOVE_ROW_LINK,
-											"flex w-fit max-w-full items-center gap-2",
-										)}
-										title={state?.name}
-									>
-										<StateDot color={state?.color} />
-										<span className="hidden truncate text-xs text-muted-foreground lg:inline">
-											{state?.name}
+									{onStateChange ? (
+										<StateSelect
+											issueId={issue.id}
+											value={issue.state}
+											states={states}
+											onChange={onStateChange}
+										/>
+									) : (
+										<span
+											className={cn(
+												ABOVE_ROW_LINK,
+												"flex w-fit max-w-full items-center gap-2",
+											)}
+											title={state?.name}
+										>
+											<StateDot color={state?.color} />
+											<span className="hidden truncate text-xs text-muted-foreground lg:inline">
+												{state?.name}
+											</span>
 										</span>
-									</span>
+									)}
 								</TableCell>
 								<TableCell
 									className={cn(

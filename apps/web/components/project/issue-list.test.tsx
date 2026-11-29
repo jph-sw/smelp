@@ -18,6 +18,7 @@ afterEach(cleanup);
 
 const states = [
 	{ id: "todo", name: "Todo", color: "#000000", group: "unstarted" },
+	{ id: "done", name: "Done", color: "#22c55e", group: "completed" },
 ] as tables["state"][];
 
 const issues = [
@@ -45,7 +46,10 @@ const issues = [
 	},
 ] as tables["issue"][];
 
-async function renderList(sort: ListSort | undefined) {
+async function renderList(
+	sort: ListSort | undefined,
+	onStateChange?: (issueId: string, stateId: string) => void,
+) {
 	const onChange = mock((_: ListSort | undefined) => {});
 	const onMove = mock((_id: string, _placement: Placement) => {});
 	const root = createRootRoute({
@@ -57,6 +61,7 @@ async function renderList(sort: ListSort | undefined) {
 				workspaceId="team"
 				sorting={{ sort, onChange }}
 				reorder={{ firstId: "WEB-0", lastId: "WEB-9", onMove }}
+				onStateChange={onStateChange}
 			/>
 		),
 	});
@@ -67,7 +72,7 @@ async function renderList(sort: ListSort | undefined) {
 	await act(() => router.load());
 	render(<RouterProvider router={router} />);
 	await screen.findByText("Ship the list");
-	return { onChange, onMove, user: userEvent.setup() };
+	return { onChange, onMove, router, user: userEvent.setup() };
 }
 
 describe("IssueList compact sort bar", () => {
@@ -139,5 +144,22 @@ describe("IssueList move menu", () => {
 		expect(
 			screen.queryByRole("button", { name: /in the backlog$/ }),
 		).toBeNull();
+	});
+});
+
+describe("IssueList state select", () => {
+	test("choosing another state in a row changes that item's state, and stays on the list", async () => {
+		const onStateChange = mock((_issueId: string, _stateId: string) => {});
+		const { router, user } = await renderList(undefined, onStateChange);
+		await user.click(screen.getByRole("combobox", { name: "State of WEB-2" }));
+		await user.click(screen.getByRole("option", { name: "Done" }));
+		expect(onStateChange).toHaveBeenCalledTimes(1);
+		expect(onStateChange).toHaveBeenLastCalledWith("WEB-2", "done");
+		expect(router.state.location.pathname).toBe("/");
+	});
+
+	test("is read-only without onStateChange", async () => {
+		await renderList(undefined);
+		expect(screen.queryByRole("combobox", { name: /^State of/ })).toBeNull();
 	});
 });

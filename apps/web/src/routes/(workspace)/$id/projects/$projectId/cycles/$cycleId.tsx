@@ -62,7 +62,7 @@ import {
 	moveUnfinishedToCycle,
 	updateCycle,
 } from "#/lib/data/cycle";
-import { issuesQueryOptions } from "#/lib/data/issue";
+import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
@@ -216,6 +216,32 @@ function RouteComponent() {
 		!cycles.some((other) => other.startDate > cycle.startDate)
 			? nextCycle(cycles)
 			: null;
+
+	const { mutate: changeState } = useMutation({
+		mutationFn: ({ id, state }: { id: string; state: string }) =>
+			updateIssue({ id, state }),
+		onMutate: async ({ id, state }) => {
+			const { queryKey } = issuesQueryOptions({ projectId });
+			await queryClient.cancelQueries({ queryKey });
+			queryClient.setQueryData(queryKey, (current) =>
+				current?.map((issue) =>
+					issue.id === id ? { ...issue, state } : issue,
+				),
+			);
+		},
+		onError: (e) => toastError(e, "Couldn't change the state."),
+		onSettled: () =>
+			Promise.all([
+				invalidateCycles(queryClient, projectId),
+				// Module progress follows the same items.
+				...moduleQueryKeys(projectId).map((queryKey) =>
+					queryClient.invalidateQueries({ queryKey }),
+				),
+				queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
+				queryClient.invalidateQueries({ queryKey: ["issue"] }),
+				queryClient.invalidateQueries({ queryKey: ["activity"] }),
+			]),
+	});
 
 	const { mutate: update, isPending: isUpdating } = useMutation({
 		mutationFn: updateCycle,
@@ -404,6 +430,9 @@ function RouteComponent() {
 					states={states}
 					members={members}
 					workspaceId={workspaceId}
+					onStateChange={
+						canWrite ? (id, state) => changeState({ id, state }) : undefined
+					}
 				/>
 			)}
 		</div>
