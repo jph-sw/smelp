@@ -705,6 +705,30 @@ describe("activity", () => {
 		expect(JSON.stringify(activity)).not.toContain("Secret plans");
 	});
 
+	test("keeps a deleted state's name for the timeline", async () => {
+		const review = await admin.client.state.create({
+			projectId: PROJECT,
+			name: "Review",
+			color: "#336699",
+			group: "started",
+		});
+		const done = stateIds.at(-1) ?? "";
+		const { id } = await member.client.issue.create({
+			...newIssue(),
+			state: review.id,
+		});
+		await admin.client.state.delete({ id: review.id, moveToStateId: done });
+		await Bun.sleep(30);
+
+		const activity = await guest.client.activity.findForIssue({ issueId: id });
+		expect(activity.at(-1)).toMatchObject({
+			action: "status_changed",
+			oldValue: review.id,
+			oldName: "Review",
+			newName: "Done",
+		});
+	});
+
 	test("outsiders can't read activity", async () => {
 		const { id } = await member.client.issue.create(newIssue());
 		await expectCode(
