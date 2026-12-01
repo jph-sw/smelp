@@ -16,6 +16,14 @@ import { cn } from "#/lib/utils";
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 
+function readSidebarCookie(): boolean | undefined {
+	const value = document.cookie
+		.split("; ")
+		.find((entry) => entry.startsWith(`${SIDEBAR_COOKIE_NAME}=`))
+		?.slice(SIDEBAR_COOKIE_NAME.length + 1);
+	return value === "true" ? true : value === "false" ? false : undefined;
+}
+
 type SidebarContextProps = {
 	open: boolean;
 	setOpen: (open: boolean) => void;
@@ -43,7 +51,9 @@ function SidebarProvider({
 }: React.ComponentProps<"div"> & { defaultOpen?: boolean }) {
 	const isMobile = useIsMobile();
 	const [openMobile, setOpenMobile] = React.useState(false);
-	const [open, setOpenState] = React.useState(defaultOpen);
+	const [open, setOpenState] = React.useState(
+		() => readSidebarCookie() ?? defaultOpen,
+	);
 
 	const setOpen = React.useCallback((value: boolean) => {
 		setOpenState(value);
@@ -91,7 +101,14 @@ function Sidebar({
 		return (
 			<Drawer side="left" open={openMobile} onOpenChange={setOpenMobile}>
 				<DrawerBackdrop />
-				<DrawerContent className="flex h-full w-72 flex-col bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-sidebar-foreground">
+				<DrawerContent
+					onClick={(event) => {
+						if ((event.target as Element).closest("a[href]")) {
+							setOpenMobile(false);
+						}
+					}}
+					className="flex h-full w-72 flex-col bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] text-sidebar-foreground"
+				>
 					<DrawerTitle className="sr-only">Sidebar</DrawerTitle>
 					{children}
 				</DrawerContent>
