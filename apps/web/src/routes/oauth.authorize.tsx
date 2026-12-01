@@ -1,6 +1,6 @@
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
 	Card,
@@ -67,11 +67,6 @@ function Authorize() {
 		onError: (e) => toastError(e),
 	});
 
-	useEffect(() => {
-		if (request.kind === "redirect")
-			window.location.replace(request.redirectTo);
-	}, [request]);
-
 	if (request.kind === "invalid") {
 		return (
 			<Page>
@@ -88,7 +83,7 @@ function Authorize() {
 		);
 	}
 
-	if (request.kind === "redirect" || left) {
+	if (left) {
 		return (
 			<Page>
 				<CardHeader>
@@ -97,6 +92,34 @@ function Authorize() {
 						If nothing happens, go back to the app. You can close this tab.
 					</CardDescription>
 				</CardHeader>
+			</Page>
+		);
+	}
+
+	// Never follow the error on our own: anyone can register a client, so that
+	// would make smelp an open redirect. The person chooses to go back.
+	if (request.kind === "refused") {
+		return (
+			<Page>
+				<CardHeader>
+					<CardTitle>This app's sign-in request didn't work</CardTitle>
+					<CardDescription>{request.message}</CardDescription>
+				</CardHeader>
+				<CardContent className="flex flex-col gap-2">
+					<p className="text-sm [overflow-wrap:anywhere]">
+						The app asked to return to <strong>{request.destination}</strong>.
+					</p>
+					<Button
+						variant="outline"
+						className="w-full"
+						onClick={() => leave(request.redirectTo)}
+					>
+						Return to the app
+					</Button>
+					<Button variant="ghost" className="w-full" render={<Link to="/" />}>
+						Go to smelp
+					</Button>
+				</CardContent>
 			</Page>
 		);
 	}

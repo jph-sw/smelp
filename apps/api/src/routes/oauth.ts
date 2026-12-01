@@ -41,7 +41,12 @@ export const describeAuthorization = base
 			case "invalid":
 				return { kind: "invalid" as const, message: check.message };
 			case "refused":
-				return { kind: "redirect" as const, redirectTo: check.redirectTo };
+				return {
+					kind: "refused" as const,
+					message: check.message,
+					destination: destination(check.redirectUri),
+					redirectTo: check.redirectTo,
+				};
 			case "valid":
 				return {
 					kind: "consent" as const,
