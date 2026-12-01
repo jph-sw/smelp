@@ -139,7 +139,11 @@ export type DomainEvent =
 			null
 	  >
 	| Event<"comment.created", IssueRef & { issueId: string }>
-	| Event<"comment.updated", IssueRef & { issueId: string }>
+	| Event<
+			"comment.updated",
+			// People the edit mentions who the comment didn't mention before.
+			IssueRef & { issueId: string; addedMentions: string[] }
+	  >
 	| Event<"auth.signin", { sessionId: string; username: string }>
 	| Event<"auth.signup", { sessionId: string; username: string }>
 	| Event<"workspace.created", { name: string }>

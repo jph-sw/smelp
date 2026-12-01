@@ -69,6 +69,23 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 		];
 	},
 
+	// Only people the edit mentions for the first time: the rest were told when
+	// they were first mentioned, and watchers don't hear about rewording.
+	"comment.updated": async (event) => {
+		const { issueId, addedMentions } = event.payload;
+		if (addedMentions.length === 0) return [];
+		return [
+			{
+				type: "mention",
+				userIds: addedMentions,
+				issueId,
+				projectId: event.payload.projectId,
+				commentId: event.entityId,
+				title: event.payload.title,
+			},
+		];
+	},
+
 	"issue.status_changed": async (event) => [
 		{
 			type: "status_changed",
@@ -146,7 +163,7 @@ async function notify(event: DomainEvent) {
 
 			// One row per person per item. A newer event refreshes it and makes it
 			// unread again, and an unread row keeps the stronger of the two reasons,
-			// along with the comment that reason is about.
+			// along with who gave it and the comment it is about.
 			await sql`
 				INSERT INTO notification (
 					id, userId, workspaceId, type, actorId, issueId, projectId,
@@ -165,7 +182,14 @@ async function notify(event: DomainEvent) {
 						) THEN notification.type
 						ELSE excluded.type
 					END,
-					actorId = excluded.actorId,
+					actorId = CASE
+						WHEN notification.readAt IS NULL AND (
+							CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						) > (
+							CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						) THEN notification.actorId
+						ELSE excluded.actorId
+					END,
 					commentId = CASE
 						WHEN notification.readAt IS NULL AND (
 							CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
