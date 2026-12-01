@@ -4,6 +4,7 @@ import { DB, type tables } from "@smelp/db";
 import { API_TOKEN_PREFIX } from "./access";
 import { appUrl } from "./app-url";
 import { RateLimiter } from "./rate-limit";
+import { readBody } from "./read-body";
 import { createSecretToken, hashSecretToken } from "./tokens";
 
 const sql = new DB().sqlite;
@@ -13,7 +14,7 @@ const ACCESS_TOKEN_SECONDS = 60 * 60;
 const CODE_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_REDIRECT_URIS = 10;
 const MAX_CLIENT_NAME = 100;
-const MAX_BODY_LENGTH = 64 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 
 const registrationsByIp = new RateLimiter(20, 60 * 60 * 1000);
 const tokenRequestsByIp = new RateLimiter(120, 15 * 60 * 1000);
@@ -93,19 +94,23 @@ function allowedRedirectUri(value: string) {
 	return true;
 }
 
-async function readBody(request: Request) {
-	const text = await request.text();
-	return text.length > MAX_BODY_LENGTH ? null : text;
+async function readText(request: Request) {
+	const body = await readBody(request, MAX_BODY_BYTES);
+	return body === null ? null : new TextDecoder().decode(body);
 }
+
+const bodyTooLarge = () =>
+	oauthError("invalid_request", "The request body is larger than 64 KB", 413);
 
 async function register(request: Request, ip: string) {
 	const limit = registrationsByIp.consume(ip);
 	if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
 
-	const text = await readBody(request);
+	const text = await readText(request);
+	if (text === null) return bodyTooLarge();
 	let body: unknown;
 	try {
-		body = text === null ? null : JSON.parse(text);
+		body = JSON.parse(text);
 	} catch {
 		body = null;
 	}
@@ -190,9 +195,7 @@ const tokenResponse = ({
 
 type Fields = (name: string) => string | undefined;
 
-async function tokenFields(request: Request): Promise<Fields | null> {
-	const text = await readBody(request);
-	if (text === null) return null;
+function tokenFields(request: Request, text: string): Fields | null {
 	if (!request.headers.get("content-type")?.includes("application/json")) {
 		const form = new URLSearchParams(text);
 		return (name) => form.get(name) ?? undefined;
@@ -281,7 +284,9 @@ async function token(request: Request, ip: string) {
 	const limit = tokenRequestsByIp.consume(ip);
 	if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
 
-	const field = await tokenFields(request);
+	const text = await readText(request);
+	if (text === null) return bodyTooLarge();
+	const field = tokenFields(request, text);
 	if (!field) return oauthError("invalid_request", "The request isn't valid");
 
 	const grantType = field("grant_type");

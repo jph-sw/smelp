@@ -8,6 +8,7 @@ import {
 	signatureMatches,
 } from "./github";
 import { RateLimiter } from "./rate-limit";
+import { readBody } from "./read-body";
 
 const sql = new DB().sqlite;
 
@@ -18,26 +19,6 @@ const deliveriesByConnection = new RateLimiter(300, 60 * 1000);
 
 const reply = (status: number, text: string) =>
 	new Response(text, { status, headers: { "content-type": "text/plain" } });
-
-// Reads at most `limit` bytes, so a chunked body with no declared size can't be
-// buffered past it either.
-async function readBody(request: Request, limit: number) {
-	if (Number(request.headers.get("content-length") ?? 0) > limit) return null;
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	const reader = request.body?.getReader();
-	while (reader) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > limit) {
-			await reader.cancel();
-			return null;
-		}
-		chunks.push(value);
-	}
-	return Buffer.concat(chunks);
-}
 
 // GitHub sends JSON, or a form with the JSON in "payload" when the webhook's
 // content type is left at application/x-www-form-urlencoded.
