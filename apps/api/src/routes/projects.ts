@@ -1,6 +1,7 @@
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { requireWorkspacePermission } from "../lib/access";
+import { isInstancePublic } from "../lib/instance";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -8,12 +9,14 @@ const sql = new DB().sqlite;
 export const findProjects = base
 	.input(v.object({ workspaceId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const { viewer, access } = await requireWorkspacePermission(
+		const { viewer, access, workspace } = await requireWorkspacePermission(
 			context.headers,
 			input.workspaceId,
 			"space:read",
 			{ public: true },
 		);
+		const workspacePublic =
+			workspace.public === 1 && (await isInstancePublic());
 		// NULL matches no membership row, so a visitor is a member of nothing.
 		const userId = viewer.kind === "user" ? viewer.userId : null;
 
@@ -41,5 +44,9 @@ export const findProjects = base
 				...project,
 				isMember: Boolean(project.isMember),
 				isArchived: project.archivedAt !== null,
+				canRead:
+					access.kind === "instanceAdmin" ||
+					Boolean(project.isMember) ||
+					(project.access === "public" && workspacePublic),
 			}));
 	});
