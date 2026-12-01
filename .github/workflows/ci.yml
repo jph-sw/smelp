@@ -1,11 +1,13 @@
 name: CI
 
+# Markdown-only changes skip CI, except README.md, which scripts/readme-version.test.ts
+# checks. A later pattern overrides an earlier one, so README.md is listed last.
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    paths: ["**", "!**.md", "README.md"]
   pull_request:
-    paths-ignore: ["**.md"]
+    paths: ["**", "!**.md", "README.md"]
 
 permissions:
   contents: read
