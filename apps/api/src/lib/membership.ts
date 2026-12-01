@@ -157,6 +157,11 @@ export async function removeFromWorkspace(
 			WHERE userId = ${member.userId}
 				AND issueId IN (SELECT id FROM issue WHERE workspaceId = ${workspace.id})
 		`;
+		await tx`
+			UPDATE module SET leadId = NULL
+			WHERE leadId = ${member.userId}
+				AND projectId IN (SELECT id FROM project WHERE workspaceId = ${workspace.id})
+		`;
 
 		// Links they created shouldn't keep letting people in after they're gone.
 		await tx`
