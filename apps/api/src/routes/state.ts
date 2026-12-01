@@ -155,28 +155,36 @@ export const updateState = base
 export const deleteState = base
 	.input(v.object({ id: v.string(), moveToStateId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const { state, caller, project } = await requireManageableState(
+		const { caller, project } = await requireManageableState(
 			context.headers,
 			input.id,
 		);
 
-		if (state.isDefault) {
-			throw new ORPCError("BAD_REQUEST", {
-				message: "Choose another default state before deleting this one",
-			});
-		}
+		// Checked inside the write lock, so a delete running at the same time can't
+		// remove the target between the check and the move.
+		const { state, target, moved } = await sql.begin(
+			"IMMEDIATE",
+			async (tx) => {
+				const state = (
+					await tx`SELECT * FROM state WHERE id = ${input.id}`
+				)[0] as tables["state"] | undefined;
+				if (!state) throw new ORPCError("NOT_FOUND");
+				if (state.isDefault) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: "Choose another default state before deleting this one",
+					});
+				}
 
-		const target = (
-			await sql`SELECT id, name FROM state WHERE id = ${input.moveToStateId} AND projectId = ${state.projectId}`
-		)[0] as Pick<tables["state"], "id" | "name"> | undefined;
-		if (!target || input.moveToStateId === state.id) {
-			throw new ORPCError("BAD_REQUEST", {
-				message: "Choose another state in this project for its work items",
-			});
-		}
+				const target = (
+					await tx`SELECT id, name FROM state WHERE id = ${input.moveToStateId} AND projectId = ${state.projectId}`
+				)[0] as Pick<tables["state"], "id" | "name"> | undefined;
+				if (!target || target.id === state.id) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: "Choose another state in this project for its work items",
+					});
+				}
 
-		const moved = await sql.begin(async (tx) => {
-			const moved = (await tx`
+				const moved = (await tx`
 				UPDATE issue SET
 					state = ${target.id},
 					updatedAt = ${Date.now()},
@@ -184,9 +192,10 @@ export const deleteState = base
 				WHERE state = ${state.id}
 				RETURNING id, title
 			`) as Pick<tables["issue"], "id" | "title">[];
-			await tx`DELETE FROM state WHERE id = ${state.id}`;
-			return moved;
-		});
+				await tx`DELETE FROM state WHERE id = ${state.id}`;
+				return { state, target, moved };
+			},
+		);
 
 		for (const item of moved) {
 			eventBus.emit({
