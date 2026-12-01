@@ -256,12 +256,12 @@ export const deleteProject = base
 			throw new ORPCError("FORBIDDEN");
 		}
 
-		const members = (await sql`
-			SELECT userId FROM auth_space_member WHERE spaceId = ${project.spaceId}
-		`) as Pick<tables["auth_space_member"], "userId">[];
+		const { members, files } = await sql.begin("IMMEDIATE", async (tx) => {
+			const members = (await tx`
+				SELECT userId FROM auth_space_member WHERE spaceId = ${project.spaceId}
+			`) as Pick<tables["auth_space_member"], "userId">[];
+			const files = await attachmentKeysOfProject(tx, project.id);
 
-		const files = await attachmentKeysOfProject(project.id);
-		await sql.begin(async (tx) => {
 			// The project's key and its work item keys can be used again, so its
 			// events go too. Older events carry no projectId, only an entity key.
 			await tx`
@@ -289,6 +289,7 @@ export const deleteProject = base
 			// deleting the space cascades to project, issue, state, project_counter,
 			// auth_space_member, and auth_space_invite
 			await tx`DELETE FROM auth_space WHERE id = ${project.spaceId}`;
+			return { members, files };
 		});
 		await removeAttachmentFiles(files);
 
