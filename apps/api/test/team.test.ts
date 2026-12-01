@@ -365,6 +365,91 @@ describe("project members", () => {
 		});
 		expect(await memberRow(projectId, owner.id)).toBeUndefined();
 	});
+
+	test("removing someone clears their assignments, watching, module leads and ownership in that project only", async () => {
+		const otherProjectId = `U${counter % 9999}`;
+		await owner.client.project.create({
+			id: otherProjectId,
+			name: `Project ${otherProjectId}`,
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+
+		const setUp = async (inProject: string) => {
+			await addMember(inProject, member.id, "admin");
+			const state =
+				(await owner.client.states.find({ projectId: inProject }))[0]?.id ?? "";
+			const issue = await owner.client.issue.create({
+				title: "Theirs",
+				description: "",
+				state,
+				assignee: member.id,
+				workspaceId,
+				projectId: inProject,
+			});
+			await sql`
+				INSERT OR IGNORE INTO issue_watcher (issueId, userId, createdAt)
+				VALUES (${issue.id}, ${member.id}, ${Date.now()})
+			`;
+			const module = await owner.client.modules.create({
+				projectId: inProject,
+				name: "Billing",
+				leadId: member.id,
+			});
+			await sql`UPDATE auth_space SET ownerId = ${member.id} WHERE id = ${inProject}`;
+			return { issueId: issue.id, moduleId: module?.id ?? "" };
+		};
+		const removed = await setUp(projectId);
+		const kept = await setUp(otherProjectId);
+
+		const row = await memberRow(projectId, member.id);
+		await owner.client.projectMembers.remove({
+			projectId,
+			memberId: row?.id ?? "",
+		});
+
+		const references = async (
+			inProject: string,
+			{ issueId, moduleId }: { issueId: string; moduleId: string },
+		) => ({
+			assignee: (
+				(await sql`SELECT assignee FROM issue WHERE id = ${issueId}`)[0] as {
+					assignee: string | null;
+				}
+			).assignee,
+			watching:
+				(
+					await sql`SELECT 1 FROM issue_watcher WHERE issueId = ${issueId} AND userId = ${member.id}`
+				).length > 0,
+			lead: (
+				(await sql`SELECT leadId FROM module WHERE id = ${moduleId}`)[0] as {
+					leadId: string | null;
+				}
+			).leadId,
+			owner: (
+				(
+					await sql`SELECT ownerId FROM auth_space WHERE id = ${inProject}`
+				)[0] as {
+					ownerId: string;
+				}
+			).ownerId,
+		});
+
+		expect(await references(projectId, removed)).toEqual({
+			assignee: null,
+			watching: false,
+			lead: null,
+			owner: owner.id,
+		});
+		expect(await references(otherProjectId, kept)).toEqual({
+			assignee: member.id,
+			watching: true,
+			lead: member.id,
+			owner: member.id,
+		});
+	});
 });
 
 describe("changing a project role", () => {
