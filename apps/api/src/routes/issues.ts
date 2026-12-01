@@ -4,6 +4,7 @@ import type { SQL } from "bun";
 import * as v from "valibot";
 import {
 	canReadProject,
+	requireIssueRead,
 	requireProjectPermission,
 	requireWorkspacePermission,
 	resolveViewer,
@@ -34,6 +35,21 @@ export const findIssues = base
 			...issue,
 			labelIds: labelIds.get(issue.id) ?? [],
 		}));
+	});
+
+// An item's sub-items, in backlog order. Children always share their parent's
+// project, so reading the parent is enough to read them.
+export const findChildIssues = base
+	.input(v.object({ issueId: v.string() }))
+	.handler(async ({ input, context }) => {
+		await requireIssueRead(context.headers, input.issueId);
+
+		return (await sql`
+			SELECT id, title, type, state
+			FROM issue
+			WHERE parentId = ${input.issueId}
+			ORDER BY rank, id
+		`) as Pick<tables["issue"], "id" | "title" | "type" | "state">[];
 	});
 
 export const findMyIssues = base

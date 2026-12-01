@@ -254,7 +254,7 @@ function createServer(api: Api, appUrl: string) {
 			labels,
 			cycle,
 			module,
-			items,
+			children,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			api.comments.find({ issueId: key }),
@@ -262,7 +262,7 @@ function createServer(api: Api, appUrl: string) {
 			api.labels.find({ projectId: issue.projectId }),
 			issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
 			issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
-			api.issues.find({ projectId: issue.projectId }),
+			api.issues.findChildren({ issueId: issue.id }),
 		]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
 		const stateName = (id: string) =>
@@ -276,14 +276,12 @@ function createServer(api: Api, appUrl: string) {
 			assignee: memberName(members, issue.assignee),
 			project: issue.projectId,
 			parent: issue.parentId,
-			subItems: items
-				.filter((item) => item.parentId === issue.id)
-				.map((item) => ({
-					key: item.id,
-					title: item.title,
-					type: item.type,
-					state: stateName(item.state),
-				})),
+			subItems: children.map((child) => ({
+				key: child.id,
+				title: child.title,
+				type: child.type,
+				state: stateName(child.state),
+			})),
 			dueDate: issue.dueDate,
 			labels: issue.labelIds.flatMap((id) => labelName.get(id) ?? []),
 			estimate: issue.estimate,
