@@ -21,7 +21,7 @@ export function clearSignInAttempts(ip: string, email: string) {
 }
 
 const Params = v.object({
-	email: v.pipe(v.string(), v.email()),
+	email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email()),
 	password: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
 });
 
