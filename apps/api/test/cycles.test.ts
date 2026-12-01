@@ -217,6 +217,108 @@ describe("cycles", () => {
 		);
 	});
 
+	test("caps cycle span at 366 days and bounds years to 1970–2100", async () => {
+		const yearLong = await admin.client.cycles.create(
+			newCycle(
+				"Leap year",
+				{ startDate: "2024-01-01", endDate: "2024-12-31" },
+				OTHER_PROJECT,
+			),
+		);
+		expect(yearLong.startDate).toBe("2024-01-01");
+		expect(yearLong.endDate).toBe("2024-12-31");
+
+		const minYear = await admin.client.cycles.create(
+			newCycle(
+				"Min year",
+				{ startDate: "1970-01-01", endDate: "1970-01-14" },
+				OTHER_PROJECT,
+			),
+		);
+		expect(minYear.startDate).toBe("1970-01-01");
+
+		const maxYear = await admin.client.cycles.create(
+			newCycle(
+				"Max year",
+				{ startDate: "2100-12-18", endDate: "2100-12-31" },
+				OTHER_PROJECT,
+			),
+		);
+		expect(maxYear.endDate).toBe("2100-12-31");
+
+		await expectCode(
+			admin.client.cycles.create(
+				newCycle(
+					"Too long",
+					{ startDate: "2050-01-01", endDate: "2051-01-02" },
+					OTHER_PROJECT,
+				),
+			),
+			"BAD_REQUEST",
+		);
+
+		for (const dates of [
+			{ startDate: "0001-01-01", endDate: "0001-01-14" },
+			{ startDate: "1969-12-31", endDate: "1970-01-05" },
+			{ startDate: "2100-12-20", endDate: "2101-01-01" },
+			{ startDate: "9999-12-01", endDate: "9999-12-31" },
+			{ startDate: "0001-01-01", endDate: "9999-12-31" },
+		]) {
+			await expectCode(
+				admin.client.cycles.create(
+					newCycle("Out of range", dates, OTHER_PROJECT),
+				),
+				"BAD_REQUEST",
+			);
+		}
+
+		// Updating one date or both dates cannot stretch a cycle past 366 days or out of range.
+		const stretch = await admin.client.cycles.create(
+			newCycle(
+				"Stretch",
+				{ startDate: "2052-06-01", endDate: "2052-06-14" },
+				OTHER_PROJECT,
+			),
+		);
+		await expectCode(
+			admin.client.cycles.update({ id: stretch.id, endDate: "2053-06-02" }),
+			"BAD_REQUEST",
+		);
+		await expectCode(
+			admin.client.cycles.update({ id: stretch.id, startDate: "2051-06-14" }),
+			"BAD_REQUEST",
+		);
+		await expectCode(
+			admin.client.cycles.update({ id: stretch.id, endDate: "2101-01-01" }),
+			"BAD_REQUEST",
+		);
+		await expectCode(
+			admin.client.cycles.update({ id: stretch.id, startDate: "1969-12-31" }),
+			"BAD_REQUEST",
+		);
+
+		// Concurrent partial updates that each look valid alone can't exceed 366 days together.
+		const race = await admin.client.cycles.create(
+			newCycle(
+				"Span race",
+				{ startDate: "2055-06-01", endDate: "2055-06-10" },
+				OTHER_PROJECT,
+			),
+		);
+		const results = await Promise.allSettled([
+			admin.client.cycles.update({ id: race.id, startDate: "2054-09-01" }),
+			admin.client.cycles.update({ id: race.id, endDate: "2056-03-01" }),
+		]);
+		expect(
+			results.filter((r) => r.status === "rejected").length,
+		).toBeGreaterThanOrEqual(1);
+		const afterRace = await admin.client.cycles.findOne({ id: race.id });
+		const spanMs =
+			Date.parse(`${afterRace.endDate}T00:00:00Z`) -
+			Date.parse(`${afterRace.startDate}T00:00:00Z`);
+		expect(spanMs / (24 * 60 * 60 * 1000) + 1).toBeLessThanOrEqual(366);
+	});
+
 	test("refuses overlapping cycles in a project, but not adjacent or other projects", async () => {
 		const base = await admin.client.cycles.create(
 			newCycle("Base", { startDate: day(3000), endDate: day(3009) }),
@@ -1032,6 +1134,23 @@ describe("burn-up", () => {
 			unit: "items",
 			days: [],
 		});
+	});
+
+	test("caps burn-up days even for a pre-existing multi-millennium row", async () => {
+		const id = crypto.randomUUID();
+		await sql`INSERT INTO cycle ${sql({
+			id,
+			projectId: OTHER_PROJECT,
+			name: "Legacy giant",
+			startDate: "0001-01-01",
+			endDate: "9999-12-31",
+			goal: null,
+			createdBy: admin.id,
+			createdAt: Date.now(),
+		})}`;
+		const result = await member.client.cycles.burnup({ id });
+		expect(result.days).toHaveLength(366);
+		await admin.client.cycles.delete({ id });
 	});
 
 	test("a private project's burn-up looks missing to people who can't read it", async () => {

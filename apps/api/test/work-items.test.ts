@@ -378,7 +378,16 @@ describe("due dates", () => {
 	});
 
 	test("rejects a due date that isn't a real day", async () => {
-		for (const dueDate of ["2026-02-30", "20/Nov/26", "2026-11-20T10:00", ""]) {
+		for (const dueDate of [
+			"2026-02-30",
+			"20/Nov/26",
+			"2026-11-20T10:00",
+			"",
+			"0001-01-01",
+			"1969-12-31",
+			"2101-01-01",
+			"9999-12-31",
+		]) {
 			await expectCode(
 				member.client.issue.create({ ...newIssue(), dueDate }),
 				"BAD_REQUEST",

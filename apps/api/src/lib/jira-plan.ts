@@ -7,7 +7,7 @@ import {
 } from "@smelp/db";
 import { generateNKeysBetween } from "fractional-indexing";
 import * as v from "valibot";
-import { Day } from "./day";
+import { Day, daySpan, MAX_CYCLE_DAYS } from "./day";
 import type { JiraIssue, JiraLink, ParsedJira } from "./jira-csv";
 
 // Turns parsed Jira data plus the importer's choices into (a) the dry run shown before
@@ -605,6 +605,8 @@ export function buildPlan(
 			);
 		} else if (dates.endDate < dates.startDate) {
 			errors.push(`Sprint "${name}" ends before it starts.`);
+		} else if (daySpan(dates.startDate, dates.endDate) > MAX_CYCLE_DAYS) {
+			errors.push(`Sprint "${name}" is longer than ${MAX_CYCLE_DAYS} days.`);
 		} else {
 			sprintDates.set(name, dates);
 		}
