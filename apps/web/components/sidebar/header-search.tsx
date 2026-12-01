@@ -147,7 +147,10 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 						{hint.text}
 					</kbd>
 				)}
-				<AutocompleteContent className="w-(--anchor-width) min-w-80">
+				<AutocompleteContent
+					collisionPadding={16}
+					className="w-(--anchor-width) min-w-[min(20rem,calc(100vw-2rem))]"
+				>
 					<AutocompleteStatus>
 						{(state) =>
 							state.status === "error"
