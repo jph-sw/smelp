@@ -97,15 +97,6 @@ async function respond(work: () => Promise<unknown>): Promise<CallToolResult> {
 	}
 }
 
-function byRank(
-	a: { rank: string; id: string },
-	b: { rank: string; id: string },
-) {
-	if (a.rank !== b.rank) return a.rank < b.rank ? -1 : 1;
-	if (a.id !== b.id) return a.id < b.id ? -1 : 1;
-	return 0;
-}
-
 const invalid = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
 const same = (a: string, b: string) =>
@@ -559,20 +550,24 @@ function createServer(api: Api, appUrl: string) {
 					? [(await api.project.find({ projectId: project })).workspaceId]
 					: await workspaceIds();
 				const results = await Promise.all(
-					ids.map((workspaceId) => api.issues.search({ workspaceId, query })),
+					ids.map((workspaceId) =>
+						api.issues.search({
+							workspaceId,
+							query,
+							projectId: project,
+							order: project ? "rank" : "updated",
+						}),
+					),
 				);
-				return results
-					.flat()
-					.filter((item) => !project || item.projectId === project)
-					.sort(project ? byRank : (a, b) => b.updatedAt - a.updatedAt)
-					.slice(0, 50)
-					.map((item) => ({
-						key: item.id,
-						title: item.title,
-						state: item.stateName,
-						assignee: item.assigneeName,
-						project: item.projectId,
-					}));
+				const items = results.flat();
+				if (!project) items.sort((a, b) => b.updatedAt - a.updatedAt);
+				return items.slice(0, 50).map((item) => ({
+					key: item.id,
+					title: item.title,
+					state: item.stateName,
+					assignee: item.assigneeName,
+					project: item.projectId,
+				}));
 			}),
 	);
 

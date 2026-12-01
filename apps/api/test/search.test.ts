@@ -98,8 +98,12 @@ async function createIssue(
 	return issue;
 }
 
-const search = (user: User, query: string, workspaceId = WORKSPACE) =>
-	user.client.issues.search({ workspaceId, query });
+const search = (
+	user: User,
+	query: string,
+	workspaceId = WORKSPACE,
+	options?: { projectId?: string; order?: "updated" | "rank" },
+) => user.client.issues.search({ workspaceId, query, ...options });
 const idsOf = (results: { id: string }[]) => results.map((r) => r.id).sort();
 
 beforeAll(async () => {
@@ -182,6 +186,29 @@ describe("issues.search", () => {
 		expect(times).toEqual([...times].sort((a, b) => b - a));
 	});
 
+	test("filters by projectId before the limit and supports rank ordering", async () => {
+		const alphaMatch = await createIssue(
+			owner,
+			WORKSPACE,
+			ALPHA,
+			"Bulk item in alpha",
+		);
+		await sql`UPDATE issue SET updatedAt = 1 WHERE id = ${alphaMatch.id}`;
+
+		const filtered = await search(owner, "bulk item", WORKSPACE, {
+			projectId: ALPHA,
+		});
+		expect(filtered.map((r) => r.id)).toEqual([alphaMatch.id]);
+
+		const byRank = await search(owner, "bulk item", WORKSPACE, {
+			projectId: BETA,
+			order: "rank",
+		});
+		expect(byRank).toHaveLength(50);
+		const ranks = byRank.map((r) => r.rank);
+		expect(ranks).toEqual([...ranks].sort());
+	});
+
 	test("returns nothing for an empty or one-character query", async () => {
 		expect(await search(owner, "")).toEqual([]);
 		expect(await search(owner, "   ")).toEqual([]);
@@ -226,6 +253,9 @@ describe("issues.search access", () => {
 	test("skips public projects the user hasn't joined", async () => {
 		expect(
 			await search(alphaMember, keys["Login page copy"] as string),
+		).toEqual([]);
+		expect(
+			await search(alphaMember, "login", WORKSPACE, { projectId: BETA }),
 		).toEqual([]);
 	});
 
