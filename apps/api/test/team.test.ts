@@ -588,3 +588,25 @@ describe("listing project members", () => {
 		);
 	});
 });
+
+describe("listing workspace members", () => {
+	test("comes back ordered by full name, ignoring case", async () => {
+		const names = ["zoe", "Mia", "bea", "Carl", "adam", "Yuri"];
+		for (const name of names) {
+			const user = await createUser(name);
+			await addMember(workspaceId, user.id, "member");
+		}
+
+		const byName = (list: { fullName: string }[]) =>
+			list.map((m) => m.fullName);
+		const expected = [...names, "owner", "admin2", "member", "guest"].sort(
+			(a, b) => a.toLowerCase().localeCompare(b.toLowerCase()),
+		);
+
+		const members = await owner.client.workspaceMembers.find({ workspaceId });
+		expect(byName(members)).toEqual(expected);
+		expect(
+			byName(await owner.client.workspaceMembers.find({ workspaceId })),
+		).toEqual(expected);
+	});
+});

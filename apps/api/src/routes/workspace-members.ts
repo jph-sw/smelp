@@ -50,6 +50,7 @@ export const findWorkspaceMembers = base
 			FROM auth_space_member
 			JOIN auth_user ON auth_user.id = auth_space_member.userId
 			WHERE auth_space_member.spaceId = ${workspace.spaceId}
+			ORDER BY auth_user.fullName COLLATE NOCASE, auth_space_member.id
 		`) as WorkspaceMember[];
 
 		return members;
