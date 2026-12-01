@@ -259,6 +259,14 @@ describe("webhook deliveries", () => {
 		expect(await refs()).toEqual([]);
 	});
 
+	test("unsigned deliveries don't use up the connection's rate limit", async () => {
+		for (let i = 0; i < 310; i++) {
+			const response = await deliver("ping", {}, { signature: null });
+			expect(response.status).toBe(401);
+		}
+		expect((await deliver("ping", {})).status).toBe(200);
+	});
+
 	test("refuses a body over 1 MB before reading it", async () => {
 		const response = await deliver("push", {
 			ref: "refs/heads/main",
@@ -428,6 +436,20 @@ describe("webhook deliveries", () => {
 		);
 		expect(await refs()).toEqual(before);
 		expect(await refs(otherIssueId, admin.client)).toEqual([]);
+	});
+
+	test("links a pull request that names 70,000 keys", async () => {
+		const keys = Array.from({ length: 70_000 }, (_, i) => `GHB-${i + 1}`);
+		const response = await deliver(
+			"pull_request",
+			pullRequest({ number: 40, title: "Many keys", body: keys.join(" ") }),
+		);
+		expect(response.status).toBe(200);
+		expect(
+			(await refs()).some(
+				(ref) => ref.kind === "pull_request" && ref.ref === "40",
+			),
+		).toBe(true);
 	});
 
 	test("an archived project links nothing until it is unarchived", async () => {

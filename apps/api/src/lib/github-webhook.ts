@@ -14,7 +14,12 @@ const sql = new DB().sqlite;
 
 export const MAX_DELIVERY_BYTES = 1024 * 1024;
 
-// GitHub sends a burst for a busy push, but nothing near this.
+// Bun's SQLite driver fails a statement with 65,536 or more bound values, and a
+// 1 MB delivery can name over twice as many keys.
+const KEYS_PER_QUERY = 1000;
+
+// GitHub sends a burst for a busy push, but nothing near this. Only signed
+// deliveries count, so a stranger can't use up a connection's allowance.
 const deliveriesByConnection = new RateLimiter(300, 60 * 1000);
 
 const reply = (status: number, text: string) =>
@@ -44,11 +49,15 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 	const keys = [...new Set(keysByRef.flat())];
 	if (keys.length === 0) return;
 
-	const issues = (await sql`
-		SELECT id, workspaceId, projectId, title FROM issue
-		WHERE projectId = ${projectId} AND id IN ${sql(keys)}
-	`) as LinkedIssue[];
-	const issueById = new Map(issues.map((issue) => [issue.id, issue]));
+	const issueById = new Map<string, LinkedIssue>();
+	for (let start = 0; start < keys.length; start += KEYS_PER_QUERY) {
+		const chunk = keys.slice(start, start + KEYS_PER_QUERY);
+		const issues = (await sql`
+			SELECT id, workspaceId, projectId, title FROM issue
+			WHERE projectId = ${projectId} AND id IN ${sql(chunk)}
+		`) as LinkedIssue[];
+		for (const issue of issues) issueById.set(issue.id, issue);
+	}
 
 	const events: DomainEvent[] = [];
 	const now = Date.now();
@@ -120,10 +129,6 @@ export async function githubWebhookResponse(
 			headers: { Allow: "POST" },
 		});
 	}
-	if (!deliveriesByConnection.consume(connectionId).allowed) {
-		return reply(429, "Too many deliveries");
-	}
-
 	const body = await readBody(request, MAX_DELIVERY_BYTES);
 	if (!body) return reply(413, "Payload too large");
 
@@ -142,6 +147,9 @@ export async function githubWebhookResponse(
 	const signature = request.headers.get("x-hub-signature-256");
 	if (!signatureMatches(connection.secret, body, signature)) {
 		return reply(401, "Signature doesn't match");
+	}
+	if (!deliveriesByConnection.consume(connectionId).allowed) {
+		return reply(429, "Too many deliveries");
 	}
 
 	const event = request.headers.get("x-github-event") ?? "";
