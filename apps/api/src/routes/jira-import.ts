@@ -11,7 +11,6 @@ import {
 	type Plan,
 	STATE_TARGETS,
 } from "../lib/jira-plan";
-import { watch } from "../lib/watchers";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -187,22 +186,28 @@ export const applyJiraImport = base
 					for (const rows of chunks(write.issueLabels, 1000)) {
 						await tx`INSERT INTO issue_label ${tx(rows)}`;
 					}
-					const commenters = new Map<string, (string | null)[]>();
-					for (const comment of write.comments) {
-						const authors = commenters.get(comment.issueId) ?? [];
-						authors.push(comment.authorId);
-						commenters.set(comment.issueId, authors);
-					}
+					// Everyone on an item watches it: its author, its assignee and its commenters.
+					const watchers = new Map<string, Set<string>>();
 					for (const issue of write.issues) {
-						await watch(
+						watchers.set(
 							issue.id,
-							[
-								issue.createdBy,
-								issue.assignee,
-								...(commenters.get(issue.id) ?? []),
-							],
-							tx,
+							new Set(
+								[issue.createdBy, issue.assignee].filter(
+									(id): id is string => id !== null,
+								),
+							),
 						);
+					}
+					for (const comment of write.comments) {
+						if (comment.authorId === null) continue;
+						watchers.get(comment.issueId)?.add(comment.authorId);
+					}
+					const now = Date.now();
+					const watcherRows = [...watchers].flatMap(([issueId, userIds]) =>
+						[...userIds].map((userId) => ({ issueId, userId, createdAt: now })),
+					);
+					for (const rows of chunks(watcherRows, 1000)) {
+						await tx`INSERT OR IGNORE INTO issue_watcher ${tx(rows)}`;
 					}
 				}
 				for (const rows of chunks(plan.relations, 500)) {
