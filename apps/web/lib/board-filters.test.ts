@@ -269,18 +269,27 @@ describe("board that opens on the current cycle", () => {
 	];
 
 	test("with no cycle chosen, shows the cycle running now", () => {
-		const filters = effectiveBoardFilters({}, true);
+		const filters = effectiveBoardFilters({}, true, true);
 		expect(filters.cycle).toBe(CURRENT_CYCLE);
 		expect(shown(filters, sprints, "sprint-2")).toEqual(["SPR-2"]);
 	});
 
 	test("leaves a board that doesn't open on the current cycle alone", () => {
-		expect(effectiveBoardFilters({}, false)).toEqual({});
+		expect(effectiveBoardFilters({}, false, true)).toEqual({});
 		expect(shown({}, sprints, "sprint-2")).toEqual(["SPR-1", "SPR-2", "SPR-3"]);
 	});
 
+	test("with no cycle running, shows every item", () => {
+		const filters = effectiveBoardFilters({}, true, false);
+		expect(filters).toEqual({});
+		expect(isFiltered(filters)).toBe(false);
+		expect(shown(filters, sprints, null)).toEqual(["SPR-1", "SPR-2", "SPR-3"]);
+	});
+
 	test("an explicit cycle choice wins over the default", () => {
-		expect(effectiveBoardFilters({ cycle: "none" }, true).cycle).toBe("none");
+		expect(effectiveBoardFilters({ cycle: "none" }, true, true).cycle).toBe(
+			"none",
+		);
 	});
 
 	test("All cycles shows every item and isn't a filter", () => {
