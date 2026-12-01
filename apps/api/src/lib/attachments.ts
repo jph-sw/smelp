@@ -4,6 +4,7 @@ import path from "node:path";
 import { ORPCError } from "@orpc/server";
 import { DB, databasePath, type tables, Utils } from "@smelp/db";
 import { eventBus } from "@smelp/events";
+import type { SQL } from "bun";
 import {
 	requireIssueRead,
 	requireProjectPermission,
@@ -68,23 +69,24 @@ export async function removeAttachmentFiles(storageKeys: string[]) {
 type Keys = Pick<tables["attachment"], "storageKey">[];
 
 // The rows go with their work item, comment, project or workspace, so the keys have
-// to be read before that delete, and the files removed after it succeeds.
-export async function attachmentKeysOfIssue(issueId: string) {
-	const rows = (await sql`
+// to be read before that delete, in its transaction so no upload slips in between,
+// and the files removed after it commits.
+export async function attachmentKeysOfIssue(db: SQL, issueId: string) {
+	const rows = (await db`
 		SELECT storageKey FROM attachment WHERE issueId = ${issueId}
 	`) as Keys;
 	return rows.map((row) => row.storageKey);
 }
 
-export async function attachmentKeysOfComment(commentId: string) {
-	const rows = (await sql`
+export async function attachmentKeysOfComment(db: SQL, commentId: string) {
+	const rows = (await db`
 		SELECT storageKey FROM attachment WHERE commentId = ${commentId}
 	`) as Keys;
 	return rows.map((row) => row.storageKey);
 }
 
-export async function attachmentKeysOfProject(projectId: string) {
-	const rows = (await sql`
+export async function attachmentKeysOfProject(db: SQL, projectId: string) {
+	const rows = (await db`
 		SELECT attachment.storageKey FROM attachment
 		JOIN issue ON issue.id = attachment.issueId
 		WHERE issue.projectId = ${projectId}
@@ -92,8 +94,8 @@ export async function attachmentKeysOfProject(projectId: string) {
 	return rows.map((row) => row.storageKey);
 }
 
-export async function attachmentKeysOfWorkspace(workspaceId: string) {
-	const rows = (await sql`
+export async function attachmentKeysOfWorkspace(db: SQL, workspaceId: string) {
+	const rows = (await db`
 		SELECT attachment.storageKey FROM attachment
 		JOIN issue ON issue.id = attachment.issueId
 		WHERE issue.workspaceId = ${workspaceId}

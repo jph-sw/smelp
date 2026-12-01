@@ -561,9 +561,9 @@ export const deleteIssue = base
 			"content:write",
 		);
 
-		const files = await attachmentKeysOfIssue(issue.id);
 		// Sub-items stay, as top-level items, rather than pointing at something gone.
-		const detached = await sql.begin(async (tx) => {
+		const { detached, files } = await sql.begin("IMMEDIATE", async (tx) => {
+			const files = await attachmentKeysOfIssue(tx, issue.id);
 			const children = (await tx`
 				SELECT id, title FROM issue WHERE parentId = ${issue.id}
 			`) as Pick<tables["issue"], "id" | "title">[];
@@ -575,7 +575,7 @@ export const deleteIssue = base
 				WHERE parentId = ${issue.id}
 			`;
 			await tx`DELETE FROM issue WHERE id = ${issue.id}`;
-			return children;
+			return { detached: children, files };
 		});
 		await removeAttachmentFiles(files);
 		for (const child of detached) {

@@ -98,12 +98,14 @@ export const deleteWorkspace = base
 		if (!allowed) {
 			throw new ORPCError("FORBIDDEN");
 		}
-		const projects = (await sql`
-			SELECT id, spaceId FROM project WHERE workspaceId = ${workspace.id}
-		`) as tables["project"][];
+		// Read inside the transaction, so a project or upload created meanwhile
+		// can't leave its space or file behind.
+		const files = await sql.begin("IMMEDIATE", async (tx) => {
+			const projects = (await tx`
+				SELECT spaceId FROM project WHERE workspaceId = ${workspace.id}
+			`) as Pick<tables["project"], "spaceId">[];
+			const files = await attachmentKeysOfWorkspace(tx, workspace.id);
 
-		const files = await attachmentKeysOfWorkspace(workspace.id);
-		await sql.begin(async (tx) => {
 			for (const project of projects) {
 				await tx`DELETE FROM auth_space WHERE id = ${project.spaceId}`;
 			}
@@ -111,6 +113,7 @@ export const deleteWorkspace = base
 			// deleting the workspace's space cascades to workspace, activity_logs,
 			// auth_space_member, and auth_space_invite
 			await tx`DELETE FROM auth_space WHERE id = ${workspace.spaceId}`;
+			return files;
 		});
 		await removeAttachmentFiles(files);
 

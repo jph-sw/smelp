@@ -1,12 +1,17 @@
 import { EventEmitter } from "node:events";
+import { Utils } from "@smelp/db";
 import type { DomainEvent, DomainEventType } from "./types";
 
 type Handler<E extends DomainEvent = DomainEvent> = (
 	event: E,
 ) => void | Promise<void>;
 
+const utils = new Utils();
+
 class EventBus {
 	private emitter = new EventEmitter();
+	// The guarded wrapper each handler was registered as, so off() can find it.
+	private wrapped = new Map<Handler<never>, (event: DomainEvent) => void>();
 
 	constructor() {
 		this.emitter.setMaxListeners(50);
@@ -16,16 +21,45 @@ class EventBus {
 		type: T,
 		handler: Handler<Extract<DomainEvent, { type: T }>>,
 	) {
-		this.emitter.on(type, handler);
+		this.emitter.on(type, this.guard(handler));
 	}
 
 	onAny(handler: Handler) {
-		this.emitter.on("*", handler);
+		this.emitter.on("*", this.guard(handler));
+	}
+
+	// Takes "*" for a handler registered with onAny.
+	off(type: DomainEventType | "*", handler: Handler<never>) {
+		const listener = this.wrapped.get(handler);
+		if (!listener) return;
+		this.emitter.off(type, listener);
+		this.wrapped.delete(handler);
 	}
 
 	emit(event: DomainEvent) {
 		this.emitter.emit(event.type, event);
 		this.emitter.emit("*", event);
+	}
+
+	// A listener that throws or rejects is logged, so it can't stop the other
+	// listeners or take the process down with an unhandled rejection.
+	private guard<E extends DomainEvent>(handler: Handler<E>) {
+		// Registered under its own event type, so the event is always an E.
+		const listener = (event: DomainEvent) => {
+			try {
+				Promise.resolve(handler(event as E)).catch((error) =>
+					this.report(event, error),
+				);
+			} catch (error) {
+				this.report(event, error);
+			}
+		};
+		this.wrapped.set(handler, listener);
+		return listener;
+	}
+
+	private report(event: DomainEvent, error: unknown) {
+		utils.logger.error(`A ${event.type} listener failed`, error);
 	}
 }
 

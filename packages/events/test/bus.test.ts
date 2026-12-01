@@ -1,0 +1,63 @@
+import { expect, spyOn, test } from "bun:test";
+import { Utils } from "@smelp/db";
+import { eventBus } from "../lib/bus";
+import type { DomainEvent } from "../lib/types";
+
+const Logger = Object.getPrototypeOf(new Utils().logger);
+
+const event: DomainEvent = {
+	type: "workspace.created",
+	// No workspace, so the activity log subscriber leaves it alone.
+	workspaceId: "",
+	actorId: "someone",
+	entityId: "",
+	payload: { name: "Bus test" },
+};
+
+test("a failing listener is logged and doesn't stop the others", async () => {
+	const error = spyOn(Logger, "error").mockImplementation(() => undefined);
+	const seen: string[] = [];
+	const throws = () => {
+		throw new Error("sync");
+	};
+	const rejects = async () => {
+		throw new Error("async");
+	};
+	const records = () => {
+		seen.push("on");
+	};
+	const recordsAny = () => {
+		seen.push("any");
+	};
+	eventBus.on("workspace.created", throws);
+	eventBus.on("workspace.created", rejects);
+	eventBus.on("workspace.created", records);
+	eventBus.onAny(recordsAny);
+
+	try {
+		eventBus.emit(event);
+		await Bun.sleep(0);
+
+		expect(seen).toEqual(["on", "any"]);
+		expect(error).toHaveBeenCalledTimes(2);
+	} finally {
+		error.mockRestore();
+		eventBus.off("workspace.created", throws);
+		eventBus.off("workspace.created", rejects);
+		eventBus.off("workspace.created", records);
+		eventBus.off("*", recordsAny);
+	}
+});
+
+test("off removes a listener", () => {
+	const seen: string[] = [];
+	const records = () => {
+		seen.push("any");
+	};
+	eventBus.onAny(records);
+	eventBus.off("*", records);
+
+	eventBus.emit(event);
+
+	expect(seen).toEqual([]);
+});

@@ -273,8 +273,11 @@ export const deleteComment = base
 			));
 		if (!canDelete) throw new ORPCError("FORBIDDEN");
 
-		const files = await attachmentKeysOfComment(comment.id);
-		await sql`DELETE FROM comment WHERE id = ${comment.id}`;
+		const files = await sql.begin("IMMEDIATE", async (tx) => {
+			const files = await attachmentKeysOfComment(tx, comment.id);
+			await tx`DELETE FROM comment WHERE id = ${comment.id}`;
+			return files;
+		});
 		await removeAttachmentFiles(files);
 
 		return { id: comment.id };

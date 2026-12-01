@@ -12,7 +12,8 @@ const ACTION_MAP: Record<string, string> = {
 };
 
 eventBus.onAny(async (event) => {
-	if (!event.workspaceId) {
+	// A deleted workspace's log goes with it, so there's no row to point at.
+	if (!event.workspaceId || event.type === "workspace.deleted") {
 		return;
 	}
 
@@ -34,13 +35,5 @@ eventBus.onAny(async (event) => {
 
 	utils.logger.debug(`${log.action}\n`, event.payload);
 
-	try {
-		await sql`INSERT INTO activity_logs ${sql(log)}`;
-	} catch (error) {
-		if (error) {
-			if (error instanceof Error) {
-				utils.logger.fatal(error);
-			}
-		}
-	}
+	await sql`INSERT INTO activity_logs ${sql(log)}`;
 });
