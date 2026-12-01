@@ -3,7 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
+import { useDebouncedSave } from "#/hooks/use-debounced-save";
 import { invalidateCycles } from "#/lib/data/cycle";
 import { deleteIssue } from "#/lib/data/issue";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
@@ -107,7 +108,7 @@ function PropertySelect({
 	);
 }
 
-function DueDateProperty({
+export function DueDateProperty({
 	dueDate,
 	overdue,
 	disabled,
@@ -118,11 +119,25 @@ function DueDateProperty({
 	disabled: boolean;
 	onChange: (dueDate: string | null) => void;
 }) {
+	const ref = useRef<HTMLInputElement>(null);
+	// Debounced because a date input changes with every digit typed, and
+	// flushed on unmount so leaving right after picking a date keeps it.
+	const { schedule, flush, cancel } = useDebouncedSave(
+		(next: string | null) => {
+			if (next !== dueDate) onChange(next);
+		},
+	);
+
+	useEffect(() => {
+		if (ref.current && document.activeElement !== ref.current) {
+			ref.current.value = dueDate ?? "";
+		}
+	}, [dueDate]);
+
 	return (
 		<PropertyRow label="Due date">
-			{/* Saved on blur: a date input changes with every digit typed. */}
 			<Input
-				key={dueDate ?? ""}
+				ref={ref}
 				type="date"
 				aria-label="Due date"
 				defaultValue={dueDate ?? ""}
@@ -133,9 +148,17 @@ function DueDateProperty({
 					!dueDate && "text-muted-foreground",
 					overdue && "font-medium text-destructive",
 				)}
+				onChange={(event) => {
+					const input = event.currentTarget;
+					// A half-typed date reads as empty; wait for the rest of it.
+					if (input.validity.badInput) cancel();
+					else schedule(input.value || null);
+				}}
 				onBlur={(event) => {
-					const next = event.currentTarget.value || null;
-					if (next !== dueDate) onChange(next);
+					flush();
+					if (event.currentTarget.validity.badInput) {
+						event.currentTarget.value = dueDate ?? "";
+					}
 				}}
 				onKeyDown={(event) => {
 					if (event.key === "Enter") event.currentTarget.blur();
