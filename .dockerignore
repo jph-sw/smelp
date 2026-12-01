@@ -2,6 +2,10 @@
 **/dist
 **/*.sqlite*
 **/backups
+# Uploaded files from a local run, which may be private.
+**/attachments
+# Vite's TanStack Router temp files.
+**/.tanstack
 .git
 .github
 .agents
