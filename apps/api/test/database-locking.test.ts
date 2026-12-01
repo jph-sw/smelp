@@ -239,6 +239,95 @@ describe("when the database is busy", () => {
 		expect((await sql`SELECT 1 AS one`)[0]).toEqual({ one: 1 });
 	});
 
+	test("two states deleted into each other from two processes leave every item in a state that exists", async () => {
+		const [one, two] = await Promise.all(
+			["Crossing one", "Crossing two"].map((name) =>
+				owner.client.state.create({
+					projectId,
+					name,
+					color: "#000000",
+					group: "started",
+				}),
+			),
+		);
+		if (!one || !two) throw new Error("Expected two states");
+		const issues = await Promise.all(
+			[one, two].map((crossing) =>
+				owner.client.issue.create({
+					title: `in ${crossing.name}`,
+					description: "",
+					state: crossing.id,
+					workspaceId,
+					projectId,
+				}),
+			),
+		);
+
+		const other = Bun.spawn(
+			[
+				"bun",
+				"-e",
+				`const {createRouterClient}=await import("@orpc/server");
+				const {router}=await import(${JSON.stringify(`${import.meta.dir}/../src/router`)});
+				const client=createRouterClient(router,{context:{headers:new Headers({cookie:"auth_session=${owner.sessionToken}"}),ip:"198.18.4.3"}});
+				console.log("ready");
+				for await (const _ of console) break;
+				const result=await client.state.delete(${JSON.stringify({ id: two.id, moveToStateId: one.id })}).then(()=>"fulfilled",()=>"rejected");
+				console.log(result);`,
+			],
+			{ cwd: import.meta.dir, stdin: "pipe", stdout: "pipe", env: process.env },
+		);
+		const output = other.stdout.getReader();
+		await output.read();
+
+		// Holds the write lock, so both deletes pass their checks before either can write.
+		const holder = Bun.spawn(
+			[
+				"bun",
+				"-e",
+				`const {Database}=require("bun:sqlite");
+				const d=new Database(${JSON.stringify(databasePath())});
+				d.run("BEGIN IMMEDIATE");console.log("locked");
+				await Bun.sleep(500);d.run("COMMIT");d.close();`,
+			],
+			{ stdout: "pipe" },
+		);
+		await holder.stdout.getReader().read();
+
+		other.stdin.write("go\n");
+		other.stdin.end();
+		await Bun.sleep(100);
+		const here = await owner.client.state
+			.delete({ id: one.id, moveToStateId: two.id })
+			.then(
+				() => "fulfilled",
+				() => "rejected",
+			);
+		let rest = "";
+		for (
+			let chunk = await output.read();
+			!chunk.done;
+			chunk = await output.read()
+		) {
+			rest += new TextDecoder().decode(chunk.value);
+		}
+		await Promise.all([other.exited, holder.exited]);
+
+		expect([here, rest.trim().split("\n").at(-1)].sort()).toEqual([
+			"fulfilled",
+			"rejected",
+		]);
+		const stateIds = (await owner.client.states.find({ projectId })).map(
+			(found) => found.id,
+		);
+		for (const issue of issues) {
+			const { state: current } = await owner.client.issue.find({
+				issueId: issue.id,
+			});
+			expect(stateIds).toContain(current);
+		}
+	});
+
 	test("a request isn't stuck behind another request's open transaction", async () => {
 		const sql = new DB().sqlite;
 		const open = sql.begin(async (tx) => {
