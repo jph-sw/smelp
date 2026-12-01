@@ -144,7 +144,7 @@ type SlashMenuState =
 			rect: DOMRect | null;
 			choose: (index: number) => void;
 	  }
-	| { mode: "link"; rect: DOMRect | null; at: number; text: string };
+	| { mode: "link"; rect: DOMRect | null; from: number; to: number };
 
 export type SlashMenuStore = StoreApi<SlashMenuState>;
 
@@ -331,31 +331,33 @@ export const isSlashMenuOpen = (store: SlashMenuStore) => {
 	);
 };
 
-// Opens the link field where the caret is, with the selected text, if any, as
-// the link's text.
+// Opens the link field where the caret is. The selected text, if any, stays in
+// place until a link is confirmed, so cancelling leaves it as it was.
 export function askForLink(editor: Editor, store: SlashMenuStore) {
 	const { from, to } = editor.state.selection;
 	const coords = editor.view.coordsAtPos(from);
 	store.setState({
 		mode: "link",
-		at: from,
-		text: editor.state.doc.textBetween(from, to),
+		from,
+		to,
 		rect: new DOMRect(coords.left, coords.top, 0, coords.bottom - coords.top),
 	});
-	if (to > from) editor.commands.deleteRange({ from, to });
 }
 
-function insertLink(editor: Editor, at: number, text: string, href: string) {
-	editor
-		.chain()
-		.focus()
-		.insertContentAt(at, {
+// Links the selected text, keeping its other marks, or inserts the address
+// itself as the link's text when nothing was selected.
+function insertLink(editor: Editor, from: number, to: number, href: string) {
+	const chain = editor.chain().focus();
+	if (to > from) {
+		chain.setTextSelection({ from, to }).setLink({ href }).setTextSelection(to);
+	} else {
+		chain.insertContentAt(from, {
 			type: "text",
-			text: text || href,
+			text: href,
 			marks: [{ type: "link", attrs: { href } }],
-		})
-		.unsetMark("link")
-		.run();
+		});
+	}
+	chain.unsetMark("link").run();
 }
 
 // Fixed to the caret, in the top layer, so a dialog around the editor neither
@@ -486,6 +488,7 @@ function LinkField({
 	store: SlashMenuStore;
 }) {
 	const { ref, style } = useCaretPosition(state.rect);
+	const errorId = useId();
 	const input = useRef<HTMLInputElement>(null);
 	// Not autoFocus: it runs before useCaretPosition opens the popover, and a
 	// closed popover can't take focus.
@@ -496,7 +499,11 @@ function LinkField({
 	const [invalid, setInvalid] = useState(false);
 	const close = () => {
 		store.setState({ mode: "closed" });
-		editor.commands.focus(state.at);
+		editor
+			.chain()
+			.focus()
+			.setTextSelection({ from: state.from, to: state.to })
+			.run();
 	};
 
 	return (
@@ -512,6 +519,7 @@ function LinkField({
 				type="url"
 				aria-label="Link address"
 				aria-invalid={invalid || undefined}
+				aria-describedby={invalid ? errorId : undefined}
 				placeholder="Paste a link and press Enter"
 				value={href}
 				className="h-7 w-64 rounded-sm bg-transparent px-2 text-sm outline-none"
@@ -541,10 +549,15 @@ function LinkField({
 						if (!url) return close();
 						if (!isSafeHref(url)) return setInvalid(true);
 						store.setState({ mode: "closed" });
-						insertLink(editor, state.at, state.text, url);
+						insertLink(editor, state.from, state.to, url);
 					}
 				}}
 			/>
+			{invalid && (
+				<p id={errorId} className="px-2 pb-1 text-xs text-destructive">
+					Enter a web or email address.
+				</p>
+			)}
 		</div>
 	);
 }

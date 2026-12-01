@@ -227,6 +227,8 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 	await address.fill("javascript:alert(1)");
 	await address.press("Enter");
 	expect((await address.getAttribute("aria-invalid")) === "true", "unsafe address refused");
+	expect(await page.getByText("Enter a web or email address.").isVisible(), "refusal explained under the field");
+	await shot("issue-link-invalid");
 	await address.fill("https://example.com/docs");
 	await address.press("Enter");
 	const link = desc.getByRole("link", { name: "https://example.com/docs" });
