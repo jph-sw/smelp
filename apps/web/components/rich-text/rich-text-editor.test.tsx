@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "#/test/dom";
+import { act, cleanup, render, screen, userEvent, waitFor } from "#/test/dom";
 import { RichTextEditor } from "./rich-text-editor";
 
 // Loaded after the DOM exists, because the API client reads the window's origin.
-const { workItemKeyLinksQueryOptions } = await import("#/lib/data/issue");
+const { attachmentLimitsQueryOptions, workItemKeyLinksQueryOptions } =
+	await import("#/lib/data/issue");
 
 describe("RichTextEditor work item keys", () => {
 	afterEach(cleanup);
@@ -62,5 +63,81 @@ describe("RichTextEditor links", () => {
 			"https://example.com",
 		]);
 		expect(screen.getByText(/click/)).toBeTruthy();
+	});
+});
+
+describe("RichTextEditor uploads", () => {
+	afterEach(() => {
+		cleanup();
+		(
+			globalThis.fetch as unknown as { mockRestore?: () => void }
+		).mockRestore?.();
+	});
+
+	// Tiptap keeps a destroyed editor's state and applies late transactions to it,
+	// so an upload that ends after the editor is gone still lands in the value.
+	test("an upload that finishes after the editor unmounts throws nothing and still commits", async () => {
+		const commits: string[] = [];
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity } },
+		});
+		queryClient.setQueryData(attachmentLimitsQueryOptions.queryKey, {
+			maxBytes: 1_000_000,
+		});
+		let finish = (_response: Response) => {};
+		const uploaded = new Promise<Response>((resolve) => {
+			finish = resolve;
+		});
+		spyOn(globalThis, "fetch").mockImplementation((async (
+			input: RequestInfo | URL,
+		) => {
+			if (String(input).includes("/api/attachments?")) return uploaded;
+			return Response.json([]);
+		}) as typeof fetch);
+		const errors: unknown[] = [];
+		const onError = (error: unknown) => errors.push(error);
+		process.on("unhandledRejection", onError);
+		try {
+			const { unmount } = render(
+				<QueryClientProvider client={queryClient}>
+					<RichTextEditor
+						value=""
+						issueId="issue-1"
+						onCommit={(markdown) => commits.push(markdown)}
+						aria-label="Description"
+					/>
+				</QueryClientProvider>,
+			);
+			const picker = screen.getByLabelText("Upload images", {
+				selector: "input",
+			}) as HTMLInputElement;
+			await userEvent.upload(
+				picker,
+				new File(["png"], "shot.png", { type: "image/png" }),
+			);
+			await waitFor(() =>
+				expect(globalThis.fetch).toHaveBeenCalledWith(
+					expect.stringContaining("/api/attachments?"),
+					expect.anything(),
+				),
+			);
+			// Leaving the editor mid-upload holds its commit until the upload ends.
+			act(() => screen.getByRole("textbox").blur());
+			unmount();
+			// Tiptap destroys an unmounted editor on a timer.
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			finish(
+				Response.json({
+					id: "att-1",
+					name: "shot.png",
+					contentType: "image/png",
+				}),
+			);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		} finally {
+			process.off("unhandledRejection", onError);
+		}
+		expect(errors).toEqual([]);
+		expect(commits).toEqual(["![shot.png](/api/attachments/att-1)"]);
 	});
 });
