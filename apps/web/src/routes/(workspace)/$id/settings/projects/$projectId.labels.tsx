@@ -9,6 +9,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { LabelDot } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import { COLOR_INPUT, ColorSetting } from "#/components/settings/color-setting";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -47,9 +48,6 @@ export const Route = createFileRoute(
 			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
 		]),
 });
-
-const COLOR_INPUT =
-	"size-7 shrink-0 cursor-pointer rounded-md pointer-coarse:size-11 border border-input bg-transparent p-0.5";
 
 function DeleteLabelButton({
 	label,
@@ -174,16 +172,10 @@ function RouteComponent() {
 				<ul className="flex flex-col gap-2">
 					{labels.map((label) => (
 						<li key={label.id} className="flex items-center gap-2">
-							<input
-								type="color"
-								aria-label={`${label.name} color`}
-								className={COLOR_INPUT}
-								defaultValue={label.color}
-								onBlur={(event) => {
-									if (event.target.value !== label.color) {
-										update.mutate({ id: label.id, color: event.target.value });
-									}
-								}}
+							<ColorSetting
+								label={`${label.name} color`}
+								value={label.color}
+								onSave={(color) => update.mutate({ id: label.id, color })}
 							/>
 							<Input
 								aria-label={`${label.name} name`}

@@ -14,6 +14,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { StateDot } from "#/components/issue/state-dot";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import { COLOR_INPUT, ColorSetting } from "#/components/settings/color-setting";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -258,16 +259,10 @@ function RouteComponent() {
 								<HugeiconsIcon icon={ArrowDown01Icon} />
 							</Button>
 						</div>
-						<input
-							type="color"
-							aria-label={`${state.name} color`}
-							className="size-7 shrink-0 cursor-pointer rounded-md pointer-coarse:size-11 border border-input bg-transparent p-0.5"
-							defaultValue={state.color}
-							onBlur={(event) => {
-								if (event.target.value !== state.color) {
-									update.mutate({ id: state.id, color: event.target.value });
-								}
-							}}
+						<ColorSetting
+							label={`${state.name} color`}
+							value={state.color}
+							onSave={(color) => update.mutate({ id: state.id, color })}
 						/>
 						<Input
 							aria-label={`${state.name} name`}
@@ -329,7 +324,7 @@ function RouteComponent() {
 				<input
 					type="color"
 					aria-label="New state color"
-					className="size-7 shrink-0 cursor-pointer rounded-md pointer-coarse:size-11 border border-input bg-transparent p-0.5"
+					className={COLOR_INPUT}
 					value={newColor}
 					onChange={(event) => setNewColor(event.target.value)}
 				/>
