@@ -58,7 +58,7 @@ const transaction = new AsyncLocalStorage<{ open: boolean }>();
 // request's save could be rolled back with someone else's failure. This gives each
 // transaction the connection to itself. Code inside one goes straight through, since
 // waiting behind its own transaction would never finish.
-function queued(connection: SQL): SQL {
+function queued(connection: SQL, onClose?: () => void): SQL {
 	let tail: Promise<unknown> = Promise.resolve();
 	const run = <T>(work: () => PromiseLike<T>): Promise<T> => {
 		if (transaction.getStore()?.open) return Promise.resolve(work());
@@ -128,6 +128,14 @@ function queued(connection: SQL): SQL {
 						}
 					});
 			}
+			if (property === "close") {
+				return (...args: unknown[]) => {
+					onClose?.();
+					return run(
+						() => Reflect.apply(value, target, args) as PromiseLike<void>,
+					);
+				};
+			}
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});
@@ -146,7 +154,12 @@ function connectionTo(path: string) {
 		raw`PRAGMA foreign_keys = ON`.execute();
 		// Readers no longer wait for a writer, and a commit needs one sync, not two.
 		raw`PRAGMA journal_mode = WAL`.execute();
-		connection = queued(raw);
+		const proxy = queued(raw, () => {
+			if (connections.get(path) === proxy) {
+				connections.delete(path);
+			}
+		});
+		connection = proxy;
 		connections.set(path, connection);
 	}
 	return connection;
@@ -154,6 +167,10 @@ function connectionTo(path: string) {
 
 export class DB {
 	public sqlite = connectionTo(databasePath());
+
+	static async close() {
+		await Promise.all([...connections.values()].map((sql) => sql.close()));
+	}
 }
 
 export class Utils {
