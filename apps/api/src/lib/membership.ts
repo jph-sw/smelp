@@ -65,6 +65,28 @@ export async function removeFromProject(
 			LAST_PROJECT_ADMIN_MESSAGE,
 		);
 		await tx`DELETE FROM auth_space_member WHERE id = ${member.id}`;
+
+		await tx`
+			UPDATE issue SET assignee = NULL
+			WHERE projectId = ${project.id} AND assignee = ${member.userId}
+		`;
+		await tx`
+			DELETE FROM issue_watcher
+			WHERE userId = ${member.userId}
+				AND issueId IN (SELECT id FROM issue WHERE projectId = ${project.id})
+		`;
+		await tx`
+			UPDATE module SET leadId = NULL
+			WHERE projectId = ${project.id} AND leadId = ${member.userId}
+		`;
+
+		const [successor] = await adminsOf(tx, project.spaceId);
+		if (successor) {
+			await tx`
+				UPDATE auth_space SET ownerId = ${successor.userId}
+				WHERE id = ${project.spaceId} AND ownerId = ${member.userId}
+			`;
+		}
 	});
 }
 
