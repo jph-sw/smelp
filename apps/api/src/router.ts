@@ -5,6 +5,7 @@ import {
 	ResponseHeadersPlugin,
 	SimpleCsrfProtectionHandlerPlugin,
 } from "@orpc/server/plugins";
+import { useSecureCookies } from "./lib/cookies";
 import "./lib/notifications";
 import { logRequestError } from "./lib/request-errors";
 import { findIssueActivity } from "./routes/activity";
@@ -372,6 +373,23 @@ export const handler = new RPCHandler(router, {
 		new SimpleCsrfProtectionHandlerPlugin({
 			exclude: ({ context }) => context.headers.has("authorization"),
 		}),
+	],
+	// Responses can carry one-time secrets (new API tokens, webhook secrets), so
+	// nothing may cache them. HSTS follows SECURE_COOKIES, which is set only when
+	// the instance is served over HTTPS.
+	adapterInterceptors: [
+		async ({ next }) => {
+			const result = await next();
+			if (result.matched) {
+				const headers = result.response.headers;
+				headers.set("Cache-Control", "no-store");
+				headers.set("X-Content-Type-Options", "nosniff");
+				if (useSecureCookies()) {
+					headers.set("Strict-Transport-Security", "max-age=31536000");
+				}
+			}
+			return result;
+		},
 	],
 	interceptors: [
 		onError((error, { request }) => {
