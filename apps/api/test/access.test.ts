@@ -133,6 +133,7 @@ describe("signed-out callers are rejected", () => {
 	const cases: [string, (client: Client) => Promise<unknown>][] = [
 		["issue.find", (c) => c.issue.find({ issueId })],
 		["issues.find", (c) => c.issues.find({ projectId: PUBLIC_PROJECT })],
+		["issues.findChildren", (c) => c.issues.findChildren({ issueId })],
 		["states.find", (c) => c.states.find({ projectId: PUBLIC_PROJECT })],
 		["workspaces.find", (c) => c.workspaces.find()],
 		["projects.find", (c) => c.projects.find({ workspaceId: WORKSPACE })],
@@ -154,6 +155,7 @@ describe("users from another workspace are rejected", () => {
 	const cases: [string, (client: Client) => Promise<unknown>][] = [
 		["issue.find", (c) => c.issue.find({ issueId })],
 		["issues.find", (c) => c.issues.find({ projectId: PUBLIC_PROJECT })],
+		["issues.findChildren", (c) => c.issues.findChildren({ issueId })],
 		["states.find", (c) => c.states.find({ projectId: PUBLIC_PROJECT })],
 		["projects.find", (c) => c.projects.find({ workspaceId: WORKSPACE })],
 		["issue.update", (c) => c.issue.update({ id: issueId, state: stateId })],
@@ -178,6 +180,7 @@ describe("project guests can read but not write", () => {
 		const c = projectGuest.client;
 		expect((await c.issue.find({ issueId })).id).toBe(issueId);
 		expect(await c.issues.find({ projectId: PUBLIC_PROJECT })).not.toBeEmpty();
+		expect(await c.issues.findChildren({ issueId })).toBeArray();
 		expect(await c.states.find({ projectId: PUBLIC_PROJECT })).not.toBeEmpty();
 	});
 

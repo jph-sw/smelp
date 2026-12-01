@@ -92,6 +92,7 @@ import {
 	removeIssueRelation,
 } from "./routes/issue-relation";
 import {
+	findChildIssues,
 	findIssues,
 	findIssuesByIds,
 	findMyIssues,
@@ -271,6 +272,7 @@ export const router = {
 	},
 	issues: {
 		find: findIssues,
+		findChildren: findChildIssues,
 		findByIds: findIssuesByIds,
 		findMine: findMyIssues,
 		search: searchIssues,
