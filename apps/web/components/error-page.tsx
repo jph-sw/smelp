@@ -1,9 +1,21 @@
 import { ORPCError } from "@orpc/client";
-import { type ErrorComponentProps, Link } from "@tanstack/react-router";
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
+import {
+	type ErrorComponentProps,
+	Link,
+	useRouter,
+} from "@tanstack/react-router";
+import { useEffect } from "react";
 import { Button } from "#/components/ui/button";
 import { usePageTitle } from "#/hooks/use-page-title";
 
-export function ErrorPage({ error, reset }: ErrorComponentProps) {
+export function ErrorPage({ error }: ErrorComponentProps) {
+	const router = useRouter();
+	const queryErrorResetBoundary = useQueryErrorResetBoundary();
+	// Clear the failed queries so the retry refetches them instead of rethrowing the cached error.
+	useEffect(() => {
+		queryErrorResetBoundary.reset();
+	}, [queryErrorResetBoundary]);
 	const title =
 		error instanceof ORPCError ? orpcErrorTitle(error) : "Something went wrong";
 	usePageTitle(title);
@@ -35,7 +47,7 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
 						Sign in
 					</Button>
 				) : (
-					<Button variant="outline" onClick={reset}>
+					<Button variant="outline" onClick={() => router.invalidate()}>
 						Try again
 					</Button>
 				)}
