@@ -41,3 +41,26 @@ describe("RichTextEditor work item keys", () => {
 		expect(screen.getAllByRole("link")).toHaveLength(1);
 	});
 });
+
+describe("RichTextEditor links", () => {
+	afterEach(cleanup);
+
+	test("renders a javascript: link hidden by a tab without an href", () => {
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<RichTextEditor
+					value={
+						"[click](<java\tscript:alert(1)>) and [ok](https://example.com)"
+					}
+					editable={false}
+					aria-label="Comment"
+				/>
+			</QueryClientProvider>,
+		);
+		const links = screen.getAllByRole("link");
+		expect(links.map((link) => link.getAttribute("href"))).toEqual([
+			"https://example.com",
+		]);
+		expect(screen.getByText(/click/)).toBeTruthy();
+	});
+});
