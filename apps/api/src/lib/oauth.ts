@@ -82,16 +82,45 @@ function authorizationServer(request: Request) {
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const REFUSED_SCHEMES = new Set(["javascript:", "data:", "file:", "vbscript:"]);
+const APP_SCHEME = /^[a-z][a-z0-9+.-]*:$/;
+// Schemes the browser handles itself rather than handing to an app, so a code
+// sent there would run as script, load content or reach the network.
+const BROWSER_SCHEMES = new Set([
+	"about:",
+	"blob:",
+	"chrome:",
+	"chrome-extension:",
+	"data:",
+	"edge:",
+	"file:",
+	"filesystem:",
+	"ftp:",
+	"intent:",
+	"javascript:",
+	"mailto:",
+	"moz-extension:",
+	"resource:",
+	"safari-extension:",
+	"sms:",
+	"tel:",
+	"vbscript:",
+	"view-source:",
+	"ws:",
+	"wss:",
+]);
 
-// Native apps get their codes back on a loopback port or their own URL scheme
-// (RFC 8252). Plain http anywhere else would hand the code to the network.
+// Allowed: https, http on a loopback port, and an app's own URL scheme, the
+// three ways native apps get their codes back (RFC 8252). Plain http anywhere
+// else would hand the code to the network.
 function allowedRedirectUri(value: string) {
 	if (!URL.canParse(value)) return false;
 	const url = new URL(value);
-	if (url.hash !== "" || REFUSED_SCHEMES.has(url.protocol)) return false;
+	if (url.hash !== "" || url.username !== "" || url.password !== "") {
+		return false;
+	}
+	if (url.protocol === "https:") return url.hostname !== "";
 	if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
-	return true;
+	return APP_SCHEME.test(url.protocol) && !BROWSER_SCHEMES.has(url.protocol);
 }
 
 async function readText(request: Request) {
@@ -368,7 +397,12 @@ export type AuthorizationParams = Partial<
 */
 export type AuthorizationCheck =
 	| { kind: "invalid"; message: string }
-	| { kind: "refused"; redirectTo: string }
+	| {
+			kind: "refused";
+			message: string;
+			redirectUri: string;
+			redirectTo: string;
+	  }
 	| {
 			kind: "valid";
 			client: tables["oauth_client"];
@@ -400,7 +434,12 @@ export async function checkAuthorization(
 	}
 	const redirectUri = params.redirect_uri;
 	const registered = JSON.parse(client.redirectUris) as string[];
-	if (redirectUri === undefined || !registered.includes(redirectUri)) {
+	// A client registered before the allowlist may still hold an address it now refuses.
+	if (
+		redirectUri === undefined ||
+		!registered.includes(redirectUri) ||
+		!allowedRedirectUri(redirectUri)
+	) {
 		return {
 			kind: "invalid",
 			message: "This app asked to return to an address it didn't register.",
@@ -410,6 +449,8 @@ export async function checkAuthorization(
 	const { state } = params;
 	const refuse = (error: string, description: string) => ({
 		kind: "refused" as const,
+		message: description,
+		redirectUri,
 		redirectTo: redirectWith(redirectUri, {
 			error,
 			error_description: description,

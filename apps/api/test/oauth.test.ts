@@ -24,13 +24,13 @@ const ENDPOINT = `${BASE}/mcp`;
 const IP = "198.18.6.1";
 const REDIRECT = "http://127.0.0.1:33418/callback";
 
-async function serve(url: string | URL, init?: RequestInit) {
+async function serve(url: string | URL, init?: RequestInit, ip = IP) {
 	const request = new Request(String(url), init);
 	const { pathname } = new URL(request.url);
-	if (pathname === "/mcp") return mcpResponse(request, IP);
+	if (pathname === "/mcp") return mcpResponse(request, ip);
 	const route = oauthRoutes[pathname];
 	return route
-		? route(request, IP)
+		? route(request, ip)
 		: new Response("Not found", { status: 404 });
 }
 
@@ -58,12 +58,16 @@ async function createUser(displayName: string) {
 }
 type User = Awaited<ReturnType<typeof createUser>>;
 
-async function register(metadata: Record<string, unknown>) {
-	const response = await serve(`${BASE}/oauth/register`, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(metadata),
-	});
+async function register(metadata: Record<string, unknown>, ip = IP) {
+	const response = await serve(
+		`${BASE}/oauth/register`,
+		{
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(metadata),
+		},
+		ip,
+	);
 	const body = (await response.json()) as Record<string, unknown>;
 	return { status: response.status, body };
 }
@@ -306,8 +310,21 @@ describe("registering", () => {
 	});
 
 	test("refuses addresses that would leak the code", async () => {
-		for (const uri of ["http://evil.example/cb", "javascript:alert(1)"]) {
-			const { status, body } = await register({ redirect_uris: [uri] });
+		for (const uri of [
+			"http://evil.example/cb",
+			"javascript:alert(1)",
+			"ftp://evil.example/cb",
+			"blob:https://evil.example/0b5c",
+			"about:blank",
+			"ws://evil.example/cb",
+			"https://user:pass@agent.example/cb",
+			"https://agent.example/cb#frag",
+		]) {
+			// Its own address, so these don't use up the registration limit.
+			const { status, body } = await register(
+				{ redirect_uris: [uri] },
+				"198.18.6.2",
+			);
 			expect(status).toBe(400);
 			expect(body.error).toMatch(/^invalid_(redirect_uri|client_metadata)$/);
 		}
@@ -402,10 +419,24 @@ describe("the consent page's checks", () => {
 			...authorization(clientId, pkce().challenge),
 			code_challenge_method: "plain",
 		});
-		if (result.kind !== "redirect") throw new Error(`got ${result.kind}`);
+		if (result.kind !== "refused") throw new Error(`got ${result.kind}`);
+		expect(result.message).toBe("PKCE with S256 is required");
+		expect(result.destination).toBe("127.0.0.1:33418");
 		const url = new URL(result.redirectTo);
 		expect(url.searchParams.get("error")).toBe("invalid_request");
 		expect(url.searchParams.get("state")).toBe("xyz");
+	});
+
+	test("a client registered before the allowlist can't use an address it now refuses", async () => {
+		const clientId = await registerClient();
+		const stale = "ftp://evil.example/cb";
+		await sql`UPDATE oauth_client SET redirectUris = ${JSON.stringify([stale])} WHERE id = ${clientId}`;
+		const result = await ada.browser.oauth.describe({
+			...authorization(clientId, pkce().challenge),
+			redirect_uri: stale,
+			response_type: "token",
+		});
+		expect(result.kind).toBe("invalid");
 	});
 
 	test("denying sends the client access_denied", async () => {
