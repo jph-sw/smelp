@@ -27,15 +27,18 @@ export function AppSidebar({
 }) {
 	const matchRoute = useMatchRoute();
 	const params = useParams({ strict: false });
-	const isPublic = useWorkspaceViewer().mode === "public";
+	const viewerMode = useWorkspaceViewer().mode;
+	const isPublic = viewerMode === "public";
+	const isInstanceAdmin = viewerMode === "instanceAdmin";
 
 	// New work items go into the project on screen. Issue ids are "<projectId>-<n>".
 	const currentProjectId =
 		params.projectId ?? params.issueId?.replace(/-\d+$/, "");
 	// Archived projects are read-only, so they leave the sidebar and can't take new work items.
-	// Someone reading from outside is a member of nothing, and sees every project listed.
+	// Outside readers and instance admins see every project they're shown, not only ones they joined.
 	const myProjects = projects.filter(
-		(project) => (isPublic || project.isMember) && !project.isArchived,
+		(project) =>
+			(isPublic || isInstanceAdmin || project.isMember) && !project.isArchived,
 	);
 	// Project settings carry a projectId too, but they aren't the project's own screens.
 	const activeProjectId =

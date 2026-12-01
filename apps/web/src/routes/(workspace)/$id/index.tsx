@@ -27,9 +27,12 @@ function RouteComponent() {
 	const { data: projects } = useSuspenseQuery(
 		projectsQueryOptions({ workspaceId }),
 	);
-	const isPublic = useWorkspaceViewer().mode === "public";
+	const viewerMode = useWorkspaceViewer().mode;
+	const isPublic = viewerMode === "public";
+	const isInstanceAdmin = viewerMode === "instanceAdmin";
 	const shownProjects = projects.filter(
-		(project) => (isPublic || project.isMember) && !project.isArchived,
+		(project) =>
+			(isPublic || isInstanceAdmin || project.isMember) && !project.isArchived,
 	);
 
 	return (
@@ -59,7 +62,7 @@ function RouteComponent() {
 			) : (
 				<div className="space-y-1">
 					<h2 className="text-xs font-medium text-muted-foreground">
-						{isPublic ? "Projects" : "Your projects"}
+						{isPublic || isInstanceAdmin ? "Projects" : "Your projects"}
 					</h2>
 					{shownProjects.map((project) => (
 						<Link

@@ -15,7 +15,7 @@ import { usePageTitle } from "#/hooks/use-page-title";
 import { joinProject, projectsQueryOptions } from "#/lib/data/project";
 import { toastError } from "#/lib/errors";
 import { cn, formatDate } from "#/lib/utils";
-import { useWorkspaceAccess } from "#/lib/workspace-viewer";
+import { projectCardAccess, useWorkspaceViewer } from "#/lib/workspace-viewer";
 
 export const Route = createFileRoute("/(workspace)/$id/projects/")({
 	component: RouteComponent,
@@ -30,7 +30,7 @@ function RouteComponent() {
 	usePageTitle("Projects");
 	const { id: workspaceId } = Route.useParams();
 	const queryClient = useQueryClient();
-	const { viewer, canWrite } = useWorkspaceAccess();
+	const viewer = useWorkspaceViewer();
 	const isPublic = viewer.mode === "public";
 	const [showArchived, setShowArchived] = useState(false);
 
@@ -62,17 +62,24 @@ function RouteComponent() {
 
 	const renderCards = (list: Project[]) => (
 		<div className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-			{list.map((project) => (
-				<ProjectCard
-					key={project.id}
-					project={project}
-					workspaceId={workspaceId}
-					canOpen={isPublic || project.isMember}
-					canJoin={canWrite}
-					isJoining={isJoining}
-					onJoin={() => join({ projectId: project.id })}
-				/>
-			))}
+			{list.map((project) => {
+				const { canOpen, canManage, canJoin } = projectCardAccess(
+					viewer,
+					project,
+				);
+				return (
+					<ProjectCard
+						key={project.id}
+						project={project}
+						workspaceId={workspaceId}
+						canOpen={canOpen}
+						canManage={canManage}
+						canJoin={canJoin}
+						isJoining={isJoining}
+						onJoin={() => join({ projectId: project.id })}
+					/>
+				);
+			})}
 		</div>
 	);
 
@@ -109,12 +116,17 @@ function RouteComponent() {
 	);
 }
 
-type Project = tables["project"] & { isMember: boolean; isArchived: boolean };
+type Project = tables["project"] & {
+	isMember: boolean;
+	isArchived: boolean;
+	canRead: boolean;
+};
 
 function ProjectCard({
 	project,
 	workspaceId,
 	canOpen,
+	canManage,
 	canJoin,
 	isJoining,
 	onJoin,
@@ -122,6 +134,7 @@ function ProjectCard({
 	project: Project;
 	workspaceId: string;
 	canOpen: boolean;
+	canManage: boolean;
 	canJoin: boolean;
 	isJoining: boolean;
 	onJoin: () => void;
@@ -173,7 +186,7 @@ function ProjectCard({
 					<span className="text-muted-foreground capitalize">
 						{project.isArchived ? "Archived" : project.access}
 					</span>
-					{project.isMember ? (
+					{canManage ? (
 						<Button
 							variant={"secondary"}
 							size={"icon-sm"}
@@ -189,12 +202,11 @@ function ProjectCard({
 							<HugeiconsIcon icon={Setting07Icon} />
 						</Button>
 					) : (
-						// An archived project can't be joined.
-						canJoin &&
-						!project.isArchived && (
+						canJoin && (
 							<Button
 								variant={"secondary"}
 								size={"sm"}
+								className="relative z-1"
 								disabled={isJoining}
 								onClick={onJoin}
 							>

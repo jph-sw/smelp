@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { projectPermissions, type WorkspaceViewer } from "./workspace-viewer";
+import {
+	projectCardAccess,
+	projectPermissions,
+	type WorkspaceViewer,
+} from "./workspace-viewer";
 
 const user = { id: "carl" } as Extract<
 	WorkspaceViewer,
@@ -58,6 +62,74 @@ describe("projectPermissions", () => {
 		expect(access.canJoin).toBe(false);
 		expect(
 			projectPermissions(workspaceMember, "member", archived).canComment,
+		).toBe(false);
+	});
+});
+
+describe("projectCardAccess", () => {
+	const readablePublic = {
+		access: "public" as const,
+		isMember: false,
+		isArchived: false,
+		canRead: true,
+	};
+	const unreadablePublic = { ...readablePublic, canRead: false };
+	const privateAdminView = {
+		access: "private" as const,
+		isMember: false,
+		isArchived: false,
+		canRead: true,
+	};
+
+	test("lets every role open a readable public card", () => {
+		for (const viewer of [
+			workspaceMember,
+			workspaceGuest,
+			instanceAdmin,
+			visitor,
+		]) {
+			expect(projectCardAccess(viewer, readablePublic).canOpen).toBe(true);
+		}
+		expect(projectCardAccess(workspaceMember, readablePublic).canJoin).toBe(
+			true,
+		);
+		expect(projectCardAccess(workspaceGuest, readablePublic).canJoin).toBe(
+			false,
+		);
+		expect(projectCardAccess(instanceAdmin, readablePublic)).toMatchObject({
+			canOpen: true,
+			canManage: true,
+			canJoin: false,
+		});
+	});
+
+	test("keeps unreadable workspace-visible cards unclickable and joinable only by members", () => {
+		expect(projectCardAccess(workspaceMember, unreadablePublic)).toEqual({
+			canOpen: false,
+			canManage: false,
+			canJoin: true,
+		});
+		expect(projectCardAccess(workspaceGuest, unreadablePublic)).toEqual({
+			canOpen: false,
+			canManage: false,
+			canJoin: false,
+		});
+	});
+
+	test("lets an instance admin open and manage private non-member cards without joining", () => {
+		expect(projectCardAccess(instanceAdmin, privateAdminView)).toEqual({
+			canOpen: true,
+			canManage: true,
+			canJoin: false,
+		});
+	});
+
+	test("never offers join on archived projects", () => {
+		expect(
+			projectCardAccess(workspaceMember, {
+				...unreadablePublic,
+				isArchived: true,
+			}).canJoin,
 		).toBe(false);
 	});
 });
