@@ -83,8 +83,20 @@ describe("first run", () => {
 		});
 	});
 
-	test("the first account becomes the instance admin", async () => {
-		admin = await signUp("first-admin");
+	test("of two first sign-ups at once, one becomes admin and the other is refused", async () => {
+		const results = await Promise.allSettled([
+			signUp("first-a"),
+			signUp("first-b"),
+		]);
+		const won = results.flatMap((r) => (r.status === "fulfilled" ? [r] : []));
+		const lost = results.flatMap((r) => (r.status === "rejected" ? [r] : []));
+
+		expect(won).toHaveLength(1);
+		expect(lost[0]?.reason).toMatchObject({ code: "FORBIDDEN" });
+		const users: unknown[] = await sql`SELECT role FROM auth_user`;
+		expect(users).toEqual([{ role: "admin" }]);
+
+		admin = won[0]?.value as Awaited<ReturnType<typeof signUp>>;
 		expect(await roleOf(admin.id)).toBe("admin");
 		expect((await clientFor().instance.status()).needsSetup).toBe(false);
 
