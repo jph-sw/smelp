@@ -202,10 +202,11 @@ describe("one notification per person per item", () => {
 		const [fromAlice] = await forIssue(alice, issue.id);
 		expect(await forIssue(alice, issue.id)).toHaveLength(1);
 		expect(fromAlice).toMatchObject({ type: "comment", actorId: owner.id });
-		// bob's assignment is stronger than a comment, so it stays.
+		// bob's assignment is stronger than a comment, so it stays, with who
+		// assigned him.
 		const bobs = await forIssue(bob, issue.id);
 		expect(bobs).toHaveLength(1);
-		expect(bobs[0]).toMatchObject({ type: "assigned", actorId: owner.id });
+		expect(bobs[0]).toMatchObject({ type: "assigned", actorId: alice.id });
 		// carol commented first, so only the second comment reaches her.
 		const carols = await forIssue(carol, issue.id);
 		expect(carols).toHaveLength(1);
@@ -300,6 +301,29 @@ describe("one notification per person per item", () => {
 		});
 	});
 
+	test("a kept mention keeps the person who mentioned you", async () => {
+		const issue = await owner.client.issue.create(newIssue("Whose mention"));
+		await bob.client.comments.create({ issueId: issue.id, body: "mine" });
+		const mentioning = await alice.client.comments.create({
+			issueId: issue.id,
+			body: mention(bob),
+		});
+		await settle();
+		const states = await owner.client.states.find({ projectId: PROJECT });
+		await carol.client.issue.update({
+			id: issue.id,
+			state: states[states.length - 1]?.id ?? "",
+		});
+		await settle();
+		const rows = await forIssue(bob, issue.id);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			type: "mention",
+			actorId: alice.id,
+			commentId: mentioning.id,
+		});
+	});
+
 	test("mentioning and assigning the same person gives one mention", async () => {
 		const issue = await owner.client.issue.create(newIssue("Both"));
 		await owner.client.issue.update({ id: issue.id, assignee: bob.id });
@@ -391,21 +415,39 @@ describe("mentions", () => {
 		expect(rows).toHaveLength(0);
 	});
 
-	test("editing a comment doesn't notify anyone", async () => {
+	test("editing a comment tells only the people it newly mentions", async () => {
 		const issue = await alice.client.issue.create(newIssue("Edited"));
 		const comment = await alice.client.comments.create({
 			issueId: issue.id,
-			body: "plain",
+			body: `hi ${mention(carol)}`,
 		});
 		await settle();
+		await carol.client.notifications.markReadForIssue({ issueId: issue.id });
+
 		await alice.client.comments.update({
 			commentId: comment.id,
-			body: `now with ${mention(bob)}`,
+			body: `hi ${mention(carol)}, now with ${mention(bob)} and ${mention(alice)}`,
 		});
 		await settle();
-		const rows =
-			await sql`SELECT id FROM notification WHERE issueId = ${issue.id}`;
-		expect(rows).toHaveLength(0);
+		const [bobs] = await forIssue(bob, issue.id);
+		expect(bobs).toMatchObject({
+			type: "mention",
+			actorId: alice.id,
+			commentId: comment.id,
+			readAt: null,
+		});
+		// carol was already mentioned, and alice mentioned herself.
+		expect((await forIssue(carol, issue.id))[0]?.readAt).not.toBeNull();
+		expect(await forIssue(alice, issue.id)).toHaveLength(0);
+
+		// Saving it again without new mentions tells nobody.
+		await bob.client.notifications.markReadForIssue({ issueId: issue.id });
+		await alice.client.comments.update({
+			commentId: comment.id,
+			body: `hi ${mention(carol)} and ${mention(bob)}`,
+		});
+		await settle();
+		expect((await forIssue(bob, issue.id))[0]?.readAt).not.toBeNull();
 	});
 
 	test("deleting the comment keeps the notification, without the link", async () => {
@@ -590,7 +632,7 @@ describe("watching", () => {
 		await settle();
 		const notes = await forIssue(carol, issue.id);
 		expect(notes).toHaveLength(1);
-		expect(notes[0]).toMatchObject({ type: "assigned", actorId: alice.id });
+		expect(notes[0]).toMatchObject({ type: "assigned", actorId: owner.id });
 	});
 
 	test("lists who watches, and setting the same state twice changes nothing", async () => {

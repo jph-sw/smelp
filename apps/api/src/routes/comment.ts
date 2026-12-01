@@ -12,6 +12,7 @@ import {
 	attachmentKeysOfComment,
 	removeAttachmentFiles,
 } from "../lib/attachments";
+import { mentionedUserIds } from "../lib/mentions";
 import { watch } from "../lib/watchers";
 import { base } from "../orpc";
 
@@ -230,6 +231,7 @@ export const updateComment = base
 			WHERE id = ${comment.id}
 		`;
 
+		const mentionedBefore = mentionedUserIds(comment.body);
 		eventBus.emit({
 			type: "comment.updated",
 			entityId: comment.id,
@@ -239,6 +241,9 @@ export const updateComment = base
 				issueId: issue.id,
 				projectId: issue.projectId,
 				title: issue.title,
+				addedMentions: mentionedUserIds(input.body).filter(
+					(id) => !mentionedBefore.includes(id),
+				),
 			},
 		});
 
