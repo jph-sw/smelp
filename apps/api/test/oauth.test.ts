@@ -323,6 +323,63 @@ describe("registering", () => {
 	});
 });
 
+describe("request size", () => {
+	const PIECE_BYTES = 16 * 1024;
+	const PIECES = 1024;
+
+	function countedStream() {
+		const stream = {
+			pulled: 0,
+			body: new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (stream.pulled >= PIECES) return controller.close();
+					stream.pulled += 1;
+					controller.enqueue(new Uint8Array(PIECE_BYTES).fill(97));
+				},
+			}),
+		};
+		return stream;
+	}
+
+	function post(
+		path: string,
+		headers: Record<string, string>,
+		body: ReadableStream,
+	) {
+		const route = oauthRoutes[path];
+		if (!route) throw new Error(`No route for ${path}`);
+		return route(
+			new Request(`${BASE}${path}`, {
+				method: "POST",
+				headers: { "content-type": "application/json", ...headers },
+				body,
+				duplex: "half",
+			}),
+			"198.18.6.200",
+		);
+	}
+
+	for (const path of ["/oauth/register", "/oauth/token"]) {
+		test(`${path} stops reading a body past 64 KB`, async () => {
+			const stream = countedStream();
+			const response = await post(path, {}, stream.body);
+			expect(response.status).toBe(413);
+			expect(stream.pulled).toBeLessThan(PIECES / 2);
+		});
+
+		test(`${path} refuses by Content-Length before reading the body`, async () => {
+			const stream = countedStream();
+			const response = await post(
+				path,
+				{ "content-length": String(PIECES * PIECE_BYTES) },
+				stream.body,
+			);
+			expect(response.status).toBe(413);
+			expect(stream.pulled).toBeLessThan(PIECES / 2);
+		});
+	}
+});
+
 describe("the consent page's checks", () => {
 	test("an unregistered redirect_uri is shown, never followed", async () => {
 		const clientId = await registerClient();
