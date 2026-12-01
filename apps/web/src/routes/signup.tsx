@@ -119,7 +119,7 @@ function SignUpForm({
 		},
 		onSubmit: async ({ value }) => {
 			try {
-				await signUp(
+				const { workspaceId } = await signUp(
 					value.email,
 					value.fullName,
 					value.displayName,
@@ -131,7 +131,9 @@ function SignUpForm({
 				});
 				await startSession(queryClient);
 
-				if (invite) {
+				if (workspaceId) {
+					navigate({ to: "/$id", params: { id: workspaceId } });
+				} else if (invite) {
 					navigate({ to: "/invite/$token", params: { token: invite } });
 				} else {
 					navigate({ to: "/create-workspace" });

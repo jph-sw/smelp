@@ -1,18 +1,24 @@
 import { ORPCError } from "@orpc/server";
 import { setCookie } from "@orpc/server/helpers";
 import { Auth } from "@smelp/auth";
-import { Utils } from "@smelp/db";
+import { DB, type tables, Utils } from "@smelp/db";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { useSecureCookies } from "../../lib/cookies";
 import { emailVerificationLink } from "../../lib/email-verification";
 import { isFirstRun, isSignupOpen } from "../../lib/instance";
-import { findUsableInvite } from "../../lib/invites";
+import {
+	announceJoin,
+	claimInvite,
+	findUsableInvite,
+	inviteRefused,
+} from "../../lib/invites";
 import { isMailEnabled } from "../../lib/mail";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
 import { base } from "../../orpc";
 
 const auth = new Auth();
+const sql = new DB().sqlite;
 const utils = new Utils();
 
 const signUpsByIp = new RateLimiter(10, 60 * 60 * 1000);
@@ -28,6 +34,7 @@ const Params = v.object({
 export const signUp = base.input(Params).handler(async ({ input, context }) => {
 	enforceRateLimit(signUpsByIp, context.ip);
 
+	let member: tables["auth_space_member"] | undefined;
 	try {
 		const { session, user } = await auth.signUp(
 			input.email,
@@ -47,13 +54,21 @@ export const signUp = base.input(Params).handler(async ({ input, context }) => {
 					});
 				}
 
-				// Only public sign-up on an instance that can send the link needs it. An
-				// invite proves the address, and the first account is the instance admin.
-				const needsVerification =
-					!firstRun && signupOpen && invite === undefined && isMailEnabled();
+				// The first account is the instance admin, and an invite sent to this
+				// address proves it. A link that names no address proves nothing.
+				const addressProven =
+					firstRun || (invite !== undefined && invite.email !== null);
 				return {
 					role: firstRun ? "admin" : "user",
-					emailVerified: !needsVerification,
+					emailVerified: addressProven || !isMailEnabled(),
+					// In the sign-up's transaction, so the account and the use of its
+					// invite exist together or not at all.
+					created: async (created) => {
+						if (invite === undefined) return;
+						const claim = await claimInvite(sql, invite, created);
+						if (!claim.ok) throw inviteRefused(claim.error);
+						member = claim.member;
+					},
 				};
 			},
 		);
@@ -73,6 +88,7 @@ export const signUp = base.input(Params).handler(async ({ input, context }) => {
 		});
 
 		return {
+			workspaceId: member ? await announceJoin(member) : null,
 			user: {
 				id: user.id,
 				email: user.email,

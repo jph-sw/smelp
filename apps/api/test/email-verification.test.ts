@@ -115,9 +115,11 @@ const expectCode = (call: Promise<unknown>, code: string) =>
 
 // Signs up through the public route, the way the web app does, and returns a
 // client that is signed in as the new account.
-async function publicSignUp(options: { inviteToken?: string } = {}) {
+async function publicSignUp(
+	options: { inviteToken?: string; email?: string } = {},
+) {
 	counter += 1;
-	const email = `ev-${counter}@example.test`;
+	const email = options.email ?? `ev-${counter}@example.test`;
 	const { user } = await clientFor().auth.signUp({
 		email,
 		fullName: `Verify ${counter}`,
@@ -329,19 +331,39 @@ describe("public sign-up with email on", () => {
 		});
 		expect(joined.workspaceId).toBe(workspace.id);
 	});
-});
 
-const markVerified = (userId: string) =>
-	admin.client.instance.markEmailVerified({ userId });
-
-describe("accounts that count as verified", () => {
-	test("signing up with an invite link", async () => {
+	test("signing up with a link that names no address", async () => {
+		await sql`UPDATE instance_setting SET value = 'false' WHERE key = 'signupOpen'`;
 		const workspace = await createWorkspace(admin.client);
 		const invite = await admin.client.workspaceInvites.create({
 			workspaceId: workspace.id,
 			role: "member",
 		});
 		const user = await publicSignUp({ inviteToken: invite.token });
+		expect(await rowOf(user.id)).toEqual({ emailVerified: 0 });
+		expect((await user.client.auth.me()).user.emailVerificationPending).toBe(
+			true,
+		);
+		await waitForMailTo(user.email);
+	});
+});
+
+const markVerified = (userId: string) =>
+	admin.client.instance.markEmailVerified({ userId });
+
+describe("accounts that count as verified", () => {
+	test("signing up with an invite sent to that address", async () => {
+		const workspace = await createWorkspace(admin.client);
+		const email = `ev-addressed-${counter}@example.test`;
+		const invite = await admin.client.workspaceInvites.create({
+			workspaceId: workspace.id,
+			email,
+			role: "member",
+		});
+		await waitForMailTo(email);
+		received.length = 0;
+
+		const user = await publicSignUp({ inviteToken: invite.token, email });
 		expect(await rowOf(user.id)).toEqual({ emailVerified: 1 });
 		expect((await user.client.auth.me()).user.emailVerificationPending).toBe(
 			false,
@@ -349,15 +371,17 @@ describe("accounts that count as verified", () => {
 		expect((await createWorkspace(user.client)).id).toBeTruthy();
 
 		await settle();
-		expect(received.some((m) => m.to.some((t) => t.includes(user.email)))).toBe(
+		expect(received.some((m) => m.to.some((t) => t.includes(email)))).toBe(
 			false,
 		);
 	});
 
-	test("with sign-up closed, an invite still gets in, verified", async () => {
+	test("with sign-up closed, an addressed invite still gets in, verified", async () => {
 		const workspace = await createWorkspace(admin.client);
+		const email = `ev-closed-invited-${counter}@example.test`;
 		const invite = await admin.client.workspaceInvites.create({
 			workspaceId: workspace.id,
+			email,
 			role: "member",
 		});
 		await sql`UPDATE instance_setting SET value = 'false' WHERE key = 'signupOpen'`;
@@ -371,7 +395,7 @@ describe("accounts that count as verified", () => {
 			}),
 			"FORBIDDEN",
 		);
-		const user = await publicSignUp({ inviteToken: invite.token });
+		const user = await publicSignUp({ inviteToken: invite.token, email });
 		expect(await rowOf(user.id)).toEqual({ emailVerified: 1 });
 	});
 

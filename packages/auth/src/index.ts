@@ -107,7 +107,8 @@ export class Auth {
 	}
 
 	// `admit` runs inside the write transaction, so its checks and the insert can't
-	// interleave with another sign-up. It throws to refuse the sign-up.
+	// interleave with another sign-up. It throws to refuse the sign-up. Its `created`
+	// runs in the same transaction once the user exists, and can throw to undo it.
 	async signUp(
 		email: string,
 		fullName: string,
@@ -116,12 +117,13 @@ export class Auth {
 		admit: () => Promise<{
 			role: "admin" | "user";
 			emailVerified: boolean;
+			created?: (user: tables["auth_user"]) => Promise<void>;
 		}> = async () => ({ role: "user", emailVerified: true }),
 	) {
 		const passwordHash = await this.hashPassword(password);
 
 		const { user, session } = await this.sql.begin("IMMEDIATE", async () => {
-			const { role, emailVerified } = await admit();
+			const { role, emailVerified, created } = await admit();
 			const now = Date.now();
 			const userId = this.generateRandomId();
 
@@ -156,6 +158,7 @@ export class Auth {
 
 			await this.sql`INSERT INTO auth_user ${this.sql(user)}`;
 			await this.sql`INSERT INTO auth_account ${this.sql(account)}`;
+			await created?.(user);
 			const session = await this.createAuthSession(userId);
 			return { user, session };
 		});

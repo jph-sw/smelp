@@ -5,13 +5,19 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireUser, requireWorkspacePermission } from "../lib/access";
-import { findUsableInvite, INVITE_LIFETIME_MS } from "../lib/invites";
+import {
+	announceJoin,
+	claimInvite,
+	findUsableInvite,
+	INVITE_LIFETIME_MS,
+	invalidInviteLink,
+	inviteRefused,
+} from "../lib/invites";
 import {
 	type EmailDelivery,
 	isMailEnabled,
 	sendInviteEmail,
 } from "../lib/mail";
-import { displayNameOf } from "../lib/names";
 import { RateLimiter } from "../lib/rate-limit";
 import { createSecretToken, hashSecretToken } from "../lib/tokens";
 import { base } from "../orpc";
@@ -21,11 +27,6 @@ const auth = new Auth();
 
 // Invites reach any address, so this stops an account from being used to send spam.
 const inviteEmailsByUser = new RateLimiter(30, 60 * 60 * 1000);
-
-const invalidLink = () =>
-	new ORPCError("NOT_FOUND", {
-		message: "This invite link is invalid or has expired.",
-	});
 
 export const createInvite = base
 	.input(
@@ -158,12 +159,12 @@ export const previewInvite = base
 	.input(v.object({ token: v.string() }))
 	.handler(async ({ input }) => {
 		const invite = await findUsableInvite(input.token);
-		if (!invite) throw invalidLink();
+		if (!invite) throw invalidInviteLink();
 
 		const workspace = (
 			await sql`SELECT name FROM workspace WHERE spaceId = ${invite.spaceId}`
 		)[0] as Pick<tables["workspace"], "name"> | undefined;
-		if (!workspace) throw invalidLink();
+		if (!workspace) throw invalidInviteLink();
 
 		return { workspaceName: workspace.name, role: invite.role };
 	});
@@ -174,28 +175,21 @@ export const acceptInvite = base
 		const caller = await requireUser(context.headers);
 
 		const invite = await findUsableInvite(input.token);
-		if (!invite) throw invalidLink();
+		if (!invite) throw invalidInviteLink();
 
-		const now = Date.now();
-		const member: tables["auth_space_member"] = {
-			id: crypto.randomUUID(),
-			spaceId: invite.spaceId,
-			userId: caller.userId,
-			role: invite.role,
-			createdAt: now,
-		};
+		const user = (
+			await sql`SELECT email FROM auth_user WHERE id = ${caller.userId}`
+		)[0] as Pick<tables["auth_user"], "email">;
 
+		let member: tables["auth_space_member"];
 		try {
-			await sql.begin(async (tx) => {
-				// Claims the link first, so it can only ever be used once.
-				const claimed = await tx`
-					UPDATE auth_space_invite SET acceptedAt = ${now}
-					WHERE id = ${invite.id} AND acceptedAt IS NULL
-					RETURNING id
-				`;
-				if (claimed.length === 0) throw invalidLink();
-
-				await tx`INSERT INTO auth_space_member ${tx(member)}`;
+			member = await sql.begin(async (tx) => {
+				const claim = await claimInvite(tx, invite, {
+					id: caller.userId,
+					email: user.email,
+				});
+				if (!claim.ok) throw inviteRefused(claim.error);
+				return claim.member;
 			});
 		} catch (e) {
 			if (
@@ -209,21 +203,5 @@ export const acceptInvite = base
 			throw e;
 		}
 
-		const workspace = (
-			await sql`SELECT id FROM workspace WHERE spaceId = ${invite.spaceId}`
-		)[0] as Pick<tables["workspace"], "id"> | undefined;
-
-		eventBus.emit({
-			type: "workspace.member_joined",
-			workspaceId: workspace?.id ?? "",
-			actorId: caller.userId,
-			entityId: member.id,
-			payload: {
-				userId: caller.userId,
-				userName: await displayNameOf(caller.userId),
-				role: member.role,
-			},
-		});
-
-		return { workspaceId: workspace?.id ?? null };
+		return { workspaceId: await announceJoin(member) };
 	});

@@ -201,11 +201,6 @@ describe("invite links", () => {
 		const { token } = await newInvite("guest");
 		const user = await signUp("joiner", token);
 
-		const { workspaceId } = await user.client.workspaceInvites.accept({
-			token,
-		});
-
-		expect(workspaceId).toBe(WORKSPACE);
 		const members = await admin.client.workspaceMembers.find({
 			workspaceId: WORKSPACE,
 		});
@@ -217,19 +212,39 @@ describe("invite links", () => {
 	test("a link works only once", async () => {
 		const { token } = await newInvite();
 		const first = await signUp("once-a", token);
-		await first.client.workspaceInvites.accept({ token });
 
 		await expectCode(signUp("once-b", token), "FORBIDDEN");
 		await expectCode(
 			first.client.workspaceInvites.accept({ token }),
 			"NOT_FOUND",
 		);
+		expect(
+			(await sql`SELECT 1 FROM auth_user WHERE email = 'once-b@example.test'`)
+				.length,
+		).toBe(0);
+	});
+
+	test("signing up at the same time with one link makes one account", async () => {
+		const { token } = await newInvite();
+
+		const results = await Promise.allSettled([
+			signUp("race-a", token),
+			signUp("race-b", token),
+		]);
+
+		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+		expect(
+			(
+				await sql`SELECT 1 FROM auth_user WHERE email IN ('race-a@example.test', 'race-b@example.test')`
+			).length,
+		).toBe(1);
 	});
 
 	test("accepting at the same time only succeeds once", async () => {
 		const { token } = await newInvite();
-		const a = await signUp("race-a", token);
-		const b = await signUp("race-b", token);
+		const a = await signUp("accept-race-a", (await newInvite()).token);
+		const b = await signUp("accept-race-b", (await newInvite()).token);
+		await sql`DELETE FROM auth_space_member WHERE userId IN (${a.id}, ${b.id})`;
 
 		const results = await Promise.allSettled([
 			a.client.workspaceInvites.accept({ token }),
@@ -237,6 +252,28 @@ describe("invite links", () => {
 		]);
 
 		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+	});
+
+	test("a link for one address doesn't let anyone else in", async () => {
+		const forSomeoneElse = await admin.client.workspaceInvites.create({
+			workspaceId: WORKSPACE,
+			email: "intended@example.test",
+			role: "member",
+		});
+		await expectCode(signUp("not-intended", forSomeoneElse.token), "FORBIDDEN");
+
+		const member = await signUp("bystander", (await newInvite()).token);
+		await sql`DELETE FROM auth_space_member WHERE userId = ${member.id}`;
+		await expectCode(
+			member.client.workspaceInvites.accept({ token: forSomeoneElse.token }),
+			"FORBIDDEN",
+		);
+
+		const intended = await signUp("intended", forSomeoneElse.token);
+		const members = await admin.client.workspaceMembers.find({
+			workspaceId: WORKSPACE,
+		});
+		expect(members.some((m) => m.userId === intended.id)).toBe(true);
 	});
 
 	test("expired and revoked links stop working", async () => {
@@ -281,7 +318,6 @@ describe("invite links", () => {
 	test("only workspace admins can create or list links", async () => {
 		const { token } = await newInvite("member");
 		const member = await signUp("plain-member", token);
-		await member.client.workspaceInvites.accept({ token });
 
 		await expectCode(
 			member.client.workspaceInvites.create({
