@@ -69,10 +69,6 @@ function RouteComponent() {
 	usePageTitle(project.name);
 	const search = Route.useSearch();
 	const { view, sort, ...urlFilters } = search;
-	const filters = effectiveBoardFilters(
-		urlFilters,
-		project.boardOpensOnCurrentCycle === 1,
-	);
 	const navigate = Route.useNavigate();
 
 	useEffect(() => {
@@ -89,6 +85,13 @@ function RouteComponent() {
 	);
 	const { data: cycles } = useSuspenseQuery(cyclesQueryOptions({ projectId }));
 	const { data: labels } = useSuspenseQuery(labelsQueryOptions({ projectId }));
+	const currentCycleId =
+		cycles.find((cycle) => cycle.status === "current")?.id ?? null;
+	const filters = effectiveBoardFilters(
+		urlFilters,
+		project.boardOpensOnCurrentCycle === 1,
+		currentCycleId !== null,
+	);
 
 	const isArchived = project.archivedAt !== null;
 	// Guests can look but not move cards, and nobody moves them while archived.
@@ -157,8 +160,6 @@ function RouteComponent() {
 	});
 
 	const today = localDay();
-	const currentCycleId =
-		cycles.find((cycle) => cycle.status === "current")?.id ?? null;
 	const visibleIssues = issues.filter((issue) =>
 		matchesFilters(issue, filters, { today, states, currentCycleId }),
 	);

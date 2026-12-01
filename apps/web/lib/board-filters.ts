@@ -32,13 +32,15 @@ export const NO_MODULE = "none";
 
 /**
  * The filters a board applies. When the project opens on its current cycle, a
- * board with no cycle chosen shows that cycle.
+ * board with no cycle chosen shows that cycle, or every item while no cycle is
+ * running.
  */
 export function effectiveBoardFilters(
 	filters: BoardFilters,
 	opensOnCurrentCycle: boolean,
+	hasCurrentCycle: boolean,
 ): BoardFilters {
-	return opensOnCurrentCycle && !filters.cycle
+	return opensOnCurrentCycle && hasCurrentCycle && !filters.cycle
 		? { ...filters, cycle: CURRENT_CYCLE }
 		: filters;
 }
