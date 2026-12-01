@@ -106,53 +106,62 @@ export class Auth {
 		return { session, user };
 	}
 
+	// `admit` runs inside the write transaction, so its checks and the insert can't
+	// interleave with another sign-up. It throws to refuse the sign-up. Its `created`
+	// runs in the same transaction once the user exists, and can throw to undo it.
 	async signUp(
 		email: string,
 		fullName: string,
 		displayName: string,
 		password: string,
-		emailVerified = true,
+		admit: () => Promise<{
+			role: "admin" | "user";
+			emailVerified: boolean;
+			created?: (user: tables["auth_user"]) => Promise<void>;
+		}> = async () => ({ role: "user", emailVerified: true }),
 	) {
-		const now = Date.now();
-		const passwordHash = await Bun.password.hash(password, {
-			algorithm: "argon2id",
+		const passwordHash = await this.hashPassword(password);
+
+		const { user, session } = await this.sql.begin("IMMEDIATE", async () => {
+			const { role, emailVerified, created } = await admit();
+			const now = Date.now();
+			const userId = this.generateRandomId();
+
+			const user: tables["auth_user"] = {
+				id: userId,
+				fullName: fullName,
+				displayName: displayName,
+				email: email,
+				createdAt: now,
+				updatedAt: now,
+				role,
+				image: null,
+				notifyByEmail: 0,
+				emailVerified: emailVerified ? 1 : 0,
+			};
+
+			const account: tables["auth_account"] = {
+				id: this.generateRandomId(),
+				userId: userId,
+				accountId: this.generateRandomId(),
+				providerId: "password",
+				password: passwordHash,
+				createdAt: now,
+				updatedAt: now,
+				accessToken: null,
+				refreshToken: null,
+				accessTokenExpiresAt: null,
+				refreshTokenExpiresAt: null,
+				scope: null,
+				idToken: null,
+			};
+
+			await this.sql`INSERT INTO auth_user ${this.sql(user)}`;
+			await this.sql`INSERT INTO auth_account ${this.sql(account)}`;
+			await created?.(user);
+			const session = await this.createAuthSession(userId);
+			return { user, session };
 		});
-		const userId = this.generateRandomId();
-
-		const user: tables["auth_user"] = {
-			id: userId,
-			fullName: fullName,
-			displayName: displayName,
-			email: email,
-			createdAt: now,
-			updatedAt: now,
-			role: "user",
-			image: null,
-			notifyByEmail: 0,
-			emailVerified: emailVerified ? 1 : 0,
-		};
-
-		const account: tables["auth_account"] = {
-			id: this.generateRandomId(),
-			userId: userId,
-			accountId: this.generateRandomId(),
-			providerId: "password",
-			password: passwordHash,
-			createdAt: now,
-			updatedAt: now,
-			accessToken: null,
-			refreshToken: null,
-			accessTokenExpiresAt: null,
-			refreshTokenExpiresAt: null,
-			scope: null,
-			idToken: null,
-		};
-
-		await this.sql`INSERT INTO auth_user ${this.sql(user)}`;
-
-		await this.sql`INSERT INTO auth_account ${this.sql(account)}`;
-
-		const session = await this.createAuthSession(userId);
 
 		eventBus.emit({
 			type: "auth.signup",
