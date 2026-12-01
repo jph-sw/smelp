@@ -51,7 +51,8 @@ export function databasePath() {
 	return process.env.DATABASE_PATH ?? "database.sqlite";
 }
 
-const insideTransaction = new AsyncLocalStorage<true>();
+// A store, not a flag, so work that outlives its transaction stops counting as inside it.
+const transaction = new AsyncLocalStorage<{ open: boolean }>();
 
 // Queries on a connection that has a transaction open become part of it, so another
 // request's save could be rolled back with someone else's failure. This gives each
@@ -60,28 +61,48 @@ const insideTransaction = new AsyncLocalStorage<true>();
 function queued(connection: SQL): SQL {
 	let tail: Promise<unknown> = Promise.resolve();
 	const run = <T>(work: () => PromiseLike<T>): Promise<T> => {
-		if (insideTransaction.getStore()) return Promise.resolve(work());
+		if (transaction.getStore()?.open) return Promise.resolve(work());
 		const result = tail.then(work);
 		tail = result.catch(() => {});
 		return result;
 	};
 
-	// A query only starts once it's awaited, so that's the moment it joins the queue.
-	const queuedQuery = (query: PromiseLike<unknown>) =>
-		new Proxy(query, {
+	// A query only starts once it's awaited or executed, so that's when it joins the queue.
+	const queuedQuery = (query: PromiseLike<unknown>) => {
+		let started: Promise<unknown> | undefined;
+		const start = () => {
+			started ??= run(() => query);
+			return started;
+		};
+		const proxy: PromiseLike<unknown> = new Proxy(query, {
 			get(target, property) {
-				if (property === "then") {
-					return (...handlers: Parameters<Promise<unknown>["then"]>) =>
-						run(() => target).then(...handlers);
+				if (
+					property === "then" ||
+					property === "catch" ||
+					property === "finally"
+				) {
+					return (...args: unknown[]) => {
+						const settled = start();
+						return Reflect.apply(settled[property], settled, args);
+					};
 				}
-				if (property === "catch" || property === "finally") {
-					const settled = run(() => target);
-					return settled[property].bind(settled);
+				if (property === "execute") {
+					return () => {
+						start();
+						return proxy;
+					};
 				}
 				const value = Reflect.get(target, property);
-				return typeof value === "function" ? value.bind(target) : value;
+				if (typeof value !== "function") return value;
+				// .values() and .raw() change the query and return it, so it stays queued.
+				return (...args: unknown[]) => {
+					const result = Reflect.apply(value, target, args);
+					return result === target ? proxy : result;
+				};
 			},
 		});
+		return proxy;
+	};
 
 	return new Proxy(connection, {
 		apply(target, _this, args: unknown[]) {
@@ -94,12 +115,18 @@ function queued(connection: SQL): SQL {
 			const value = Reflect.get(target, property);
 			if (property === "begin") {
 				return (...args: unknown[]) =>
-					run(() =>
-						insideTransaction.run(
-							true,
-							() => Reflect.apply(value, target, args) as PromiseLike<unknown>,
-						),
-					);
+					run(async () => {
+						const store = { open: true };
+						try {
+							return await transaction.run(
+								store,
+								() =>
+									Reflect.apply(value, target, args) as PromiseLike<unknown>,
+							);
+						} finally {
+							store.open = false;
+						}
+					});
 			}
 			return typeof value === "function" ? value.bind(target) : value;
 		},
@@ -117,6 +144,8 @@ function connectionTo(path: string) {
 		const raw = new SQL(`sqlite://${path}`);
 		raw`PRAGMA busy_timeout = 10000`.execute();
 		raw`PRAGMA foreign_keys = ON`.execute();
+		// Readers no longer wait for a writer, and a commit needs one sync, not two.
+		raw`PRAGMA journal_mode = WAL`.execute();
 		connection = queued(raw);
 		connections.set(path, connection);
 	}
