@@ -1,22 +1,16 @@
 import type { ProjectMember } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import {
-	Combobox,
-	ComboboxTrigger,
-	ComboboxValue,
-} from "@ui-sdk/react/combobox";
-import { useState } from "react";
 import { currentUserQueryOptions } from "#/lib/auth";
 import { UNASSIGNED } from "#/lib/board-filters";
 import { cn } from "#/lib/utils";
 import {
 	MemberAvatar,
-	MemberOption,
 	NobodyAvatar,
 	PeopleContent,
+	peopleListItems,
 	sortMembers,
-	UnassignedOption,
 } from "../people/people-picker";
+import { Select, SelectTrigger, SelectValue } from "../ui/select";
 
 export function AssigneeFilter({
 	value,
@@ -30,8 +24,6 @@ export function AssigneeFilter({
 	className?: string;
 }) {
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
-	const [button, setButton] = useState<HTMLButtonElement | null>(null);
-	const [query, setQuery] = useState("");
 
 	const people = sortMembers(members, user?.id);
 	const memberById = new Map(members.map((member) => [member.userId, member]));
@@ -40,25 +32,27 @@ export function AssigneeFilter({
 			? "Unassigned"
 			: (memberById.get(id)?.displayName ?? "Former member");
 	const selected = value ?? [];
+	const summary =
+		selected.length === 0
+			? "Anyone"
+			: selected.length === 1
+				? labelOf(selected[0])
+				: `${labelOf(selected[0])} and ${selected.length - 1} more`;
 
 	return (
-		<Combobox
+		<Select
 			multiple
+			modal={false}
 			presentation="auto"
+			items={peopleListItems(people, UNASSIGNED)}
 			value={selected}
-			onValueChange={(next) =>
-				onChange(next.length > 0 ? (next as string[]) : undefined)
-			}
+			onValueChange={(next) => onChange(next.length > 0 ? next : undefined)}
 			itemToLabel={labelOf}
-			query={query}
-			onQueryChange={setQuery}
-			onOpenChange={(open) => open && setQuery("")}
-			onOpenChangeComplete={(open) => !open && button?.focus()}
 		>
-			<ComboboxTrigger
-				ref={setButton}
+			<SelectTrigger
+				aria-label={`Assignee: ${summary}`}
 				data-active={selected.length > 0 || undefined}
-				className={cn("justify-between gap-2 px-2.5 font-normal", className)}
+				className={cn("px-2.5 font-normal", className)}
 			>
 				{selected.length > 0 && (
 					<span aria-hidden className="flex shrink-0 -space-x-1.5">
@@ -75,21 +69,16 @@ export function AssigneeFilter({
 				)}
 				<span className="min-w-0 flex-1 truncate text-start">
 					<span className="sr-only">Assignee: </span>
-					<ComboboxValue maxLabels={1}>
+					<SelectValue maxLabels={1} className="data-placeholder:text-current">
 						{(state) => state.label || "Anyone"}
-					</ComboboxValue>
+					</SelectValue>
 				</span>
-			</ComboboxTrigger>
-			<PeopleContent anchor={button}>
-				<UnassignedOption value={UNASSIGNED} />
-				{people.map((member) => (
-					<MemberOption
-						key={member.userId}
-						member={member}
-						isCurrentUser={member.userId === user?.id}
-					/>
-				))}
-			</PeopleContent>
-		</Combobox>
+			</SelectTrigger>
+			<PeopleContent
+				people={people}
+				unassignedValue={UNASSIGNED}
+				currentUserId={user?.id}
+			/>
+		</Select>
 	);
 }

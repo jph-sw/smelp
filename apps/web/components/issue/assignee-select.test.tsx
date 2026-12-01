@@ -32,6 +32,7 @@ function renderAssigneeSelect({
 				offerSelf={offerSelf}
 				onChange={onChange}
 			/>
+			<button type="button">Outside</button>
 		</QueryClientProvider>,
 	);
 	return { user: userEvent.setup(), onChange };
@@ -56,7 +57,7 @@ describe("AssigneeSelect Assign to me", () => {
 		await user.click(assignToMe() as HTMLElement);
 		expect(onChange.mock.calls).toEqual([[me.userId]]);
 		expect(document.activeElement).toBe(
-			screen.getByRole("button", { name: /^Assignee:/ }),
+			screen.getByRole("combobox", { name: /^Assignee:/ }),
 		);
 	});
 
@@ -73,5 +74,30 @@ describe("AssigneeSelect Assign to me", () => {
 	test("is not offered unless the caller asks for it", () => {
 		renderAssigneeSelect({ offerSelf: false });
 		expect(assignToMe()).toBeNull();
+	});
+});
+
+describe("AssigneeSelect focus", () => {
+	afterEach(cleanup);
+
+	test("clicking outside closes the list and leaves focus where you clicked", async () => {
+		const { user } = renderAssigneeSelect({ offerSelf: false });
+		const picker = screen.getByRole("combobox", { name: /^Assignee:/ });
+		await user.click(picker);
+		expect(document.activeElement).toBe(screen.getByLabelText("Search people"));
+
+		const outside = screen.getByRole("button", { name: "Outside" });
+		await user.click(outside);
+		expect(picker.getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).toBe(outside);
+	});
+
+	test("Tab closes the list without keeping focus on the trigger", async () => {
+		const { user } = renderAssigneeSelect({ offerSelf: false });
+		const picker = screen.getByRole("combobox", { name: /^Assignee:/ });
+		await user.click(picker);
+		await user.tab();
+		expect(picker.getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).not.toBe(picker);
 	});
 });

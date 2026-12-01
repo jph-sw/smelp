@@ -1,18 +1,17 @@
 import type { ProjectMember } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Combobox, ComboboxTrigger } from "@ui-sdk/react/combobox";
-import { useState } from "react";
+import { useRef } from "react";
 import { currentUserQueryOptions } from "#/lib/auth";
 import { cn } from "#/lib/utils";
 import {
 	MemberAvatar,
-	MemberOption,
 	NobodyAvatar,
 	PeopleContent,
+	peopleListItems,
 	sortMembers,
-	UnassignedOption,
 } from "../people/people-picker";
 import { Button } from "../ui/button";
+import { Select, SelectTrigger } from "../ui/select";
 
 const UNASSIGNED = "unassigned";
 
@@ -35,8 +34,7 @@ export function AssigneeSelect({
 	onChange: (value: string | null) => void;
 }) {
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
-	const [button, setButton] = useState<HTMLButtonElement | null>(null);
-	const [query, setQuery] = useState("");
+	const buttonRef = useRef<HTMLButtonElement>(null);
 
 	const people = sortMembers(members, user?.id);
 	const memberById = new Map(members.map((member) => [member.userId, member]));
@@ -47,29 +45,25 @@ export function AssigneeSelect({
 	const selected = value === null ? undefined : memberById.get(value);
 	const canTakeOver =
 		offerSelf && user && value !== user.id && memberById.has(user.id);
+	const displayLabel = labelOf(value ?? UNASSIGNED);
 
 	return (
 		<>
-			<Combobox
+			<Select
+				modal={false}
 				presentation="auto"
 				disabled={disabled}
+				items={peopleListItems(people, UNASSIGNED)}
 				value={value ?? UNASSIGNED}
 				onValueChange={(next) =>
 					next != null && onChange(next === UNASSIGNED ? null : next)
 				}
 				itemToLabel={labelOf}
-				query={query}
-				onQueryChange={setQuery}
-				onOpenChange={(open) => open && setQuery("")}
-				// In a dialog, ui-sdk's own restore runs right after this and picks the
-				// dialog's first field, because the input, not this button, is the trigger.
-				onOpenChangeComplete={(open) =>
-					!open && requestAnimationFrame(() => button?.focus())
-				}
 			>
-				<ComboboxTrigger
-					ref={setButton}
-					className={cn("min-w-0 justify-between gap-2", className)}
+				<SelectTrigger
+					ref={buttonRef}
+					aria-label={`Assignee: ${displayLabel}`}
+					className={cn("min-w-0", className)}
 				>
 					<span aria-hidden className="flex shrink-0">
 						{selected ? (
@@ -83,20 +77,15 @@ export function AssigneeSelect({
 					</span>
 					<span className="min-w-0 flex-1 truncate text-start">
 						<span className="sr-only">Assignee: </span>
-						{labelOf(value ?? UNASSIGNED)}
+						{displayLabel}
 					</span>
-				</ComboboxTrigger>
-				<PeopleContent anchor={button}>
-					<UnassignedOption value={UNASSIGNED} />
-					{people.map((member) => (
-						<MemberOption
-							key={member.userId}
-							member={member}
-							isCurrentUser={member.userId === user?.id}
-						/>
-					))}
-				</PeopleContent>
-			</Combobox>
+				</SelectTrigger>
+				<PeopleContent
+					people={people}
+					unassignedValue={UNASSIGNED}
+					currentUserId={user?.id}
+				/>
+			</Select>
 			{canTakeOver && (
 				<Button
 					type="button"
@@ -106,7 +95,7 @@ export function AssigneeSelect({
 					onClick={() => {
 						onChange(user.id);
 						// This link unmounts once you're the assignee, which drops focus to the body.
-						button?.focus();
+						buttonRef.current?.focus();
 					}}
 				>
 					Assign to me
