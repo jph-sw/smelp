@@ -552,3 +552,39 @@ describe("opening the board on the current cycle", () => {
 		);
 	});
 });
+
+describe("listing project members", () => {
+	// Names that sort differently by case, by insert order and by random id.
+	const names = ["zoe", "Mia", "bea", "Carl", "adam", "Yuri"];
+	const byName = (list: { fullName: string }[]) => list.map((m) => m.fullName);
+	const sorted = (list: string[]) =>
+		[...list].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+	test("comes back ordered by full name, ignoring case", async () => {
+		for (const name of names) {
+			const user = await createUser(name);
+			await addMember(workspaceId, user.id, "member");
+			await addMember(projectId, user.id, "member");
+		}
+
+		const members = await owner.client.projectMembers.find({ projectId });
+		expect(byName(members)).toEqual(sorted([...names, "owner"]));
+		expect(
+			byName(await owner.client.projectMembers.find({ projectId })),
+		).toEqual(byName(members));
+	});
+
+	test("people who could join come back ordered by full name too", async () => {
+		for (const name of names) {
+			const user = await createUser(name);
+			await addMember(workspaceId, user.id, "member");
+		}
+
+		const available = await owner.client.projectMembers.findAvailable({
+			projectId,
+		});
+		expect(byName(available)).toEqual(
+			sorted([...names, "admin2", "member", "guest"]),
+		);
+	});
+});

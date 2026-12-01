@@ -36,6 +36,7 @@ export const findProjectMembers = base
 			FROM auth_space_member
 			JOIN auth_user ON auth_user.id = auth_space_member.userId
 			WHERE auth_space_member.spaceId = ${project.spaceId}
+			ORDER BY auth_user.fullName COLLATE NOCASE, auth_space_member.id
 		`) as ProjectMember[];
 
 		// Someone reading from outside the project gets names and pictures for the
@@ -85,6 +86,7 @@ export const findAvailableProjectMembers = base
 				AND auth_user.id NOT IN (
 					SELECT userId FROM auth_space_member WHERE spaceId = ${project.spaceId}
 				)
+			ORDER BY auth_user.fullName COLLATE NOCASE, auth_space_member.id
 		`) as ProjectMember[];
 
 		return members;
