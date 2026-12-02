@@ -24,12 +24,14 @@ export const protectedResourceMetadataUrl = (base: string) =>
 	`${base}/.well-known/oauth-protected-resource/mcp`;
 
 // Answers carry no cookies, so any site may read them. That lets MCP clients that
-// run in a browser sign in too.
-const CORS_HEADERS = {
+// run in a browser sign in too. They read WWW-Authenticate on /mcp's 401 to find
+// where to sign in.
+export const CORS_HEADERS = {
 	"Access-Control-Allow-Origin": "*",
 	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 	"Access-Control-Allow-Headers":
 		"Authorization, Content-Type, MCP-Protocol-Version",
+	"Access-Control-Expose-Headers": "WWW-Authenticate",
 };
 
 function json(
@@ -56,10 +58,8 @@ function tooManyRequests(retryAfterSeconds: number) {
 	});
 }
 
-const requestBase = (request: Request) => appUrl(new URL(request.url).origin);
-
 function protectedResource(request: Request) {
-	const base = requestBase(request);
+	const base = appUrl(request);
 	return json({
 		resource: mcpResourceUrl(base),
 		authorization_servers: [base],
@@ -68,7 +68,7 @@ function protectedResource(request: Request) {
 }
 
 function authorizationServer(request: Request) {
-	const base = requestBase(request);
+	const base = appUrl(request);
 	return json({
 		issuer: base,
 		authorization_endpoint: `${base}/oauth/authorize`,
