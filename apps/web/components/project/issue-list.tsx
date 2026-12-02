@@ -384,6 +384,9 @@ export function IssueList({
 		return (
 			<TableRow
 				key={issue.id}
+				ref={virtualizer?.measureElement}
+				data-index={index}
+				data-row-id={issue.id}
 				className="group relative bg-row transition-colors duration-150 last:border-0 hover:bg-row-hover"
 				onClick={followRowLink}
 			>
