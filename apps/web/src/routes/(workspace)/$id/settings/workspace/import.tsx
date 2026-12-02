@@ -427,7 +427,7 @@ function RouteComponent() {
 							key={project.jiraKey}
 							className="flex flex-col gap-2 rounded-md border p-3"
 						>
-							<div className="flex items-center gap-3">
+							<label className="flex items-center gap-3">
 								<Switch
 									aria-label={`Import ${project.jiraName}`}
 									checked={edit.include}
@@ -439,7 +439,7 @@ function RouteComponent() {
 										({project.jiraKey})
 									</span>
 								</span>
-							</div>
+							</label>
 							{edit.include && (
 								<div className="flex flex-col gap-2 sm:flex-row">
 									<Input
@@ -567,7 +567,7 @@ function RouteComponent() {
 								key={sprint.name}
 								className="flex flex-col gap-2 rounded-md border p-3"
 							>
-								<div className="flex items-center gap-3">
+								<label className="flex items-center gap-3">
 									<Switch
 										aria-label={`Import ${sprint.name}`}
 										checked={edit.include}
@@ -581,7 +581,7 @@ function RouteComponent() {
 											{sprint.items} item(s)
 										</span>
 									</div>
-								</div>
+								</label>
 								{edit.include && (
 									<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 										<label className="flex flex-col gap-1 text-xs text-muted-foreground">

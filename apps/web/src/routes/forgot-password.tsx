@@ -7,7 +7,6 @@ import {
 	CardContent,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { FieldGroup } from "#/components/ui/field";
 import { useAppForm } from "#/hooks/form";
@@ -51,10 +50,10 @@ function RouteComponent() {
 	});
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>Reset your password</CardTitle>
+					<h1 className="font-medium">Reset your password</h1>
 				</CardHeader>
 				<CardContent>
 					{!status.emailEnabled ? (
@@ -101,6 +100,6 @@ function RouteComponent() {
 					</Link>
 				</CardFooter>
 			</Card>
-		</div>
+		</main>
 	);
 }

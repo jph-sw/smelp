@@ -7,7 +7,6 @@ import {
 	CardContent,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { FieldGroup } from "#/components/ui/field";
 import { toast } from "#/components/ui/toast";
@@ -67,7 +66,7 @@ function RouteComponent() {
 	});
 
 	return (
-		<div className="w-full h-dvh overflow-y-hidden relative">
+		<main className="w-full h-dvh overflow-y-hidden relative">
 			<img
 				className="absolute w-full h-dvh object-cover"
 				src={libraryUrl}
@@ -77,7 +76,7 @@ function RouteComponent() {
 				<div className="h-full w-full p-4 sm:p-12 xl:w-1/2">
 					<Card className="h-full justify-center bg-card/99 sm:px-8 xl:px-24">
 						<CardHeader>
-							<CardTitle>Create your workspace</CardTitle>
+							<h1 className="font-medium">Create your workspace</h1>
 						</CardHeader>
 						<CardContent>
 							{user?.emailVerificationPending && (
@@ -114,6 +113,6 @@ function RouteComponent() {
 					</Card>
 				</div>
 			</div>
-		</div>
+		</main>
 	);
 }

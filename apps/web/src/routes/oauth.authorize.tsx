@@ -8,7 +8,6 @@ import {
 	CardDescription,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
@@ -71,7 +70,7 @@ function Authorize() {
 		return (
 			<Page>
 				<CardHeader>
-					<CardTitle>This sign-in link doesn't work</CardTitle>
+					<h1 className="font-medium">This sign-in link doesn't work</h1>
 					<CardDescription>{request.message}</CardDescription>
 				</CardHeader>
 				<CardContent>
@@ -87,7 +86,7 @@ function Authorize() {
 		return (
 			<Page>
 				<CardHeader>
-					<CardTitle>Returning to the app</CardTitle>
+					<h1 className="font-medium">Returning to the app</h1>
 					<CardDescription>
 						If nothing happens, go back to the app. You can close this tab.
 					</CardDescription>
@@ -102,7 +101,9 @@ function Authorize() {
 		return (
 			<Page>
 				<CardHeader>
-					<CardTitle>This app's sign-in request didn't work</CardTitle>
+					<h1 className="font-medium">
+						This app's sign-in request didn't work
+					</h1>
 					<CardDescription>{request.message}</CardDescription>
 				</CardHeader>
 				<CardContent className="flex flex-col gap-2">
@@ -127,9 +128,9 @@ function Authorize() {
 	return (
 		<Page>
 			<CardHeader>
-				<CardTitle className="[overflow-wrap:anywhere]">
+				<h1 className="font-medium [overflow-wrap:anywhere]">
 					Allow {request.clientName} to work in smelp as you?
-				</CardTitle>
+				</h1>
 				<CardDescription>
 					It can read and change everything you can. You can revoke it any time
 					under API tokens on your{" "}
@@ -170,8 +171,8 @@ function Authorize() {
 
 function Page({ children }: { children: ReactNode }) {
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">{children}</Card>
-		</div>
+		</main>
 	);
 }

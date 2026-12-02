@@ -6,7 +6,6 @@ import {
 	CardDescription,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
@@ -46,10 +45,10 @@ function PublicWorkspaces() {
 	const { data: status } = useSuspenseQuery(instanceStatusQueryOptions);
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>Public workspaces</CardTitle>
+					<h1 className="font-medium">Public workspaces</h1>
 					<CardDescription>
 						Read what these workspaces share, without an account.
 					</CardDescription>
@@ -87,6 +86,6 @@ function PublicWorkspaces() {
 					)}
 				</CardFooter>
 			</Card>
-		</div>
+		</main>
 	);
 }

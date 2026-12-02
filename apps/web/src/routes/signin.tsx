@@ -13,7 +13,6 @@ import {
 	CardContent,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { FieldGroup } from "#/components/ui/field";
 import { useAppForm } from "#/hooks/form";
@@ -103,10 +102,10 @@ function SignIn() {
 	});
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>Sign in</CardTitle>
+					<h1 className="font-medium">Sign in</h1>
 				</CardHeader>
 				<CardContent className="space-y-4">
 					<InsecureCookieWarning />
@@ -181,6 +180,6 @@ function SignIn() {
 					</CardFooter>
 				)}
 			</Card>
-		</div>
+		</main>
 	);
 }
