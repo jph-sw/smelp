@@ -93,8 +93,15 @@ function InboxList({
 }) {
 	const queryClient = useQueryClient();
 	const matchRoute = useMatchRoute();
-	const { data, isPending, fetchNextPage, hasNextPage, isFetchingNextPage } =
-		useInfiniteQuery(notificationsQueryOptions({ workspaceId }));
+	const {
+		data,
+		isPending,
+		isError,
+		refetch,
+		fetchNextPage,
+		hasNextPage,
+		isFetchingNextPage,
+	} = useInfiniteQuery(notificationsQueryOptions({ workspaceId }));
 	const items = data?.pages.flatMap((page) => page.notifications) ?? [];
 
 	const refresh = () =>
@@ -134,6 +141,15 @@ function InboxList({
 			<div className="max-h-[min(28rem,70dvh)] overflow-y-auto p-1">
 				{isPending ? (
 					<p className="p-3 text-sm text-muted-foreground">Loading…</p>
+				) : isError && items.length === 0 ? (
+					<div role="alert" className="flex flex-col items-start gap-2 p-3">
+						<p className="text-sm text-destructive">
+							Couldn't load your inbox.
+						</p>
+						<Button variant="outline" size="sm" onClick={() => refetch()}>
+							Try again
+						</Button>
+					</div>
 				) : items.length === 0 ? (
 					<p className="p-3 text-sm text-muted-foreground">
 						Nothing needs you right now. You'll hear here when you're assigned

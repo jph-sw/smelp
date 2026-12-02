@@ -25,9 +25,11 @@ export function AddMemberForm({
 }) {
 	const queryClient = useQueryClient();
 
-	const { data: candidates } = useQuery(
-		availableProjectMembersQueryOptions({ projectId }),
-	);
+	const {
+		data: candidates,
+		isPending: isLoadingCandidates,
+		isError: candidatesFailed,
+	} = useQuery(availableProjectMembersQueryOptions({ projectId }));
 
 	const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 	const [role, setRole] = useState<"guest" | "member" | "admin">("member");
@@ -70,7 +72,18 @@ export function AddMemberForm({
 							<SelectValue placeholder="Select a workspace member" />
 						</SelectTrigger>
 						<SelectContent>
-							{candidates?.length ? (
+							{isLoadingCandidates ? (
+								<div className="px-2 py-1.5 text-xs text-muted-foreground">
+									Loading workspace members…
+								</div>
+							) : candidatesFailed ? (
+								<div
+									role="alert"
+									className="px-2 py-1.5 text-xs text-destructive"
+								>
+									Couldn't load workspace members.
+								</div>
+							) : candidates.length ? (
 								candidates.map((candidate) => (
 									<SelectItem key={candidate.userId} value={candidate.userId}>
 										{candidate.fullName} ({candidate.email})
