@@ -1,0 +1,85 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
+import {
+	invalidateItemPages,
+	invalidateProjectRollups,
+	issuesQueryOptions,
+	updateIssue,
+} from "#/lib/data/issue";
+import { toastError } from "#/lib/errors";
+import { type Patch, revertPatchIn } from "#/lib/optimistic";
+import { byRank, moveProvisionally, type Placement } from "#/lib/rank";
+
+// Moves a card on the board: shows it in its new place right away, saves it,
+// and puts it back if saving fails.
+export function useMoveIssue(projectId: string) {
+	const queryClient = useQueryClient();
+	const issuesQueryKey = issuesQueryOptions({ projectId }).queryKey;
+	const inFlight = useRef(0);
+
+	const { mutate } = useMutation({
+		mutationKey: ["move-issue", projectId],
+		mutationFn: updateIssue,
+		onMutate: async ({ id, state, before, after }) => {
+			inFlight.current += 1;
+			await queryClient.cancelQueries({ queryKey: issuesQueryKey });
+
+			const placement: Placement | undefined = before
+				? { before }
+				: after
+					? { after }
+					: undefined;
+
+			let patch: Patch | undefined;
+			queryClient.setQueryData(issuesQueryKey, (current) => {
+				if (!current) return current;
+				const moved = moveProvisionally(current, id, {
+					state,
+					placement,
+					now: Date.now(),
+				});
+				patch = moved.patch;
+				return moved.items;
+			});
+
+			return { patch };
+		},
+		onSuccess: (saved) => {
+			queryClient.setQueryData(issuesQueryKey, (current) =>
+				current
+					?.map((issue) =>
+						issue.id === saved.id ? { ...issue, ...saved } : issue,
+					)
+					.sort(byRank),
+			);
+		},
+		onError: (error, { id }, context) => {
+			toastError(error, "Couldn't move the work item. Please try again.");
+			const patch = context?.patch;
+			if (patch) {
+				queryClient.setQueryData(
+					issuesQueryKey,
+					(current) =>
+						current && revertPatchIn(current, id, patch).sort(byRank),
+				);
+			}
+		},
+		onSettled: (_saved, _error, { id }) => {
+			const settled = invalidateItemPages(queryClient, id);
+			// A failed move's undo keeps fields a later move changed, and that one
+			// may have failed too, so the saved order gets the last word. Only the
+			// last move to settle refetches: a list read while others are in flight
+			// would put their cards back. Moves that answer together are all still
+			// pending in each other's onSettled, so this counts them itself.
+			inFlight.current -= 1;
+			if (inFlight.current > 0) return settled;
+			return Promise.all([
+				settled,
+				invalidateProjectRollups(queryClient, projectId),
+				queryClient.invalidateQueries({ queryKey: issuesQueryKey }),
+			]);
+		},
+	});
+
+	return mutate;
+}
