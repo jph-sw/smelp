@@ -6,7 +6,8 @@ import {
 } from "@tanstack/react-virtual";
 import { useRef, useState } from "react";
 
-// Shorter lists render whole, so they stay plain DOM for tests and find-in-page.
+// Shorter lists render whole: virtualising them saves little, and a rendered
+// list keeps every row findable with find-in-page.
 export const LONG_LIST_FROM = 100;
 
 export type LongListPart =
