@@ -111,6 +111,7 @@ async function findReadableIssues(
 	workspaceId: string,
 	userId: string,
 	matches: SQL.Query<unknown>,
+	orderBy: SQL.Query<unknown> = sql`issue.updatedAt DESC`,
 ) {
 	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
 
@@ -143,7 +144,7 @@ async function findReadableIssues(
 				)
 			)
 			AND ${matches}
-		ORDER BY issue.updatedAt DESC
+		ORDER BY ${orderBy}
 		LIMIT ${SEARCH_LIMIT}
 	`) as (Omit<SearchResult, "projectArchived"> & {
 		projectArchived: number;
@@ -162,6 +163,8 @@ export const searchIssues = base
 		v.object({
 			workspaceId: v.string(),
 			query: v.pipe(v.string(), v.maxLength(200)),
+			projectId: v.optional(v.string()),
+			order: v.optional(v.picklist(["updated", "rank"])),
 		}),
 	)
 	.handler(async ({ input, context }) => {
@@ -175,13 +178,22 @@ export const searchIssues = base
 		if (query.length < 2) return [];
 
 		const pattern = `%${escapeLike(query)}%`;
+		const textMatch = sql`(
+			issue.title LIKE ${pattern} ESCAPE '!'
+			OR lower(issue.id) = lower(${query})
+		)`;
+		const matches = input.projectId
+			? sql`issue.projectId = ${input.projectId} AND ${textMatch}`
+			: textMatch;
+		const orderBy =
+			input.order === "rank"
+				? sql`issue.rank, issue.id`
+				: sql`issue.updatedAt DESC`;
 		return findReadableIssues(
 			input.workspaceId,
 			caller.userId,
-			sql`(
-				issue.title LIKE ${pattern} ESCAPE '!'
-				OR lower(issue.id) = lower(${query})
-			)`,
+			matches,
+			orderBy,
 		);
 	});
 

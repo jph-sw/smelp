@@ -651,6 +651,47 @@ describe("working on an item", () => {
 		});
 		expect(refused.isError).toBe(true);
 	});
+
+	test("project search finds all matches even when another project has 60 newer ones", async () => {
+		const searcher = await createUser("BusySearch");
+		const searchAgent = await connect(searcher.token);
+		const workspace = await value(searchAgent, "create_workspace", {
+			name: "Busy workspace",
+		});
+		await value(searchAgent, "create_project", {
+			workspace: workspace.id,
+			key: "PRJA",
+			name: "Project A",
+		});
+		await value(searchAgent, "create_project", {
+			workspace: workspace.id,
+			key: "PRJB",
+			name: "Project B",
+		});
+
+		const bKeys: string[] = [];
+		for (let i = 0; i < 5; i++) {
+			const created = await value(searchAgent, "create_work_item", {
+				project: "PRJB",
+				title: `Busy needle B-${i}`,
+			});
+			bKeys.push(created.key);
+		}
+		for (let i = 0; i < 60; i++) {
+			await value(searchAgent, "create_work_item", {
+				project: "PRJA",
+				title: `Busy needle A-${i}`,
+			});
+		}
+		// Ensure every project A item sorts ahead of project B on workspace updatedAt.
+		await sql`UPDATE issue SET updatedAt = updatedAt + 60000 WHERE projectId = 'PRJA'`;
+
+		const results = await value(searchAgent, "search_work_items", {
+			query: "Busy needle",
+			project: "PRJB",
+		});
+		expect(results.map((item: { key: string }) => item.key)).toEqual(bKeys);
+	});
 });
 
 describe("planning cycles and modules", () => {
