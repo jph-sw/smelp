@@ -10,6 +10,7 @@ import {
 	resolveViewer,
 } from "../lib/access";
 import { labelIdsByIssue } from "../lib/labels";
+import { toPage } from "../lib/pages";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -25,8 +26,16 @@ const cardColumns = () => sql`
 	issue.updatedBy
 `;
 
+// Pages keep each response bounded. A card is about half a kilobyte, so a page
+// of a project's items stays near 250 KB.
+export const ISSUES_PAGE_SIZE = 500;
+export const MY_ISSUES_PAGE_SIZE = 200;
+
+const RankCursor = v.object({ rank: v.string(), id: v.string() });
+const UpdatedCursor = v.object({ updatedAt: v.number(), id: v.string() });
+
 export const findIssues = base
-	.input(v.object({ projectId: v.string() }))
+	.input(v.object({ projectId: v.string(), after: v.optional(RankCursor) }))
 	.handler(async ({ input, context }) => {
 		await requireProjectPermission(
 			context.headers,
@@ -37,18 +46,30 @@ export const findIssues = base
 			},
 		);
 
-		const issues = (await sql`
+		const afterCursor = input.after
+			? sql`AND (rank, id) > (${input.after.rank}, ${input.after.id})`
+			: sql``;
+		const rows = (await sql`
 			SELECT ${cardColumns()}
 			FROM issue
 			WHERE projectId = ${input.projectId}
+				${afterCursor}
 			ORDER BY rank, id
+			LIMIT ${ISSUES_PAGE_SIZE + 1}
 		`) as IssueCard[];
-		const labelIds = await labelIdsByIssue(input.projectId);
-
-		return issues.map((issue) => ({
-			...issue,
-			labelIds: labelIds.get(issue.id) ?? [],
+		const page = toPage(rows, ISSUES_PAGE_SIZE, ({ rank, id }) => ({
+			rank,
+			id,
 		}));
+		const labelIds = await labelIdsByIssue(page.items.map(({ id }) => id));
+
+		return {
+			items: page.items.map((issue) => ({
+				...issue,
+				labelIds: labelIds.get(issue.id) ?? [],
+			})),
+			next: page.next,
+		};
 	});
 
 // An item's sub-items, in backlog order. Children always share their parent's
@@ -67,7 +88,9 @@ export const findChildIssues = base
 	});
 
 export const findMyIssues = base
-	.input(v.object({ workspaceId: v.string() }))
+	.input(
+		v.object({ workspaceId: v.string(), after: v.optional(UpdatedCursor) }),
+	)
 	.handler(async ({ input, context }) => {
 		const { caller } = await requireWorkspacePermission(
 			context.headers,
@@ -75,7 +98,11 @@ export const findMyIssues = base
 			"space:read",
 		);
 
-		return (await sql`
+		// Newest first, so the rest of the list sorts below the cursor.
+		const afterCursor = input.after
+			? sql`AND (issue.updatedAt, issue.id) < (${input.after.updatedAt}, ${input.after.id})`
+			: sql``;
+		const rows = (await sql`
 			SELECT
 				${cardColumns()},
 				project.name AS projectName,
@@ -91,12 +118,18 @@ export const findMyIssues = base
 				AND issue.assignee = ${caller.userId}
 				AND project.archivedAt IS NULL
 				AND state."group" NOT IN ('completed', 'cancelled')
-			ORDER BY issue.updatedAt DESC
+				${afterCursor}
+			ORDER BY issue.updatedAt DESC, issue.id DESC
+			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}
 		`) as (IssueCard & {
 			projectName: string;
 			stateName: string;
 			stateColor: string;
 		})[];
+		return toPage(rows, MY_ISSUES_PAGE_SIZE, ({ updatedAt, id }) => ({
+			updatedAt,
+			id,
+		}));
 	});
 
 const SEARCH_LIMIT = 50;

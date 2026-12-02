@@ -1314,9 +1314,9 @@ describe("errors come back as tool errors", () => {
 			expect(result.isError).toBe(true);
 			expect(result.text).toMatch(/Forbidden|Not Found/);
 		}
-		expect(await outsider.client.comments.find({ issueId: hidden.id })).toEqual(
-			[],
-		);
+		expect(
+			(await outsider.client.comments.find({ issueId: hidden.id })).items,
+		).toEqual([]);
 	});
 
 	test("input the API refuses says why", async () => {

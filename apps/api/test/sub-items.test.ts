@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -103,7 +104,7 @@ describe("sub-items", () => {
 		);
 		expect(child.parentId).toBe(parent.id);
 
-		const all = await member.client.issues.find({ projectId: PROJECT });
+		const all = (await member.client.issues.find({ projectId: PROJECT })).items;
 		expect(all.filter((item) => item.parentId === parent.id).length).toBe(1);
 	});
 
@@ -197,7 +198,7 @@ describe("sub-items", () => {
 		await member.client.issue.update({ id: child.id, parentId: parent.id });
 		await member.client.issue.update({ id: child.id, parentId: null });
 		await member.client.issue.update({ id: child.id, parentId: parent.id });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await member.client.activity.findForIssue({
 			issueId: child.id,
@@ -277,7 +278,7 @@ describe("sub-item hardening", () => {
 		const child = await member.client.issue.create(
 			newIssue("Create child", parent.id),
 		);
-		await Bun.sleep(30);
+		await eventBus.drain();
 		const activity = await member.client.activity.findForIssue({
 			issueId: child.id,
 		});
@@ -289,7 +290,7 @@ describe("sub-item hardening", () => {
 		const parent = await member.client.issue.create(newIssue("Feed parent"));
 		const child = await member.client.issue.create(newIssue("Feed child"));
 		await member.client.issue.update({ id: child.id, parentId: parent.id });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const { events } = await member.client.activity.findWorkspace({
 			workspaceId: WORKSPACE,
@@ -310,7 +311,7 @@ describe("sub-item hardening", () => {
 		);
 		await Bun.sleep(5);
 		await member.client.issue.delete({ id: parent.id });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const detached = await member.client.issue.find({ issueId: child.id });
 		expect(detached.parentId).toBeNull();

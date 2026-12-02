@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -102,14 +103,12 @@ async function addMember(spaceId: string, userId: string, role: string) {
 
 // Events are written by a subscriber after the call returns, so wait for them.
 async function activityOf(issueId: string, count: number) {
-	for (let attempt = 0; attempt < 200; attempt++) {
-		const rows = (await admin.client.activity.findForIssue({ issueId })).filter(
-			(row) => row.field === "cycle",
-		);
-		if (rows.length >= count) return rows;
-		await Bun.sleep(10);
-	}
-	throw new Error("The cycle events never arrived");
+	await eventBus.drain();
+	const rows = (await admin.client.activity.findForIssue({ issueId })).filter(
+		(row) => row.field === "cycle",
+	);
+	if (rows.length < count) throw new Error("The cycle events never arrived");
+	return rows;
 }
 
 beforeAll(async () => {
@@ -611,7 +610,8 @@ describe("work items in cycles", () => {
 				.cycleId,
 		).toBe(b.id);
 		// The board's list carries it, for filtering.
-		const listed = await member.client.issues.find({ projectId: PROJECT });
+		const listed = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		expect(listed.find((i) => i.id === issue.id)?.cycleId).toBe(b.id);
 
 		await expectCode(
@@ -738,7 +738,8 @@ describe("creating a work item in a cycle", () => {
 		});
 		expect(issue.cycleId).toBe(cycle.id);
 
-		const listed = await member.client.issues.find({ projectId: PROJECT });
+		const listed = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		expect(listed.find((i) => i.id === issue.id)?.cycleId).toBe(cycle.id);
 
 		const rows = await activityOf(issue.id, 1);
@@ -888,15 +889,7 @@ describe("burn-up", () => {
 		const issue = await admin.client.issue.create(
 			newIssue(item.title, "Backlog", BURNUP_PROJECT),
 		);
-		for (let attempt = 0; ; attempt++) {
-			const [row] = await sql`
-				SELECT COUNT(*) AS count FROM activity_logs
-				WHERE entityId = ${issue.id} AND action = 'created'
-			`;
-			if (row.count > 0) break;
-			if (attempt > 200) throw new Error("The created event never arrived");
-			await Bun.sleep(10);
-		}
+		await eventBus.drain();
 		await sql`DELETE FROM activity_logs WHERE entityId = ${issue.id}`;
 		await sql`
 			UPDATE issue SET
@@ -1110,7 +1103,7 @@ describe("burn-up", () => {
 			id: shipped.id,
 			moveToStateId: states[BURNUP_PROJECT]?.Done ?? "",
 		});
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		expect(await member.client.cycles.burnup({ id: cycle.id })).toEqual({
 			unit: "items",

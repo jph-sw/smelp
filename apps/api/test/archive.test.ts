@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -175,17 +176,14 @@ describe("who can archive", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		// The activity log is written by an event listener, after the call returns.
-		let actions: string[] = [];
-		for (let attempt = 0; attempt < 20 && actions.length < 2; attempt++) {
-			await Bun.sleep(10);
-			actions = (
-				(await sql`
-					SELECT action FROM activity_logs
-					WHERE entityType = 'project' AND entityId = ${PROJECT}
-						AND action IN ('project.archived', 'project.unarchived')
-				`) as { action: string }[]
-			).map((row) => row.action);
-		}
+		await eventBus.drain();
+		const actions = (
+			(await sql`
+				SELECT action FROM activity_logs
+				WHERE entityType = 'project' AND entityId = ${PROJECT}
+					AND action IN ('project.archived', 'project.unarchived')
+			`) as { action: string }[]
+		).map((row) => row.action);
 		expect(actions).toContain("project.archived");
 		expect(actions).toContain("project.unarchived");
 	});
@@ -298,7 +296,7 @@ describe("an archived project is read-only", () => {
 	}
 
 	test("the original comment survived every refused delete", async () => {
-		const comments = await member.client.comments.find({ issueId });
+		const comments = (await member.client.comments.find({ issueId })).items;
 		expect(comments.map((comment) => comment.id)).toContain(commentId);
 	});
 
@@ -308,11 +306,11 @@ describe("an archived project is read-only", () => {
 		const project = await guest.client.project.find({ projectId: PROJECT });
 		expect(project.archivedAt).toBeNumber();
 		expect(
-			(await guest.client.issues.find({ projectId: PROJECT })).length,
+			(await guest.client.issues.find({ projectId: PROJECT })).items.length,
 		).toBeGreaterThan(0);
 		await guest.client.issue.find({ issueId });
 		await guest.client.states.find({ projectId: PROJECT });
-		await guest.client.comments.find({ issueId });
+		(await guest.client.comments.find({ issueId })).items;
 		await guest.client.projectMembers.find({ projectId: PROJECT });
 		await guest.client.activity.findForIssue({ issueId });
 		await admin.client.projectMembers.findAvailable({ projectId: PROJECT });
@@ -360,15 +358,19 @@ describe("lists", () => {
 			assignee: member.id,
 		});
 
-		const before = await member.client.issues.findMine({
-			workspaceId: WORKSPACE,
-		});
+		const before = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+			})
+		).items;
 		expect(before.map((issue) => issue.projectId)).toContain(PROJECT);
 
 		await archive();
-		const mine = await member.client.issues.findMine({
-			workspaceId: WORKSPACE,
-		});
+		const mine = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+			})
+		).items;
 		expect(mine.map((issue) => issue.projectId)).not.toContain(PROJECT);
 		expect(mine.map((issue) => issue.projectId)).toContain(OTHER_PROJECT);
 

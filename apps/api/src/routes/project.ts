@@ -4,6 +4,7 @@ import { eventBus, type ProjectChange } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import {
+	canReadProject,
 	requireNotArchived,
 	requireProjectPermission,
 	requireUser,
@@ -304,7 +305,16 @@ export const joinProject = base
 			await sql`SELECT * FROM project WHERE id = ${input.projectId}`
 		)[0] as tables["project"];
 
-		if (!project) {
+		// A private project the caller can't read answers like a missing one, so
+		// joining can't be used to probe for its id.
+		if (
+			!project ||
+			(project.access !== "public" &&
+				!(await canReadProject(
+					{ kind: "user", userId: caller.userId },
+					project.id,
+				)))
+		) {
 			throw new ORPCError("NOT_FOUND");
 		}
 
