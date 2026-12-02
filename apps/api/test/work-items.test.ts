@@ -783,6 +783,31 @@ describe("my work", () => {
 		));
 });
 
+describe("board and list results", () => {
+	test("leave descriptions out, which the item itself still has", async () => {
+		const created = await member.client.issue.create({
+			...newIssue("Long description"),
+			description: "x".repeat(10_000),
+			assignee: member.id,
+		});
+
+		const board = await member.client.issues.find({ projectId: PROJECT });
+		const card = board.find((issue) => issue.id === created.id);
+		expect(card?.title).toBe("Long description");
+		expect(card).not.toHaveProperty("description");
+
+		const mine = await member.client.issues.findMine({
+			workspaceId: WORKSPACE,
+		});
+		const listed = mine.find((issue) => issue.id === created.id);
+		expect(listed?.stateName).toBeString();
+		expect(listed).not.toHaveProperty("description");
+
+		const item = await member.client.issue.find({ issueId: created.id });
+		expect(item.description).toHaveLength(10_000);
+	});
+});
+
 describe("project settings", () => {
 	test("admins can edit a project, others can't", async () => {
 		const updated = await admin.client.project.update({

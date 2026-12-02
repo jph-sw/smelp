@@ -1,6 +1,6 @@
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { tables } from "@smelp/db";
+import type { IssueCard, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { projectQueryOptions } from "#/lib/data/project";
@@ -19,9 +19,9 @@ export function SubItems({
 	states,
 	canWrite,
 }: {
-	issue: tables["issue"];
+	issue: IssueCard;
 	workspaceId: string;
-	issues: tables["issue"][];
+	issues: IssueCard[];
 	states: tables["state"][];
 	canWrite: boolean;
 }) {
