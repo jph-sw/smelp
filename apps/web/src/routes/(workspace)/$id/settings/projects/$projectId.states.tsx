@@ -37,7 +37,7 @@ import {
 import { usePageTitle } from "#/hooks/use-page-title";
 import { invalidateCycles } from "#/lib/data/cycle";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import {
@@ -58,7 +58,7 @@ export const Route = createFileRoute(
 	loader: ({ context: { queryClient }, params: { projectId } }) =>
 		Promise.all([
 			queryClient.ensureQueryData(statesQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+			ensureProjectAccessData(queryClient, projectId),
 		]),
 });
 

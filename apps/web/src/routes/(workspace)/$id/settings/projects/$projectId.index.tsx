@@ -43,7 +43,10 @@ import {
 	unarchiveProject,
 	updateProject,
 } from "#/lib/data/project";
-import { useProjectAccess } from "#/lib/data/project-members";
+import {
+	ensureProjectAccessData,
+	useProjectAccess,
+} from "#/lib/data/project-members";
 import { toastError } from "#/lib/errors";
 
 const ProjectDetailsSchema = v.object({
@@ -312,6 +315,8 @@ export const Route = createFileRoute(
 	"/(workspace)/$id/settings/projects/$projectId/",
 )({
 	component: RouteComponent,
+	loader: ({ context: { queryClient }, params: { projectId } }) =>
+		ensureProjectAccessData(queryClient, projectId),
 });
 
 function RouteComponent() {

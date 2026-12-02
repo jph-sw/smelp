@@ -29,7 +29,10 @@ import {
 import { toastError } from "#/lib/errors";
 import { forgetWorkspace } from "#/lib/forget-workspace";
 import { formatDate, initials } from "#/lib/utils";
-import { useWorkspaceAccess } from "#/lib/workspace-viewer";
+import {
+	useWorkspaceAccess,
+	workspacePermissions,
+} from "#/lib/workspace-viewer";
 
 const InviteMemberSchema = v.object({
 	email: v.union(
@@ -43,11 +46,16 @@ export const Route = createFileRoute(
 	"/(workspace)/$id/settings/workspace/members",
 )({
 	component: RouteComponent,
-	loader: async ({ context: { queryClient }, params: { id } }) => {
+	loader: async ({ context: { queryClient, viewer }, params: { id } }) => {
 		await Promise.all([
 			queryClient.ensureQueryData(
 				workspaceMembersQueryOptions({ workspaceId: id }),
 			),
+			// Only admins see, and can read, the invites.
+			workspacePermissions(viewer).canManage &&
+				queryClient.ensureQueryData(
+					workspaceInvitesQueryOptions({ workspaceId: id }),
+				),
 		]);
 	},
 });

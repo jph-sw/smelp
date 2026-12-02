@@ -48,6 +48,7 @@ import { modulesQueryOptions } from "#/lib/data/module";
 import { markIssueNotificationRead } from "#/lib/data/notifications";
 import { joinProject } from "#/lib/data/project";
 import {
+	ensureProjectAccessData,
 	projectMembersQueryOptions,
 	useProjectAccess,
 } from "#/lib/data/project-members";
@@ -67,6 +68,18 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 				: undefined,
 	}),
 	loader: async ({ context: { queryClient }, params: { issueId } }) => {
+		const ensureProject = (projectId: string) =>
+			Promise.all([
+				ensureProjectAccessData(queryClient, projectId),
+				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
+			]);
+		// An item's key is its project's id and a number, so the project's data
+		// loads alongside the item instead of after it.
+		const keyProjectId = issueId.slice(0, issueId.lastIndexOf("-"));
 		const [issue] = await Promise.all([
 			queryClient.ensureQueryData(issueQueryOptions({ issueId })),
 			queryClient.ensureQueryData(commentsQueryOptions({ issueId })),
@@ -75,27 +88,9 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 			queryClient.ensureQueryData(issueActivityQueryOptions({ issueId })),
 			queryClient.ensureQueryData(attachmentsQueryOptions({ issueId })),
 			queryClient.ensureQueryData(issueRelationsQueryOptions({ issueId })),
+			ensureProject(keyProjectId),
 		]);
-		await Promise.all([
-			queryClient.ensureQueryData(
-				statesQueryOptions({ projectId: issue.projectId }),
-			),
-			queryClient.ensureQueryData(
-				projectMembersQueryOptions({ projectId: issue.projectId }),
-			),
-			queryClient.ensureQueryData(
-				issuesQueryOptions({ projectId: issue.projectId }),
-			),
-			queryClient.ensureQueryData(
-				modulesQueryOptions({ projectId: issue.projectId }),
-			),
-			queryClient.ensureQueryData(
-				cyclesQueryOptions({ projectId: issue.projectId }),
-			),
-			queryClient.ensureQueryData(
-				labelsQueryOptions({ projectId: issue.projectId }),
-			),
-		]);
+		if (issue.projectId !== keyProjectId) await ensureProject(issue.projectId);
 	},
 });
 

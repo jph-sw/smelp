@@ -57,7 +57,7 @@ import {
 } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
@@ -68,19 +68,25 @@ export const Route = createFileRoute(
 	"/(workspace)/$id/projects/$projectId/modules/$moduleId",
 )({
 	component: RouteComponent,
-	loader: async ({ context: { queryClient }, params: { moduleId } }) => {
-		const found = await queryClient.ensureQueryData(
-			moduleQueryOptions({ id: moduleId }),
-		);
-		const { projectId } = found;
-		await Promise.all([
-			queryClient.ensureQueryData(projectQueryOptions({ projectId })),
-			queryClient.ensureQueryData(statesQueryOptions({ projectId })),
-			queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
-			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
-			queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
+	loader: async ({
+		context: { queryClient },
+		params: { projectId, moduleId },
+	}) => {
+		const ensureProject = (projectId: string) =>
+			Promise.all([
+				ensureProjectAccessData(queryClient, projectId),
+				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
+				queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
+			]);
+		// The address names the module's project, so its data loads alongside the
+		// module instead of after it. The page itself goes by the module's project.
+		const [found] = await Promise.all([
+			queryClient.ensureQueryData(moduleQueryOptions({ id: moduleId })),
+			ensureProject(projectId),
 		]);
+		if (found.projectId !== projectId) await ensureProject(found.projectId);
 	},
 });
 

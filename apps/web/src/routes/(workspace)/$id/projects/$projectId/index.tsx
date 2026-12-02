@@ -34,6 +34,7 @@ import { labelsQueryOptions } from "#/lib/data/label";
 import { modulesQueryOptions } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
+	ensureProjectAccessData,
 	projectMembersQueryOptions,
 	useProjectAccess,
 } from "#/lib/data/project-members";
@@ -58,7 +59,7 @@ export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
 		await Promise.all([
 			queryClient.ensureQueryData(statesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+			ensureProjectAccessData(queryClient, projectId),
 			queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),

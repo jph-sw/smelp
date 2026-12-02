@@ -16,7 +16,7 @@ import { usePageTitle } from "#/hooks/use-page-title";
 import { cyclesQueryOptions, formatRange } from "#/lib/data/cycle";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { nextCycle } from "#/lib/next-cycle";
@@ -29,7 +29,7 @@ export const Route = createFileRoute(
 	loader: async ({ context: { queryClient }, params: { projectId } }) => {
 		await Promise.all([
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+			ensureProjectAccessData(queryClient, projectId),
 		]);
 	},
 });

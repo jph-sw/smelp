@@ -70,7 +70,7 @@ import {
 import { labelsQueryOptions } from "#/lib/data/label";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
@@ -89,18 +89,23 @@ export const Route = createFileRoute(
 		context: { queryClient },
 		params: { projectId, cycleId },
 	}) => {
-		// A cycle opened under another project's address isn't found.
-		const cycle = await queryClient.ensureQueryData(
-			cycleQueryOptions({ cycleId }),
-		);
-		if (cycle.projectId !== projectId) throw notFound();
-		await Promise.all([
-			queryClient.ensureQueryData(projectQueryOptions({ projectId })),
+		const projectData = Promise.all([
+			ensureProjectAccessData(queryClient, projectId),
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(statesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+		]);
+		// A cycle opened under another project's address isn't found.
+		const cycle = await queryClient.ensureQueryData(
+			cycleQueryOptions({ cycleId }),
+		);
+		if (cycle.projectId !== projectId) {
+			projectData.catch(() => {});
+			throw notFound();
+		}
+		await Promise.all([
+			projectData,
 			cycle.status !== "upcoming" &&
 				queryClient.ensureQueryData(cycleBurnupQueryOptions({ cycleId })),
 		]);
