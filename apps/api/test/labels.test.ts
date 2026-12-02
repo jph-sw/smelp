@@ -89,7 +89,7 @@ const boardLabels = async (
 	issueId: string,
 	client: User["client"] = member.client,
 ) =>
-	(await client.issues.find({ projectId: PROJECT })).find(
+	(await client.issues.find({ projectId: PROJECT })).items.find(
 		(item) => item.id === issueId,
 	)?.labelIds;
 

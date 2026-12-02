@@ -74,7 +74,9 @@ const create = async (title: string, projectId = PROJECT) =>
 	).id;
 
 const order = async (projectId = PROJECT) =>
-	(await owner.client.issues.find({ projectId })).map((issue) => issue.title);
+	(await owner.client.issues.find({ projectId })).items.map(
+		(issue) => issue.title,
+	);
 
 const expectBadRequest = (call: Promise<unknown>) =>
 	expect(call).rejects.toMatchObject({ code: "BAD_REQUEST" });

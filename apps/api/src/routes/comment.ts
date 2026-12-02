@@ -13,6 +13,7 @@ import {
 	removeAttachmentFiles,
 } from "../lib/attachments";
 import { mentionedUserIds } from "../lib/mentions";
+import { toPage } from "../lib/pages";
 import { watch } from "../lib/watchers";
 import { base } from "../orpc";
 
@@ -36,15 +37,26 @@ export type CommentReaction = {
 	users: string[];
 };
 
+// A comment can be 10 KB, so a page stays under about a megabyte.
+export const COMMENTS_PAGE_SIZE = 100;
+
 export const findComments = base
-	.input(v.object({ issueId: v.string() }))
+	.input(
+		v.object({
+			issueId: v.string(),
+			after: v.optional(v.object({ createdAt: v.number(), id: v.string() })),
+		}),
+	)
 	.handler(async ({ input, context }) => {
 		const { issue, viewer } = await requireIssueRead(
 			context.headers,
 			input.issueId,
 		);
 
-		const comments = (await sql`
+		const afterCursor = input.after
+			? sql`AND (comment.createdAt, comment.id) > (${input.after.createdAt}, ${input.after.id})`
+			: sql``;
+		const rows = (await sql`
 			SELECT
 				comment.*,
 				auth_user.displayName AS authorName,
@@ -52,24 +64,34 @@ export const findComments = base
 			FROM comment
 			LEFT JOIN auth_user ON auth_user.id = comment.authorId
 			WHERE comment.issueId = ${issue.id}
-			ORDER BY comment.createdAt ASC
+				${afterCursor}
+			ORDER BY comment.createdAt ASC, comment.id ASC
+			LIMIT ${COMMENTS_PAGE_SIZE + 1}
 		`) as (tables["comment"] & {
 			authorName: string | null;
 			authorImage: string | null;
 		})[];
+		const page = toPage(rows, COMMENTS_PAGE_SIZE, ({ createdAt, id }) => ({
+			createdAt,
+			id,
+		}));
+		const commentIds = page.items.map(({ id }) => id);
 
-		const rows = (await sql`
-			SELECT
-				comment_reaction.commentId,
-				comment_reaction.emoji,
-				comment_reaction.userId,
-				auth_user.displayName AS userName
-			FROM comment_reaction
-			JOIN comment ON comment.id = comment_reaction.commentId
-			JOIN auth_user ON auth_user.id = comment_reaction.userId
-			WHERE comment.issueId = ${issue.id}
-			ORDER BY comment_reaction.createdAt ASC, comment_reaction.rowid ASC
-		`) as {
+		const reactionRows = (
+			commentIds.length === 0
+				? []
+				: await sql`
+					SELECT
+						comment_reaction.commentId,
+						comment_reaction.emoji,
+						comment_reaction.userId,
+						auth_user.displayName AS userName
+					FROM comment_reaction
+					JOIN auth_user ON auth_user.id = comment_reaction.userId
+					WHERE comment_reaction.commentId IN ${sql(commentIds)}
+					ORDER BY comment_reaction.createdAt ASC, comment_reaction.rowid ASC
+				`
+		) as {
 			commentId: string;
 			emoji: string;
 			userId: string;
@@ -77,7 +99,7 @@ export const findComments = base
 		}[];
 
 		const byComment = new Map<string, Map<string, CommentReaction>>();
-		for (const row of rows) {
+		for (const row of reactionRows) {
 			const reactions = byComment.get(row.commentId) ?? new Map();
 			const reaction: CommentReaction = reactions.get(row.emoji) ?? {
 				emoji: row.emoji,
@@ -93,10 +115,13 @@ export const findComments = base
 			byComment.set(row.commentId, reactions);
 		}
 
-		return comments.map((comment) => ({
-			...comment,
-			reactions: [...(byComment.get(comment.id)?.values() ?? [])],
-		}));
+		return {
+			items: page.items.map((comment) => ({
+				...comment,
+				reactions: [...(byComment.get(comment.id)?.values() ?? [])],
+			})),
+			next: page.next,
+		};
 	});
 
 // Reactions are limited to a small fixed set (DEFAULTS.REACTION_EMOJIS), which keeps

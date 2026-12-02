@@ -60,7 +60,7 @@ let issueId: string;
 let commentId: string;
 
 async function reactionsOn(id: string, as: User = member) {
-	const comments = await as.client.comments.find({ issueId });
+	const comments = (await as.client.comments.find({ issueId })).items;
 	return first(comments.filter((comment) => comment.id === id)).reactions;
 }
 

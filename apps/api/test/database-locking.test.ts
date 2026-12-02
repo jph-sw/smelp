@@ -92,7 +92,7 @@ describe("when the database is busy", () => {
 		);
 		expect(rejections(results)).toEqual([]);
 
-		const issues = await owner.client.issues.find({ projectId });
+		const issues = (await owner.client.issues.find({ projectId })).items;
 		const created = issues.filter((i) => i.title.startsWith("parallel "));
 		expect(created.length).toBe(30);
 		// Every item got its own number.
@@ -100,7 +100,7 @@ describe("when the database is busy", () => {
 	});
 
 	test("items created at once, here and in another process, get consecutive numbers", async () => {
-		const before = (await owner.client.issues.find({ projectId })).length;
+		const before = (await owner.client.issues.find({ projectId })).items.length;
 		const other = Bun.spawn(
 			[
 				"bun",
@@ -132,7 +132,7 @@ describe("when the database is busy", () => {
 
 		expect(rejections(here)).toEqual([]);
 		expect(JSON.parse(rest.trim().split("\n").at(-1) ?? "null")).toEqual([]);
-		const numbers = (await owner.client.issues.find({ projectId }))
+		const numbers = (await owner.client.issues.find({ projectId })).items
 			.map((issue) => Number(issue.id.split("-")[1]))
 			.sort((a, b) => a - b)
 			.slice(before);

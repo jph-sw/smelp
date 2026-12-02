@@ -362,7 +362,8 @@ describe("work items in modules", () => {
 		expect(cleared.moduleId).toBeNull();
 		expect((await member.client.modules.get({ id })).progress.total).toBe(3);
 
-		const listed = await member.client.issues.find({ projectId: PROJECT });
+		const listed = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		expect(
 			listed.filter((item) => item.moduleId === id).map((item) => item.id),
 		).not.toContain(doing.id);

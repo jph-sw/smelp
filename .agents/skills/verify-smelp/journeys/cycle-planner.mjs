@@ -99,7 +99,7 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 	await page.reload();
 	await planned.getByRole("link", { name: name("Charlie") }).waitFor();
 	expect((await planned.getByRole("listitem").count()) === 3, "three items stay planned after the reload");
-	const stored = await rpc("issues/find", { projectId: seed.projectId });
+	const { items: stored } = await rpc("issues/find", { projectId: seed.projectId });
 	const cycleOf = (id) => stored.find((i) => i.id === id)?.cycleId ?? null;
 	expect(["Alpha", "Bravo", "Charlie"].every((t) => cycleOf(ids[t]) === cycle.id), "Alpha, Bravo and Charlie are stored in the cycle");
 	expect(cycleOf(ids.Delta) === null, "Delta is stored in no cycle");
