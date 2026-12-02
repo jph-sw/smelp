@@ -414,12 +414,16 @@ export const WorkItemKeys = Extension.create<{
 	},
 });
 
+// Without `markdown`, the editor neither reads nor writes Markdown itself, and
+// skips making its own parser: its content comes from parseMarkdown.
 export function richTextExtensions({
 	placeholder,
 	mentionLookup,
+	markdown = true,
 }: {
 	placeholder?: string;
 	mentionLookup?: MentionLookup;
+	markdown?: boolean;
 } = {}): AnyExtension[] {
 	return [
 		StarterKit.configure({
@@ -448,7 +452,7 @@ export function richTextExtensions({
 		AttachmentImage,
 		Mention.configure(mentionLookup ? { lookup: mentionLookup } : {}),
 		Placeholder.configure({ placeholder: placeholder ?? "" }),
-		Markdown.configure({ marked: htmlAsTextMarked() }),
+		...(markdown ? [Markdown.configure({ marked: htmlAsTextMarked() })] : []),
 	];
 }
 

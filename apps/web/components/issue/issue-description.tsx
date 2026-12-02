@@ -1,4 +1,5 @@
 import { RichTextEditor } from "../rich-text/rich-text-editor";
+import { RichTextView } from "../rich-text/rich-text-view";
 
 // Edited in place, like the title: leaving it saves, and Escape throws the edit
 // away. Uploads go to this work item.
@@ -15,7 +16,7 @@ export function IssueDescription({
 }) {
 	if (!canWrite) {
 		return value ? (
-			<RichTextEditor value={value} editable={false} aria-label="Description" />
+			<RichTextView value={value} aria-label="Description" />
 		) : (
 			<p className="text-sm text-muted-foreground">No description.</p>
 		);

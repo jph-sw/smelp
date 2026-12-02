@@ -1,14 +1,10 @@
 import type { ProjectMember } from "@smelp/db";
-import {
-	keepPreviousData,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, type UseEditorOptions, useEditor } from "@tiptap/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDebounce } from "#/hooks/use-debounce";
 import { attachmentUrl } from "#/lib/attachment-url";
 import {
@@ -16,7 +12,6 @@ import {
 	attachmentLimitsQueryOptions,
 	attachmentsQueryOptions,
 	uploadAttachment,
-	workItemKeyLinksQueryOptions,
 } from "#/lib/data/issue";
 import { toastError } from "#/lib/errors";
 import { cn } from "#/lib/utils";
@@ -36,13 +31,11 @@ import {
 	SlashMenu,
 	slashCommands,
 } from "./slash-menu";
+import { useWorkItemKeyLinks } from "./work-item-key-links";
 
 // Keep in sync with INLINE_TYPES in apps/api/src/lib/attachments.ts: other files
 // download instead of showing, so they go in as a link.
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
-// Keep in sync with RESOLVE_KEYS_LIMIT in apps/api/src/routes/issues.ts.
-const MAX_RESOLVED_KEYS = 100;
 
 const isModEnter = (event: KeyboardEvent) =>
 	event.key === "Enter" && (event.metaKey || event.ctrlKey);
@@ -59,7 +52,7 @@ function findUpload(editor: Editor, uploadId: string) {
 	return found;
 }
 
-// Edits a Markdown string as rich text. Read-only with `editable={false}`.
+// Edits a Markdown string as rich text. Read-only text uses RichTextView.
 //
 // With `onCommit`, it edits in place: leaving it or Ctrl+Enter hands back the
 // Markdown when it changed, and Escape goes back to the last committed value.
@@ -76,7 +69,6 @@ function findUpload(editor: Editor, uploadId: string) {
 // may comment but not attach files.
 export function RichTextEditor({
 	value,
-	editable = true,
 	issueId,
 	canUpload = true,
 	placeholder,
@@ -90,7 +82,6 @@ export function RichTextEditor({
 	...aria
 }: {
 	value: string;
-	editable?: boolean;
 	issueId?: string;
 	canUpload?: boolean;
 	placeholder?: string;
@@ -117,19 +108,7 @@ export function RichTextEditor({
 	const router = useRouter({ warn: false });
 
 	const [workItemKeys, setWorkItemKeys] = useState<string[]>([]);
-	const debouncedKeys = useDebounce(workItemKeys, 300);
-	// Only typing needs the wait: read-only text shows its links right away.
-	const keysToResolve = editable ? debouncedKeys : workItemKeys;
-	const { data: keyLinks } = useQuery({
-		...workItemKeyLinksQueryOptions({
-			keys: keysToResolve.slice(0, MAX_RESOLVED_KEYS),
-		}),
-		placeholderData: keepPreviousData,
-	});
-	const keyLinksById = useMemo(
-		() => new Map(keyLinks?.map((link) => [link.id, link])),
-		[keyLinks],
-	);
+	const keyLinksById = useWorkItemKeyLinks(useDebounce(workItemKeys, 300));
 
 	// The editor is made once, so its handlers read these through a ref.
 	const latest = useRef({
@@ -270,7 +249,6 @@ export function RichTextEditor({
 	const editorRef = useRef<Editor | null>(null);
 	const [options] = useState(
 		(): UseEditorOptions => ({
-			editable,
 			autofocus: autoFocus && "end",
 			content: parseMarkdown(value),
 			extensions: [
@@ -317,14 +295,12 @@ export function RichTextEditor({
 				}),
 			],
 			editorProps: {
-				attributes: editable
-					? {
-							role: "textbox",
-							"aria-multiline": "true",
-							...aria,
-							class: "rich-text min-h-24 outline-none",
-						}
-					: { role: "group", ...aria, class: "rich-text" },
+				attributes: {
+					role: "textbox",
+					"aria-multiline": "true",
+					...aria,
+					class: "rich-text min-h-24 outline-none",
+				},
 				// ProseMirror marks every Escape as handled, which hides it from a
 				// dialog around the editor. Without a use for it here, it passes by.
 				handleDOMEvents: {
@@ -372,10 +348,9 @@ export function RichTextEditor({
 					return false;
 				},
 				// A plain click places the caret, so a link opens with Ctrl or Cmd.
-				// Read-only, the browser follows the link itself.
-				handleClick: (view, _pos, event) => {
+				handleClick: (_view, _pos, event) => {
 					const link = (event.target as HTMLElement).closest("a[href]");
-					if (!view.editable || !link || !(event.metaKey || event.ctrlKey)) {
+					if (!link || !(event.metaKey || event.ctrlKey)) {
 						return false;
 					}
 					window.open(
@@ -440,9 +415,9 @@ export function RichTextEditor({
 	}, [editor, value]);
 
 	useEffect(() => {
-		if (!editor || editor.isDestroyed || !keyLinks) return;
+		if (!editor || editor.isDestroyed || keyLinksById.size === 0) return;
 		refreshWorkItemKeyLinks(editor.view);
-	}, [editor, keyLinks]);
+	}, [editor, keyLinksById]);
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: listens for focus leaving the editor and its link field, which bubbles here
@@ -462,8 +437,8 @@ export function RichTextEditor({
 			}}
 		>
 			<EditorContent editor={editor} />
-			{editor && editable && <SlashMenu editor={editor} store={store} />}
-			{issueId && canUpload && editable && (
+			{editor && <SlashMenu editor={editor} store={store} />}
+			{issueId && canUpload && (
 				<input
 					ref={picker}
 					type="file"

@@ -19,6 +19,7 @@ import { SubItems } from "#/components/issue/sub-items";
 import { WatchToggle } from "#/components/issue/watch-toggle";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { ProjectHeader } from "#/components/project/project-header";
+import { WorkItemKeyLinksProvider } from "#/components/rich-text/work-item-key-links";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -28,6 +29,7 @@ import {
 	BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb";
 import { Textarea } from "#/components/ui/textarea";
+import { useMediaQuery } from "#/hooks/use-media-query";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { recallBoardSearch } from "#/lib/board-filters";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
@@ -190,6 +192,9 @@ function RouteComponent() {
 		isArchived,
 	} = useProjectAccess(issue.projectId);
 	const isPublic = useWorkspaceViewer().mode === "public";
+	// The properties sit beside the content from Tailwind's lg breakpoint, and
+	// between its sections below it.
+	const wide = useMediaQuery("(min-width: 64rem)");
 
 	// Opening an item reads its notification.
 	useEffect(() => {
@@ -280,6 +285,21 @@ function RouteComponent() {
 		(item) => !descendants.has(item.id),
 	);
 	const parent = projectIssues.find((item) => item.id === issue.parentId);
+	const properties = (
+		<IssueProperties
+			issue={issue}
+			workspaceId={workspaceId}
+			states={states}
+			members={members}
+			canWrite={canWrite}
+			canManage={canManage}
+			parentOptions={parentOptions}
+			modules={modules}
+			cycles={cycles}
+			labels={labels}
+			onUpdate={update}
+		/>
+	);
 
 	return (
 		<div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
@@ -329,110 +349,88 @@ function RouteComponent() {
 				</Breadcrumb>
 			</div>
 			{isArchived && <ArchivedBanner className="mx-4 mt-3 sm:mx-5" />}
-			<div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-				<div className="relative min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-9 lg:overflow-y-auto">
-					<div className="space-y-3">
-						<div className="flex items-center gap-1.5 text-sm font-medium text-foreground/60">
-							<IssueTypeIcon type={issue.type} />
-							{issue.id}
-							<CopyItemMenu
-								workspaceId={workspaceId}
-								issueId={issue.id}
-								title={issue.title}
-							/>
-							{!isPublic && <WatchToggle issueId={issue.id} />}
-						</div>
-						<h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
-							{canWrite ? (
-								<EditableText
-									key={`${issue.id}-title`}
-									label="Title"
-									value={issue.title}
-									singleLine
-									required
-									className="-ml-1 text-xl font-semibold md:text-xl"
-									onSave={(title) => update({ title })}
+			<WorkItemKeyLinksProvider>
+				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+					<div className="relative min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-9 lg:overflow-y-auto">
+						<div className="space-y-3">
+							<div className="flex items-center gap-1.5 text-sm font-medium text-foreground/60">
+								<IssueTypeIcon type={issue.type} />
+								{issue.id}
+								<CopyItemMenu
+									workspaceId={workspaceId}
+									issueId={issue.id}
+									title={issue.title}
 								/>
-							) : (
-								issue.title
-							)}
-						</h1>
-						<IssueDescription
-							key={`${issue.id}-description`}
-							issueId={issue.id}
-							value={issue.description}
-							canWrite={canWrite}
-							onSave={(description) => update({ description })}
-						/>
-					</div>
-					<SubItems
-						issue={issue}
-						workspaceId={workspaceId}
-						issues={projectIssues}
-						states={states}
-						canWrite={canWrite}
-					/>
-					<div className="border-b lg:hidden">
-						<IssueProperties
+								{!isPublic && <WatchToggle issueId={issue.id} />}
+							</div>
+							<h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
+								{canWrite ? (
+									<EditableText
+										key={`${issue.id}-title`}
+										label="Title"
+										value={issue.title}
+										singleLine
+										required
+										className="-ml-1 text-xl font-semibold md:text-xl"
+										onSave={(title) => update({ title })}
+									/>
+								) : (
+									issue.title
+								)}
+							</h1>
+							<IssueDescription
+								key={`${issue.id}-description`}
+								issueId={issue.id}
+								value={issue.description}
+								canWrite={canWrite}
+								onSave={(description) => update({ description })}
+							/>
+						</div>
+						<SubItems
 							issue={issue}
 							workspaceId={workspaceId}
+							issues={projectIssues}
 							states={states}
-							members={members}
+							canWrite={canWrite}
+						/>
+						{!wide && <div className="border-b">{properties}</div>}
+						<IssueRelations
+							key={`${issue.id}-relations`}
+							issueId={issue.id}
+							workspaceId={workspaceId}
+							canWrite={canWrite}
+						/>
+						<IssueLinks
+							key={`${issue.id}-links`}
+							issueId={issue.id}
+							canWrite={canWrite}
+						/>
+						<IssueAttachments
+							issueId={issue.id}
+							userId={user?.id}
 							canWrite={canWrite}
 							canManage={canManage}
-							parentOptions={parentOptions}
-							modules={modules}
-							cycles={cycles}
-							labels={labels}
-							onUpdate={update}
+						/>
+						<IssueActivity
+							key={issue.id}
+							issueId={issue.id}
+							userId={user?.id}
+							states={states}
+							members={members}
+							canManage={canManage}
+							canWrite={canWrite}
+							readOnly={!canComment}
+							join={canJoin ? { onJoin: () => join(), isJoining } : undefined}
+							targetCommentId={targetCommentId}
 						/>
 					</div>
-					<IssueRelations
-						key={`${issue.id}-relations`}
-						issueId={issue.id}
-						workspaceId={workspaceId}
-						canWrite={canWrite}
-					/>
-					<IssueLinks
-						key={`${issue.id}-links`}
-						issueId={issue.id}
-						canWrite={canWrite}
-					/>
-					<IssueAttachments
-						issueId={issue.id}
-						userId={user?.id}
-						canWrite={canWrite}
-						canManage={canManage}
-					/>
-					<IssueActivity
-						key={issue.id}
-						issueId={issue.id}
-						userId={user?.id}
-						states={states}
-						members={members}
-						canManage={canManage}
-						canWrite={canWrite}
-						readOnly={!canComment}
-						join={canJoin ? { onJoin: () => join(), isJoining } : undefined}
-						targetCommentId={targetCommentId}
-					/>
+					{wide && (
+						<aside className="relative w-80 shrink-0 overflow-y-auto border-l xl:w-96">
+							{properties}
+						</aside>
+					)}
 				</div>
-				<aside className="relative hidden w-80 shrink-0 overflow-y-auto border-l lg:block xl:w-96">
-					<IssueProperties
-						issue={issue}
-						workspaceId={workspaceId}
-						states={states}
-						members={members}
-						canWrite={canWrite}
-						canManage={canManage}
-						parentOptions={parentOptions}
-						modules={modules}
-						cycles={cycles}
-						labels={labels}
-						onUpdate={update}
-					/>
-				</aside>
-			</div>
+			</WorkItemKeyLinksProvider>
 		</div>
 	);
 }

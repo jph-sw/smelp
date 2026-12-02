@@ -13,6 +13,7 @@ import type { ReactionEmoji } from "#/lib/reactions";
 import { formatDate, formatRelativeTime, initials } from "#/lib/utils";
 import { copyToClipboard } from "../copy-link";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
+import { RichTextView } from "../rich-text/rich-text-view";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -249,9 +250,8 @@ export function CommentItem({
 						</div>
 					</form>
 				) : (
-					<RichTextEditor
+					<RichTextView
 						value={comment.body}
-						editable={false}
 						mentions={{ members, currentUserId }}
 						aria-label={`Comment by ${comment.authorName ?? "a former member"}`}
 					/>
