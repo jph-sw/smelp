@@ -101,12 +101,7 @@ describe("editing a work item", () => {
 
 	test("a save the server refuses puts the old title back and says so", async () => {
 		serve({
-			// A reply in the same tick leaves the rejected title in the field:
-			// SMELP-186.
-			"issue/update": async () => {
-				await new Promise((r) => setTimeout(r, 50));
-				return new RpcError(403, "FORBIDDEN", "Not allowed");
-			},
+			"issue/update": async () => new RpcError(403, "FORBIDDEN", "Not allowed"),
 		});
 		const { user } = await openItem();
 		await user.clear(title());

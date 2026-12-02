@@ -113,7 +113,10 @@ function EditableText({
 	className?: string;
 	singleLine?: boolean;
 	required?: boolean;
-	onSave: (value: string) => void;
+	// `revert` puts `value` back in the field. Call it when the save fails: a
+	// failure in the same tick as the optimistic update leaves `value` unchanged,
+	// so the effect below never fires.
+	onSave: (value: string, revert: () => void) => void;
 }) {
 	const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -141,7 +144,12 @@ function EditableText({
 					event.target.value = value;
 					return;
 				}
-				if (next !== value) onSave(next);
+				if (next !== value) {
+					const field = event.target;
+					onSave(next, () => {
+						if (document.activeElement !== field) field.value = value;
+					});
+				}
 			}}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {
@@ -372,7 +380,9 @@ function RouteComponent() {
 										singleLine
 										required
 										className="-ml-1 text-xl font-semibold md:text-xl"
-										onSave={(title) => update({ title })}
+										onSave={(title, revert) =>
+											update({ title }, { onError: revert })
+										}
 									/>
 								) : (
 									issue.title
