@@ -237,6 +237,7 @@ describe("calling the API with a token", () => {
 				}),
 				body,
 			}),
+			"198.18.9.1",
 		);
 		expect(uploaded.status).toBe(201);
 		const { id, uploaderId } = (await uploaded.json()) as {

@@ -102,6 +102,7 @@ async function upload(user: User, file: File, issueId: string) {
 			headers,
 			body: bytes,
 		}),
+		"198.51.100.32",
 	);
 	expect(response.status).toBe(201);
 	return (await response.json()) as { id: string };

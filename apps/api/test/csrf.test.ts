@@ -171,6 +171,7 @@ describe("uploads to /api/attachments", () => {
 				},
 				body,
 			}),
+			"198.51.100.31",
 		);
 	}
 

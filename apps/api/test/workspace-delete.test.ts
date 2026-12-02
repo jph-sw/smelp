@@ -76,6 +76,7 @@ async function upload(user: User, issueId: string, content: string) {
 			headers,
 			body,
 		}),
+		"198.51.100.33",
 	);
 	expect(response.status).toBe(201);
 	const { id } = (await response.json()) as { id: string };

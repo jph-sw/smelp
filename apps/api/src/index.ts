@@ -13,6 +13,7 @@ import {
 } from "./lib/attachments";
 import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
+import { clientIp as clientIpFrom } from "./lib/client-ip";
 import { githubWebhookResponse } from "./lib/github-webhook";
 import { statusResponse } from "./lib/health";
 import { logMailStatus } from "./lib/mail";
@@ -59,15 +60,8 @@ function bunRequestHandler<T extends Context>(
 
 export type { AppRouter } from "./router";
 
-// Only trust X-Forwarded-For behind a proxy that sets it; otherwise anyone can
-// spoof it. A trusted proxy appends the address it saw, so the last entry is real.
-function clientIp(request: Request): string {
-	if (process.env.TRUST_PROXY === "true") {
-		const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1);
-		if (forwarded) return forwarded.trim();
-	}
-	return server.requestIP(request)?.address ?? "unknown";
-}
+const clientIp = (request: Request): string =>
+	clientIpFrom(request, server.requestIP(request)?.address);
 
 const rpcRouteHandler = bunRequestHandler(handler, (request) => ({
 	prefix: "/rpc",
@@ -109,7 +103,8 @@ const server = Bun.serve({
 		"/api/auth/oidc/start": (request) => oidcStart(request, clientIp(request)),
 		"/api/auth/oidc/callback": (request) =>
 			oidcCallback(request, clientIp(request)),
-		"/api/attachments": (request) => uploadAttachment(request),
+		"/api/attachments": (request) =>
+			uploadAttachment(request, clientIp(request)),
 		"/api/attachments/:id": (request) =>
 			attachmentResponse(request.headers, request.params.id, request.method),
 		"/api/avatars/:userId": (request) =>

@@ -67,6 +67,8 @@ async function addMember(spaceId: string, userId: string, role: string) {
 	})}`;
 }
 
+const IP = "198.51.100.12";
+
 // Sends what a browser would: a multipart body with its size, and the header the web
 // app adds.
 async function upload(
@@ -95,6 +97,7 @@ async function upload(
 			headers,
 			body: bytes,
 		}),
+		IP,
 	);
 }
 
@@ -293,7 +296,7 @@ describe("uploading", () => {
 			{ "content-length": String(1024 * 1024 * 1024) },
 			streamOf(1, 1),
 		);
-		expect((await uploadAttachment(request)).status).toBe(413);
+		expect((await uploadAttachment(request, IP)).status).toBe(413);
 	});
 
 	test("refuses a body that doesn't say its size, instead of buffering it", async () => {
@@ -301,6 +304,7 @@ describe("uploading", () => {
 		try {
 			const response = await uploadAttachment(
 				streamingRequest({}, streamOf(80, 64 * 1024)),
+				IP,
 			);
 			expect(response.status).toBe(411);
 		} finally {
@@ -314,6 +318,7 @@ describe("uploading", () => {
 		try {
 			const response = await uploadAttachment(
 				streamingRequest({ "content-length": "100" }, streamOf(80, 64 * 1024)),
+				IP,
 			);
 			expect(response.status).toBe(413);
 		} finally {

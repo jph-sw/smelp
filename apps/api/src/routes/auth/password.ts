@@ -9,7 +9,7 @@ import {
 	findUsablePasswordReset,
 } from "../../lib/password-reset";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
-import { hashSecretToken } from "../../lib/tokens";
+import { hashSecretToken, SecretTokenInput } from "../../lib/tokens";
 import { base } from "../../orpc";
 import { clearSignInAttempts } from "./signin";
 
@@ -19,6 +19,7 @@ const utils = new Utils();
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 const resetsByIp = new RateLimiter(20, FIFTEEN_MINUTES);
+const previewsByIp = new RateLimiter(60, FIFTEEN_MINUTES);
 const changesByUser = new RateLimiter(10, FIFTEEN_MINUTES);
 
 const ONE_HOUR = 60 * 60 * 1000;
@@ -71,15 +72,16 @@ export const requestPasswordReset = base
 
 // Public: holding the link is the proof. It only confirms which account it's for.
 export const previewPasswordReset = base
-	.input(v.object({ token: v.string() }))
-	.handler(async ({ input }) => {
+	.input(v.object({ token: SecretTokenInput }))
+	.handler(async ({ input, context }) => {
+		enforceRateLimit(previewsByIp, context.ip);
 		const reset = await findUsablePasswordReset(input.token);
 		if (!reset) throw invalidLink();
 		return { email: reset.email };
 	});
 
 export const resetPassword = base
-	.input(v.object({ token: v.string(), newPassword: NewPassword }))
+	.input(v.object({ token: SecretTokenInput, newPassword: NewPassword }))
 	.handler(async ({ input, context }) => {
 		enforceRateLimit(resetsByIp, context.ip);
 

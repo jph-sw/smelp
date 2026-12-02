@@ -12,6 +12,7 @@ import {
 } from "./access";
 import { detectImageType } from "./avatars";
 import { STORAGE_KEY } from "./backup";
+import { RateLimiter } from "./rate-limit";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -23,6 +24,9 @@ const MAX_NAME_LENGTH = 200;
 // A file without a row this old is left over from a crash or a race, since a
 // finished upload gets its row within moments.
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
+
+// Each upload can write up to the file limit to disk.
+const uploadsByIp = new RateLimiter(120, 15 * 60 * 1000);
 // Header the web app sends with an upload. A page on another site can't add it
 // without a CORS preflight, which this route never approves.
 export const UPLOAD_HEADER = "x-smelp-upload";
@@ -176,9 +180,17 @@ function failure(error: unknown) {
 	throw error;
 }
 
-export async function uploadAttachment(request: Request) {
+export async function uploadAttachment(request: Request, ip: string) {
 	try {
 		if (request.method !== "POST") return fail(405, "Method not allowed");
+
+		const { allowed, retryAfterSeconds } = uploadsByIp.consume(ip);
+		if (!allowed) {
+			return new Response("Too many uploads. Try again later.", {
+				status: 429,
+				headers: { "Retry-After": String(retryAfterSeconds) },
+			});
+		}
 
 		if (request.headers.get(UPLOAD_HEADER) !== "1") {
 			return fail(403, "Uploads must come from the smelp web app");

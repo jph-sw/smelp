@@ -15,6 +15,7 @@ import {
 } from "../../lib/invites";
 import { isMailEnabled } from "../../lib/mail";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
+import { SecretTokenInput } from "../../lib/tokens";
 import { base } from "../../orpc";
 
 const auth = new Auth();
@@ -28,7 +29,7 @@ const Params = v.object({
 	fullName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
 	displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
 	password: v.pipe(v.string(), v.minLength(10), v.maxLength(64)),
-	inviteToken: v.optional(v.string()),
+	inviteToken: v.optional(SecretTokenInput),
 });
 
 export const signUp = base.input(Params).handler(async ({ input, context }) => {
