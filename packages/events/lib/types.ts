@@ -55,6 +55,7 @@ export type ProjectChange =
 	| "icon"
 	| "access"
 	| "boardOpensOnCurrentCycle"
+	| "intake"
 	| "lead"
 	| "defaultAssignee";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";

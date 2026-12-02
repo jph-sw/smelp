@@ -27,6 +27,7 @@ const project = (fields: Record<string, unknown> = {}) => ({
 	archivedAt: null,
 	workspaceId: "team",
 	boardOpensOnCurrentCycle: 0,
+	intake: 0,
 	background: null,
 	...fields,
 });

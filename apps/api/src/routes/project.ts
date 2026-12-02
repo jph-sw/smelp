@@ -78,6 +78,7 @@ export const createProject = base
 			archivedBy: null,
 			backgroundImage: null,
 			boardOpensOnCurrentCycle: 0,
+			intake: 0,
 		};
 
 		const project_counter: tables["project_counter"] = {
@@ -185,6 +186,7 @@ export const updateProject = base
 			icon: v.optional(v.string()),
 			access: v.optional(v.picklist(["public", "private"])),
 			boardOpensOnCurrentCycle: v.optional(v.boolean()),
+			intake: v.optional(v.boolean()),
 			leadUserId: v.optional(v.nullable(NonEmpty)),
 			defaultAssigneeUserId: v.optional(v.nullable(NonEmpty)),
 		}),
@@ -207,6 +209,8 @@ export const updateProject = base
 					: input.boardOpensOnCurrentCycle
 						? 1
 						: 0,
+			intake:
+				input.intake === undefined ? project.intake : input.intake ? 1 : 0,
 		};
 		const lead =
 			input.leadUserId === undefined ? project.leadUserId : input.leadUserId;
@@ -233,6 +237,7 @@ export const updateProject = base
 				icon = ${next.icon},
 				access = ${next.access},
 				boardOpensOnCurrentCycle = ${next.boardOpensOnCurrentCycle},
+				intake = ${next.intake},
 				leadUserId = CASE WHEN ${setLead} = 1 THEN ${lead} ELSE leadUserId END,
 				defaultAssigneeUserId = CASE WHEN ${setDefaultAssignee} = 1
 					THEN ${defaultAssignee} ELSE defaultAssigneeUserId END,

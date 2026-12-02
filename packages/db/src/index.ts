@@ -30,6 +30,7 @@ import type {
 	project_github_repo,
 } from "../types/tables/github";
 import type { import_record } from "../types/tables/import_record";
+import type { intake_report } from "../types/tables/intake_report";
 import {
 	ISSUE_PRIORITIES,
 	ISSUE_TYPES,
@@ -261,6 +262,7 @@ export type tables = {
 	label: label;
 	issue_label: issue_label;
 	saved_view: saved_view;
+	intake_report: intake_report;
 };
 
 export const DEFAULTS = {
