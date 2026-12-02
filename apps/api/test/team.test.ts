@@ -143,6 +143,57 @@ describe("removing a workspace member", () => {
 		expect(after.title).toBe("Theirs");
 	});
 
+	test("clears their module leads across the workspace and keeps modules in other workspaces", async () => {
+		await addMember(projectId, member.id, "member");
+		const memberModule = await owner.client.modules.create({
+			projectId,
+			name: "Core",
+			leadId: member.id,
+		});
+		const ownerModule = await owner.client.modules.create({
+			projectId,
+			name: "Other",
+			leadId: owner.id,
+		});
+
+		const otherWorkspace = await owner.client.workspace.create({
+			name: `Elsewhere ${counter}`,
+		});
+		await addMember(otherWorkspace.id, member.id, "member");
+		counter += 1;
+		const otherProjectId = `W${counter % 9999}`;
+		await owner.client.project.create({
+			id: otherProjectId,
+			name: `Project ${otherProjectId}`,
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: otherWorkspace.id,
+		});
+		await addMember(otherProjectId, member.id, "member");
+		const elsewhereModule = await owner.client.modules.create({
+			projectId: otherProjectId,
+			name: "Elsewhere",
+			leadId: member.id,
+		});
+
+		await owner.client.workspaceMembers.remove({
+			workspaceId,
+			memberId: await idOf(member.id),
+		});
+
+		const leadOf = async (id: string) =>
+			(
+				(await sql`SELECT leadId FROM module WHERE id = ${id}`)[0] as {
+					leadId: string | null;
+				}
+			).leadId;
+
+		expect(await leadOf(memberModule?.id ?? "")).toBeNull();
+		expect(await leadOf(ownerModule?.id ?? "")).toBe(owner.id);
+		expect(await leadOf(elsewhereModule?.id ?? "")).toBe(member.id);
+	});
+
 	test("cancels invite links they created", async () => {
 		const { token } = await admin2.client.workspaceInvites.create({
 			workspaceId,
