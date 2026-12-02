@@ -1,4 +1,4 @@
-import { Auth } from "@smelp/auth";
+import { roleHasPermission } from "@smelp/auth";
 import { DB, type tables, Utils } from "@smelp/db";
 import type { DomainEvent, DomainEventType } from "@smelp/events";
 import { eventBus } from "@smelp/events";
@@ -8,7 +8,6 @@ import { RateLimiter } from "./rate-limit";
 import { watcherIds } from "./watchers";
 
 const sql = new DB().sqlite;
-const auth = new Auth();
 const utils = new Utils();
 
 type NotificationType = tables["notification"]["type"];
@@ -98,22 +97,46 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 	],
 };
 
+type Recipient = Pick<tables["auth_user"], "id" | "email" | "notifyByEmail">;
+
+// The ones who can read the project, in one query however many are asked about.
 // Needs a place in the workspace as well as in the project, so an instance admin
 // who isn't in a workspace isn't told about what happens there.
-async function canRead(userId: string, projectId: string) {
-	const project = (
-		await sql`SELECT spaceId, workspaceId FROM project WHERE id = ${projectId}`
-	)[0] as Pick<tables["project"], "spaceId" | "workspaceId"> | undefined;
-	if (!project) return false;
-	const workspace = (
-		await sql`SELECT spaceId FROM workspace WHERE id = ${project.workspaceId}`
-	)[0] as Pick<tables["workspace"], "spaceId"> | undefined;
-	if (!workspace) return false;
-	const inWorkspace = (
-		await sql`SELECT 1 AS found FROM auth_space_member WHERE spaceId = ${workspace.spaceId} AND userId = ${userId}`
-	)[0];
-	if (!inWorkspace) return false;
-	return auth.userHasPermission(userId, project.spaceId, "space:read");
+async function readers(userIds: string[], projectId: string) {
+	if (userIds.length === 0) return [];
+	const rows = (await sql`
+		SELECT
+			u.id,
+			u.email,
+			u.notifyByEmail,
+			u.role AS instanceRole,
+			projectMember.role AS projectRole
+		FROM auth_user u
+		JOIN project p ON p.id = ${projectId}
+		JOIN workspace w ON w.id = p.workspaceId
+		JOIN auth_space_member workspaceMember
+			ON workspaceMember.spaceId = w.spaceId AND workspaceMember.userId = u.id
+		LEFT JOIN auth_space_member projectMember
+			ON projectMember.spaceId = p.spaceId AND projectMember.userId = u.id
+		WHERE u.id IN ${sql(userIds)}
+	`) as (Recipient & {
+		instanceRole: tables["auth_user"]["role"];
+		projectRole: tables["auth_space_member"]["role"] | null;
+	})[];
+	return rows
+		.filter(
+			(row) =>
+				row.instanceRole === "admin" ||
+				(row.projectRole !== null &&
+					roleHasPermission(row.projectRole, "space:read")),
+		)
+		.map(
+			({ id, email, notifyByEmail }): Recipient => ({
+				id,
+				email,
+				notifyByEmail,
+			}),
+		);
 }
 
 function describe(type: NotificationType, actorName: string, title: string) {
@@ -141,6 +164,9 @@ export async function notificationsIdle() {
 	while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
 }
 
+// Each statement stays well under SQLite's limit on bound values.
+const ROWS_PER_INSERT = 1000;
+
 async function notify(event: DomainEvent) {
 	const rule = RULES[event.type] as
 		| ((event: DomainEvent) => Promise<Draft[]>)
@@ -148,62 +174,76 @@ async function notify(event: DomainEvent) {
 	if (!rule) return;
 
 	const drafts = await rule(event);
-	const told = new Set<string>();
 	const actor = (
 		await sql`SELECT displayName FROM auth_user WHERE id = ${event.actorId}`
 	)[0] as Pick<tables["auth_user"], "displayName"> | undefined;
 	const actorName = actor?.displayName ?? "Someone";
 
+	// Nobody hears about their own action, and nobody twice for one event.
+	const told = new Set([event.actorId]);
+	const deliveries: { draft: Draft; recipients: Recipient[] }[] = [];
 	for (const draft of drafts) {
-		for (const userId of draft.userIds) {
-			// Nobody hears about their own action, and nobody twice for one event.
-			if (userId === event.actorId || told.has(userId)) continue;
-			told.add(userId);
-			if (!(await canRead(userId, draft.projectId))) continue;
+		const userIds = [...new Set(draft.userIds)].filter((id) => !told.has(id));
+		for (const id of userIds) told.add(id);
+		const recipients = await readers(userIds, draft.projectId);
+		if (recipients.length > 0) deliveries.push({ draft, recipients });
+	}
 
-			// One row per person per item. A newer event refreshes it and makes it
-			// unread again, and an unread row keeps the stronger of the two reasons,
-			// along with who gave it and the comment it is about.
-			await sql`
-				INSERT INTO notification (
-					id, userId, workspaceId, type, actorId, issueId, projectId,
-					commentId, title, createdAt, readAt
-				) VALUES (
-					${crypto.randomUUID()}, ${userId}, ${event.workspaceId}, ${draft.type},
-					${event.actorId}, ${draft.issueId}, ${draft.projectId},
-					${draft.commentId}, ${draft.title}, ${Date.now()}, NULL
-				)
-				ON CONFLICT (userId, issueId) DO UPDATE SET
-					type = CASE
-						WHEN notification.readAt IS NULL AND (
-							CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) > (
-							CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) THEN notification.type
-						ELSE excluded.type
-					END,
-					actorId = CASE
-						WHEN notification.readAt IS NULL AND (
-							CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) > (
-							CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) THEN notification.actorId
-						ELSE excluded.actorId
-					END,
-					commentId = CASE
-						WHEN notification.readAt IS NULL AND (
-							CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) > (
-							CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
-						) THEN notification.commentId
-						ELSE excluded.commentId
-					END,
-					title = excluded.title,
-					createdAt = excluded.createdAt,
-					readAt = NULL
-			`;
-			track(emailAbout(userId, draft, event, actorName));
-		}
+	const now = Date.now();
+	const rows = deliveries.flatMap(({ draft, recipients }) =>
+		recipients.map((recipient) => ({
+			id: crypto.randomUUID(),
+			userId: recipient.id,
+			workspaceId: event.workspaceId,
+			type: draft.type,
+			actorId: event.actorId,
+			issueId: draft.issueId,
+			projectId: draft.projectId,
+			commentId: draft.commentId,
+			title: draft.title,
+			createdAt: now,
+			readAt: null,
+		})),
+	);
+	// One row per person per item. A newer event refreshes it and makes it
+	// unread again, and an unread row keeps the stronger of the two reasons,
+	// along with who gave it and the comment it is about.
+	for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
+		await sql`
+			INSERT INTO notification ${sql(rows.slice(i, i + ROWS_PER_INSERT))}
+			ON CONFLICT (userId, issueId) DO UPDATE SET
+				type = CASE
+					WHEN notification.readAt IS NULL AND (
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) > (
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) THEN notification.type
+					ELSE excluded.type
+				END,
+				actorId = CASE
+					WHEN notification.readAt IS NULL AND (
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) > (
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) THEN notification.actorId
+					ELSE excluded.actorId
+				END,
+				commentId = CASE
+					WHEN notification.readAt IS NULL AND (
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) > (
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) THEN notification.commentId
+					ELSE excluded.commentId
+				END,
+				title = excluded.title,
+				createdAt = excluded.createdAt,
+				readAt = NULL
+		`;
+	}
+
+	for (const { draft, recipients } of deliveries) {
+		track(emailAbout(recipients, draft, event, actorName));
 	}
 }
 
@@ -217,17 +257,19 @@ let sending: Promise<unknown> = Promise.resolve();
 // A slow or broken mail server never holds up or fails the request that caused
 // the notification, and nothing here throws.
 async function emailAbout(
-	userId: string,
+	recipients: Recipient[],
 	draft: Draft,
 	event: DomainEvent,
 	actorName: string,
 ) {
 	try {
-		const user = (
-			await sql`SELECT email, notifyByEmail FROM auth_user WHERE id = ${userId}`
-		)[0] as Pick<tables["auth_user"], "email" | "notifyByEmail"> | undefined;
-		if (user?.notifyByEmail !== 1 || !isMailEnabled()) return;
-		if (!emailsPerUser.consume(userId).allowed) return;
+		if (!isMailEnabled()) return;
+		const to = recipients.filter(
+			(recipient) =>
+				recipient.notifyByEmail === 1 &&
+				emailsPerUser.consume(recipient.id).allowed,
+		);
+		if (to.length === 0) return;
 
 		let excerpt: string | undefined;
 		if (draft.commentId) {
@@ -242,42 +284,53 @@ async function emailAbout(
 			}
 		}
 		const summary = describe(draft.type, actorName, draft.title);
-		const send = sending.then(() =>
-			sendNotificationEmail({
-				to: user.email,
-				workspaceId: event.workspaceId,
-				issueId: draft.issueId,
-				commentId: draft.commentId,
-				summary,
-				actorName,
-				excerpt,
+		await Promise.all(
+			to.map(async (recipient) => {
+				const send = sending.then(() =>
+					sendNotificationEmail({
+						to: recipient.email,
+						workspaceId: event.workspaceId,
+						issueId: draft.issueId,
+						commentId: draft.commentId,
+						summary,
+						actorName,
+						excerpt,
+					}),
+				);
+				sending = send.catch(() => {});
+				try {
+					await send;
+				} catch (error) {
+					logEmailFailure(error);
+				}
 			}),
 		);
-		sending = send.catch(() => {});
-		await send;
 	} catch (error) {
-		utils.logger.error(
-			`Couldn't email a notification: ${error instanceof Error ? error.message : error}`,
-		);
+		logEmailFailure(error);
 	}
+}
+
+function logEmailFailure(error: unknown) {
+	utils.logger.error(
+		`Couldn't email a notification: ${error instanceof Error ? error.message : error}`,
+	);
 }
 
 // Mentions read as the current name of the member they point at, never as the
 // name typed into them.
 async function readableBody(body: string, projectId: string) {
-	const names = new Map<string, string>();
-	for (const id of mentionedUserIds(body)) {
-		const member = (
-			await sql`
-				SELECT u.displayName FROM auth_user u
-				JOIN project p ON p.id = ${projectId}
-				JOIN auth_space_member m ON m.spaceId = p.spaceId AND m.userId = u.id
-				WHERE u.id = ${id}
-			`
-		)[0] as Pick<tables["auth_user"], "displayName"> | undefined;
-		if (member) names.set(id, member.displayName);
-	}
-	return plainMentions(body, names);
+	const ids = mentionedUserIds(body);
+	if (ids.length === 0) return plainMentions(body, new Map());
+	const members = (await sql`
+		SELECT u.id, u.displayName FROM auth_user u
+		JOIN project p ON p.id = ${projectId}
+		JOIN auth_space_member m ON m.spaceId = p.spaceId AND m.userId = u.id
+		WHERE u.id IN ${sql(ids)}
+	`) as Pick<tables["auth_user"], "id" | "displayName">[];
+	return plainMentions(
+		body,
+		new Map(members.map((member) => [member.id, member.displayName])),
+	);
 }
 
 eventBus.onAny((event) =>

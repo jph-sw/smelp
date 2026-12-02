@@ -4,7 +4,7 @@ import { createRouterClient } from "@orpc/server";
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
-const { DB } = await import("@smelp/db");
+const { DB, queryCount } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { mentionedUserIds, plainMentions } = await import("../src/lib/mentions");
 const { notificationsIdle } = await import("../src/lib/notifications");
@@ -844,5 +844,53 @@ describe("email preference", () => {
 			emailNotifications: false,
 		});
 		expect((await user.client.auth.me()).user.notifyByEmail).toBe(0);
+	});
+});
+
+describe("fan-out cost", () => {
+	// Comments on an item with these watchers and mentions, and counts every
+	// query from the request through the last notification it causes.
+	async function queriesToNotify(watchers: User[], mentioned: User[]) {
+		const issue = await owner.client.issue.create(newIssue("Fan-out"));
+		for (const watcher of watchers) {
+			await sql`INSERT INTO issue_watcher ${sql({
+				issueId: issue.id,
+				userId: watcher.id,
+				createdAt: Date.now(),
+			})}`;
+		}
+		await settle();
+
+		const before = queryCount();
+		await owner.client.comments.create({
+			issueId: issue.id,
+			body: `ping ${mentioned.map(mention).join(" ")}`,
+		});
+		await settle();
+		const queries = queryCount() - before;
+
+		for (const user of [...watchers, ...mentioned]) {
+			expect(await forIssue(user, issue.id)).toHaveLength(1);
+		}
+		return queries;
+	}
+
+	test("stays the same however many people are told", async () => {
+		const people: User[] = [];
+		for (let i = 0; i < 27; i += 1) {
+			const user = await createUser(`fan${i}`);
+			await addMember(WORKSPACE, user.id, "member");
+			await addMember(PROJECT, user.id, "member");
+			people.push(user);
+		}
+		const [oneWatcher, oneMentioned, ...rest] = people as [
+			User,
+			User,
+			...User[],
+		];
+
+		const few = await queriesToNotify([oneWatcher], [oneMentioned]);
+		const many = await queriesToNotify(rest.slice(0, 20), rest.slice(20, 25));
+		expect(many).toBe(few);
 	});
 });

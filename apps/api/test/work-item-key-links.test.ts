@@ -4,7 +4,7 @@ import { createRouterClient } from "@orpc/server";
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
-const { DB } = await import("@smelp/db");
+const { DB, queryCount } = await import("@smelp/db");
 const { router } = await import("../src/router");
 
 const sql = new DB().sqlite;
@@ -180,6 +180,22 @@ describe("issues.resolveKeys", () => {
 		await expect(
 			owner.client.issues.resolveKeys({ keys: [...keys, "KLO-2000"] }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
+	test("checks access in the same number of queries for any number of projects", async () => {
+		const queriesFor = async (keys: string[]) => {
+			const before = queryCount();
+			await resolvedIds(owner.client, keys);
+			return queryCount() - before;
+		};
+		const keys = [openIssue.id, secretIssue.id];
+		for (const id of ["KLA", "KLB", "KLC"]) {
+			await createProject(id, "private");
+			keys.push((await createIssue(id, `Item in ${id}`)).id);
+		}
+
+		expect(await queriesFor(keys)).toBe(await queriesFor([openIssue.id]));
+		expect(await resolvedIds(owner.client, keys)).toHaveLength(5);
 	});
 
 	test("refuses a key that is too long", async () => {

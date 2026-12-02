@@ -3,7 +3,7 @@ import { DB, type IssueCard, type tables } from "@smelp/db";
 import type { SQL } from "bun";
 import * as v from "valibot";
 import {
-	canReadProject,
+	readableProjectIds,
 	requireIssueRead,
 	requireProjectPermission,
 	requireWorkspacePermission,
@@ -277,10 +277,10 @@ export const resolveIssueKeys = base
 			WHERE issue.id IN ${sql(input.keys)}
 		`) as (WorkItemKeyLink & Pick<tables["issue"], "projectId">)[];
 
-		const readable = new Set<string>();
-		for (const projectId of new Set(rows.map((row) => row.projectId))) {
-			if (await canReadProject(viewer, projectId)) readable.add(projectId);
-		}
+		const readable = await readableProjectIds(
+			viewer,
+			rows.map((row) => row.projectId),
+		);
 		return rows
 			.filter((row) => readable.has(row.projectId))
 			.map(({ projectId: _, ...link }) => link);
