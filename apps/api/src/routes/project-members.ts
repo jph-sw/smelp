@@ -94,21 +94,6 @@ export const addProjectMember = base
 			"members:invite",
 		);
 
-		const workspace = (
-			await sql`SELECT * FROM workspace WHERE id = ${project.workspaceId}`
-		)[0] as tables["workspace"];
-
-		const workspaceMembers = (await sql`
-			SELECT * FROM auth_space_member
-			WHERE spaceId = ${workspace.spaceId} AND userId = ${input.userId}
-		`) as tables["auth_space_member"][];
-
-		if (!workspaceMembers[0]) {
-			throw new ORPCError("BAD_REQUEST", {
-				message: "This user does not have access to the workspace",
-			});
-		}
-
 		const member: tables["auth_space_member"] = {
 			id: crypto.randomUUID(),
 			spaceId: project.spaceId,
@@ -118,7 +103,22 @@ export const addProjectMember = base
 		};
 
 		try {
-			await sql`INSERT INTO auth_space_member ${sql(member)}`;
+			// Checked under the write lock, so someone removed from the workspace by
+			// another process meanwhile isn't added to the project.
+			await sql.begin("IMMEDIATE", async (tx) => {
+				const inWorkspace = await tx`
+					SELECT auth_space_member.id FROM auth_space_member
+					JOIN workspace ON workspace.spaceId = auth_space_member.spaceId
+					WHERE workspace.id = ${project.workspaceId}
+						AND auth_space_member.userId = ${input.userId}
+				`;
+				if (inWorkspace.length === 0) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: "This user does not have access to the workspace",
+					});
+				}
+				await tx`INSERT INTO auth_space_member ${tx(member)}`;
+			});
 		} catch (e) {
 			if (e instanceof SQL.SQLiteError) {
 				if (e.code === "SQLITE_CONSTRAINT_UNIQUE") {

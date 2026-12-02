@@ -23,7 +23,9 @@ export const LAST_PROJECT_ADMIN_MESSAGE =
 	"Make someone else a project admin first.";
 
 // Every workspace and project needs an admin. Checks inside the transaction so that
-// two admins removing each other at the same moment can't leave none.
+// two admins removing each other at the same moment can't leave none. Callers take
+// the write lock up front: a transaction that reads first can't wait for another
+// process's write, and fails with "database is locked" instead.
 async function requireAnotherAdmin(
 	tx: Transaction,
 	spaceId: string,
@@ -45,7 +47,7 @@ export async function changeRole(
 	role: Member["role"],
 	lastAdminMessage: string,
 ) {
-	await sql.begin(async (tx) => {
+	await sql.begin("IMMEDIATE", async (tx) => {
 		if (role !== "admin") {
 			await requireAnotherAdmin(tx, spaceId, member, lastAdminMessage);
 		}
@@ -57,7 +59,7 @@ export async function removeFromProject(
 	project: tables["project"],
 	member: Member,
 ) {
-	await sql.begin(async (tx) => {
+	await sql.begin("IMMEDIATE", async (tx) => {
 		await requireAnotherAdmin(
 			tx,
 			project.spaceId,
@@ -96,7 +98,7 @@ export async function removeFromWorkspace(
 	workspace: tables["workspace"],
 	member: Member,
 ) {
-	await sql.begin(async (tx) => {
+	await sql.begin("IMMEDIATE", async (tx) => {
 		await requireAnotherAdmin(
 			tx,
 			workspace.spaceId,
