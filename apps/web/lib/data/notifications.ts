@@ -24,7 +24,7 @@ export const unreadCountQueryOptions = ({
 	queryOptions({
 		queryKey: ["notification-count", workspaceId],
 		queryFn: () => orpc.notifications.countUnread({ workspaceId }),
-		// There is no push channel, so the badge checks in now and then.
+		// Live updates refresh the badge. This catches up if the stream is down.
 		refetchInterval: 30_000,
 		refetchOnWindowFocus: true,
 	});

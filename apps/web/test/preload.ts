@@ -16,6 +16,13 @@ HTMLElement.prototype.hidePopover = () => {};
 Element.prototype.getAnimations = () => [];
 Element.prototype.scrollIntoView = () => {};
 Element.prototype.checkVisibility = () => true;
+// Happy DOM has no EventSource. The app's live stream stays quiet in tests.
+globalThis.EventSource ??= class {
+	onopen = null;
+	onerror = null;
+	addEventListener() {}
+	close() {}
+} as unknown as typeof EventSource;
 
 // Happy DOM's storage getters are read-only, and some tests swap in a fake.
 const storages = [localStorage, sessionStorage];

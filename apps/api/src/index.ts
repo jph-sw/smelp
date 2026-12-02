@@ -16,6 +16,7 @@ import { markServerRunning } from "./lib/backup";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
 import { githubWebhookResponse } from "./lib/github-webhook";
 import { statusResponse } from "./lib/health";
+import { liveResponse } from "./lib/live";
 import { logMailStatus } from "./lib/mail";
 import { mcpResponse } from "./lib/mcp";
 import { oauthRoutes } from "./lib/oauth";
@@ -62,6 +63,7 @@ function bunRequestHandler<T extends Context>(
 	};
 }
 
+export type { LiveEvent } from "./lib/live";
 export type { AppRouter } from "./router";
 
 const clientIp = (request: Request): string =>
@@ -121,6 +123,11 @@ const server = Bun.serve({
 			]),
 		),
 		"/api/status": () => statusResponse(),
+		// A stream stays open for as long as the tab does, so Bun's idle timeout is off for it.
+		"/api/live": (request) => {
+			server.timeout(request, 0);
+			return liveResponse(request);
+		},
 		"/api/auth/oidc/start": (request) => oidcStart(request, clientIp(request)),
 		"/api/auth/oidc/callback": (request) =>
 			oidcCallback(request, clientIp(request)),
