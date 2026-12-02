@@ -5,7 +5,9 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
-import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useLocation } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
 	SidebarGroup,
 	SidebarGroupContent,
@@ -15,6 +17,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from "#/components/ui/sidebar";
+import { savedViewsQueryOptions } from "#/lib/data/saved-view";
 import { useWorkspaceAccess } from "#/lib/workspace-viewer";
 import { DynamicIcon } from "../dynamic-icon";
 import { CreateProjectDialog } from "../project/create-project-dialog";
@@ -30,6 +33,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { NavSavedViews, searchKey } from "./nav-saved-views";
 
 export function NavProjects({
 	workspace,
@@ -37,10 +41,30 @@ export function NavProjects({
 	activeProjectId,
 }: {
 	workspace: tables["workspace"];
-	projects: tables["project"][];
+	projects: (tables["project"] & {
+		role: tables["auth_space_member"]["role"] | null;
+	})[];
 	activeProjectId: string | undefined;
 }) {
 	const { viewer, canWrite } = useWorkspaceAccess();
+	// Someone reading from outside has no views to keep.
+	const { data: savedViews = [] } = useQuery({
+		...savedViewsQueryOptions({ workspaceId: workspace.id }),
+		enabled: viewer.mode !== "public",
+	});
+	const location = useLocation();
+	// A view is open while its project's board shows exactly its params.
+	const openSearch = searchKey(location.search);
+	const activeViewId =
+		activeProjectId &&
+		location.pathname.replace(/\/$/, "") ===
+			`/${workspace.id}/projects/${activeProjectId}`
+			? savedViews.find(
+					(view) =>
+						view.projectId === activeProjectId &&
+						searchKey(view.search) === openSearch,
+				)?.id
+			: undefined;
 
 	return (
 		<Collapsible defaultOpen className="group/collapsible">
@@ -70,47 +94,64 @@ export function NavProjects({
 					<SidebarGroupContent>
 						<SidebarMenu>
 							{projects.map((project) => (
-								<SidebarMenuItem key={project.id}>
-									<SidebarMenuButton
-										isActive={project.id === activeProjectId}
-										render={
-											<Link
-												to="/$id/projects/$projectId"
-												params={{ id: workspace.id, projectId: project.id }}
-											/>
-										}
-									>
-										<DynamicIcon name={project.icon} />
-										<span className="truncate" title={project.name}>
-											{project.name}
-										</span>
-									</SidebarMenuButton>
-									{viewer.mode !== "public" && (
-										<DropdownMenu>
-											<DropdownMenuTrigger
-												render={<SidebarMenuAction showOnHover />}
-											>
-												<HugeiconsIcon icon={MoreHorizontal} />
-												<span className="sr-only">More</span>
-											</DropdownMenuTrigger>
-											<DropdownMenuContent>
-												<DropdownMenuItem
-													render={
-														<Link
-															to="/$id/settings/projects/$projectId"
-															params={{
-																id: workspace.id,
-																projectId: project.id,
-															}}
-														/>
-													}
+								<Fragment key={project.id}>
+									<SidebarMenuItem>
+										<SidebarMenuButton
+											isActive={
+												project.id === activeProjectId &&
+												activeViewId === undefined
+											}
+											render={
+												<Link
+													to="/$id/projects/$projectId"
+													params={{ id: workspace.id, projectId: project.id }}
+												/>
+											}
+										>
+											<DynamicIcon name={project.icon} />
+											<span className="truncate" title={project.name}>
+												{project.name}
+											</span>
+										</SidebarMenuButton>
+										{viewer.mode !== "public" && (
+											<DropdownMenu>
+												<DropdownMenuTrigger
+													render={<SidebarMenuAction showOnHover />}
 												>
-													<HugeiconsIcon icon={Setting07Icon} /> Settings
-												</DropdownMenuItem>
-											</DropdownMenuContent>
-										</DropdownMenu>
-									)}
-								</SidebarMenuItem>
+													<HugeiconsIcon icon={MoreHorizontal} />
+													<span className="sr-only">More</span>
+												</DropdownMenuTrigger>
+												<DropdownMenuContent>
+													<DropdownMenuItem
+														render={
+															<Link
+																to="/$id/settings/projects/$projectId"
+																params={{
+																	id: workspace.id,
+																	projectId: project.id,
+																}}
+															/>
+														}
+													>
+														<HugeiconsIcon icon={Setting07Icon} /> Settings
+													</DropdownMenuItem>
+												</DropdownMenuContent>
+											</DropdownMenu>
+										)}
+									</SidebarMenuItem>
+									<NavSavedViews
+										workspaceId={workspace.id}
+										views={savedViews.filter(
+											(view) => view.projectId === project.id,
+										)}
+										canShare={
+											viewer.mode === "instanceAdmin" ||
+											project.role === "member" ||
+											project.role === "admin"
+										}
+										activeViewId={activeViewId}
+									/>
+								</Fragment>
 							))}
 						</SidebarMenu>
 					</SidebarGroupContent>

@@ -11,6 +11,7 @@ import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
+import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	CURRENT_CYCLE,
@@ -84,7 +85,7 @@ function RouteComponent() {
 
 	const isArchived = project.archivedAt !== null;
 	// Guests can look but not move cards, and nobody moves them while archived.
-	const { canWrite, user } = useProjectAccess(projectId);
+	const { canWrite, canComment, user } = useProjectAccess(projectId);
 	const [collapsedStates, toggleCollapsedState] = useCollapsedStates(
 		user?.id,
 		projectId,
@@ -147,6 +148,17 @@ function RouteComponent() {
 				shownCount={shownCount}
 				opensOnCurrentCycle={project.boardOpensOnCurrentCycle === 1}
 				totalCount={issues.length}
+				actions={
+					// Anyone in the project, guests too, may keep views of their own.
+					canComment && (
+						<SaveViewButton
+							workspaceId={workspaceId}
+							projectId={projectId}
+							search={search}
+							canShare={canWrite}
+						/>
+					)
+				}
 			/>
 			{isFiltered(filters) && shownCount === 0 && (
 				<p className="px-4 pt-3 text-sm text-muted-foreground">

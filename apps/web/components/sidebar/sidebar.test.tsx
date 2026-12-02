@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { RichTextEditor } from "#/components/rich-text/rich-text-editor";
 import { SidebarProvider } from "#/components/ui/sidebar";
+import { type SavedView, savedViewsQueryOptions } from "#/lib/data/saved-view";
 import type { WorkspaceViewer } from "#/lib/workspace-viewer";
 import { act, cleanup, render, screen, userEvent } from "#/test/dom";
 import {
@@ -52,6 +53,8 @@ const dialogState = () => screen.getByRole("status", { name: "Create dialog" });
 async function renderSidebar(
 	viewer: WorkspaceViewer,
 	sidebarProjects = projects,
+	savedViews: SavedView[] = [],
+	initialEntry = "/team",
 ) {
 	const root = createRootRoute();
 	const group = createRoute({ getParentRoute: () => root, id: "(workspace)" });
@@ -70,12 +73,29 @@ async function renderSidebar(
 		),
 	});
 	const router = createRouter({
-		routeTree: root.addChildren([group.addChildren([workspaceRoute])]),
-		history: createMemoryHistory({ initialEntries: ["/team"] }),
+		routeTree: root.addChildren([
+			group.addChildren([
+				workspaceRoute.addChildren([
+					createRoute({
+						getParentRoute: () => workspaceRoute,
+						path: "projects/$projectId",
+					}),
+				]),
+			]),
+		]),
+		history: createMemoryHistory({ initialEntries: [initialEntry] }),
 	});
 	await act(() => router.load());
+	// Seeded and never stale, so the sidebar doesn't ask the API for its views.
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
+	});
+	queryClient.setQueryData(
+		savedViewsQueryOptions({ workspaceId: workspace.id }).queryKey,
+		savedViews,
+	);
 	render(
-		<QueryClientProvider client={new QueryClient()}>
+		<QueryClientProvider client={queryClient}>
 			<RouterProvider router={router} />
 		</QueryClientProvider>,
 	);
@@ -173,5 +193,62 @@ describe("AppSidebar create shortcut", () => {
 		]);
 		await user.keyboard("c");
 		expect(dialogState().textContent).toBe("Creating in Api");
+	});
+});
+
+const view = (fields: Partial<SavedView>): SavedView => ({
+	id: "view-1",
+	projectId: "WEB",
+	userId: "user-1",
+	name: "Urgent bugs",
+	shared: 0,
+	search: { priority: "urgent", type: "bug", view: "list" },
+	createdAt: 0,
+	updatedAt: 0,
+	canEdit: true,
+	...fields,
+});
+
+describe("AppSidebar saved views", () => {
+	test("lists a project's views under it, linking to the board with their params", async () => {
+		await renderSidebar(member, projects, [
+			view({}),
+			view({ id: "view-2", name: "Team triage", shared: 1, canEdit: false }),
+		]);
+		const views = screen.getByRole("list", { name: "Saved views" });
+		const link = screen.getByRole("link", { name: /Urgent bugs/ });
+		expect(views.contains(link)).toBe(true);
+		const url = new URL(link.getAttribute("href") ?? "", "http://x");
+		expect(url.pathname).toBe("/team/projects/WEB");
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			priority: "urgent",
+			type: "bug",
+			view: "list",
+		});
+		expect(
+			screen.getByRole("button", { name: "More for Urgent bugs" }),
+		).toBeTruthy();
+		// Someone who can't change a shared view gets no menu for it.
+		expect(screen.getByRole("link", { name: /Team triage/ })).toBeTruthy();
+		expect(
+			screen.queryByRole("button", { name: "More for Team triage" }),
+		).toBeNull();
+	});
+
+	test("marks the open view, not its project, as current", async () => {
+		await renderSidebar(
+			member,
+			projects,
+			[view({})],
+			"/team/projects/WEB?view=list&type=bug&priority=urgent",
+		);
+		expect(
+			screen
+				.getByRole("link", { name: /Urgent bugs/ })
+				.hasAttribute("data-active"),
+		).toBe(true);
+		expect(
+			screen.getByRole("link", { name: "Web" }).hasAttribute("data-active"),
+		).toBe(false);
 	});
 });

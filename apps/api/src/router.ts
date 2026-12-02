@@ -145,6 +145,12 @@ import {
 } from "./routes/project-members";
 import { findProjects } from "./routes/projects";
 import {
+	createSavedView,
+	deleteSavedView,
+	findSavedViews,
+	updateSavedView,
+} from "./routes/saved-view";
+import {
 	createState,
 	deleteState,
 	reorderStates,
@@ -307,6 +313,12 @@ export const router = {
 		create: createModule,
 		update: updateModule,
 		delete: deleteModule,
+	},
+	savedViews: {
+		find: findSavedViews,
+		create: createSavedView,
+		update: updateSavedView,
+		delete: deleteSavedView,
 	},
 	labels: {
 		find: findLabels,
