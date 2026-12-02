@@ -30,11 +30,12 @@ import {
 import { Textarea } from "#/components/ui/textarea";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { recallBoardSearch } from "#/lib/board-filters";
-import { cyclesQueryOptions, invalidateCycles } from "#/lib/data/cycle";
+import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { githubRefsQueryOptions } from "#/lib/data/github";
 import {
 	attachmentsQueryOptions,
 	commentsQueryOptions,
+	invalidateItemChange,
 	issueActivityQueryOptions,
 	issueQueryOptions,
 	issueRelationsQueryOptions,
@@ -43,7 +44,7 @@ import {
 	updateIssue,
 } from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
-import { moduleQueryKeys, modulesQueryOptions } from "#/lib/data/module";
+import { modulesQueryOptions } from "#/lib/data/module";
 import { markIssueNotificationRead } from "#/lib/data/notifications";
 import { joinProject } from "#/lib/data/project";
 import {
@@ -254,16 +255,14 @@ function RouteComponent() {
 		},
 		onSettled: () =>
 			Promise.all([
+				invalidateItemChange(queryClient, {
+					projectId: issue.projectId,
+					issueId: issue.id,
+				}),
 				...[
-					["issue", issue.id],
-					["activity", issue.id],
 					["watchers", issue.id],
 					["issues", issue.projectId],
-					["my-issues"],
-					...moduleQueryKeys(issue.projectId),
 				].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-				// Cycle progress follows an item's state, cycle and estimate.
-				invalidateCycles(queryClient, issue.projectId),
 			]),
 	});
 

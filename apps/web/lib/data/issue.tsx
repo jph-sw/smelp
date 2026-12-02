@@ -1,7 +1,9 @@
 import type { IssuePriority, IssueType, tables } from "@smelp/db";
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { orpc } from "../orpc";
 import type { ReactionEmoji } from "../reactions";
+import { invalidateCycles } from "./cycle";
+import { moduleQueryKeys } from "./module";
 
 export const issuesQueryOptions = ({ projectId }: { projectId: string }) =>
 	queryOptions({
@@ -102,6 +104,30 @@ export const updateIssue = (input: {
 	before?: string;
 	after?: string;
 }) => orpc.issue.update(input);
+
+// An item's change shows on its own page, in its activity, in My work and in the
+// progress of its cycle and module, wherever the change was made. The project's
+// item list is left to the caller, which may hold an optimistic copy of it.
+export const invalidateItemChange = (
+	queryClient: QueryClient,
+	{ projectId, issueId }: { projectId: string; issueId?: string },
+) =>
+	Promise.all([
+		// These pages are usually closed when the change is made elsewhere, and a
+		// closed page shows its cached copy first when it opens again, so they
+		// refetch now rather than on open.
+		...[
+			issueId ? ["issue", issueId] : ["issue"],
+			issueId ? ["activity", issueId] : ["activity"],
+			["my-issues"],
+		].map((queryKey) =>
+			queryClient.invalidateQueries({ queryKey, refetchType: "all" }),
+		),
+		...moduleQueryKeys(projectId).map((queryKey) =>
+			queryClient.invalidateQueries({ queryKey }),
+		),
+		invalidateCycles(queryClient, projectId),
+	]);
 
 export const deleteIssue = ({ id }: { id: string }) =>
 	orpc.issue.delete({ id });

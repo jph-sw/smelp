@@ -24,10 +24,14 @@ import {
 	rememberBoardSearch,
 } from "#/lib/board-filters";
 import { useCollapsedStates } from "#/lib/collapsed-states";
-import { cyclesQueryOptions, invalidateCycles } from "#/lib/data/cycle";
-import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
+import { cyclesQueryOptions } from "#/lib/data/cycle";
+import {
+	invalidateItemChange,
+	issuesQueryOptions,
+	updateIssue,
+} from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
-import { moduleQueryKeys, modulesQueryOptions } from "#/lib/data/module";
+import { modulesQueryOptions } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
 	projectMembersQueryOptions,
@@ -141,13 +145,9 @@ function RouteComponent() {
 					.sort(byRank),
 			);
 		},
-		onSettled: () =>
+		onSettled: (_saved, _error, { id }) =>
 			Promise.all([
-				// Progress of cycles and modules follows the state of their items.
-				invalidateCycles(queryClient, projectId),
-				...moduleQueryKeys(projectId).map((queryKey) =>
-					queryClient.invalidateQueries({ queryKey }),
-				),
+				invalidateItemChange(queryClient, { projectId, issueId: id }),
 				// A failed move's undo keeps fields a later move changed, and that
 				// one may have failed too, so the saved order gets the last word.
 				// Not while other moves are in flight: a list read before they're

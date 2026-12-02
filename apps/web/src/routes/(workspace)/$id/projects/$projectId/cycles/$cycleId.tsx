@@ -62,9 +62,12 @@ import {
 	moveUnfinishedToCycle,
 	updateCycle,
 } from "#/lib/data/cycle";
-import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
+import {
+	invalidateItemChange,
+	issuesQueryOptions,
+	updateIssue,
+} from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
-import { moduleQueryKeys } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
 	projectMembersQueryOptions,
@@ -134,14 +137,8 @@ function MoveUnfinished({
 				description: `Moved ${moved} work ${moved === 1 ? "item" : "items"} to ${targetName}.`,
 			});
 			await Promise.all([
-				invalidateCycles(queryClient, projectId),
-				// Module progress follows the same items.
-				...moduleQueryKeys(projectId).map((queryKey) =>
-					queryClient.invalidateQueries({ queryKey }),
-				),
+				invalidateItemChange(queryClient, { projectId }),
 				queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
-				queryClient.invalidateQueries({ queryKey: ["issue"] }),
-				queryClient.invalidateQueries({ queryKey: ["activity"] }),
 			]);
 		},
 		onError: (error) => toastError(error, "Couldn't move the work items."),
@@ -244,14 +241,8 @@ function RouteComponent() {
 		},
 		onSettled: () =>
 			Promise.all([
-				invalidateCycles(queryClient, projectId),
-				// Module progress follows the same items.
-				...moduleQueryKeys(projectId).map((queryKey) =>
-					queryClient.invalidateQueries({ queryKey }),
-				),
+				invalidateItemChange(queryClient, { projectId }),
 				queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
-				queryClient.invalidateQueries({ queryKey: ["issue"] }),
-				queryClient.invalidateQueries({ queryKey: ["activity"] }),
 			]),
 	});
 
@@ -275,14 +266,8 @@ function RouteComponent() {
 				params: { id: workspaceId, projectId },
 			});
 			await Promise.all([
-				invalidateCycles(queryClient, projectId),
-				// Module progress follows the same items.
-				...moduleQueryKeys(projectId).map((queryKey) =>
-					queryClient.invalidateQueries({ queryKey }),
-				),
+				invalidateItemChange(queryClient, { projectId }),
 				queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
-				queryClient.invalidateQueries({ queryKey: ["issue"] }),
-				queryClient.invalidateQueries({ queryKey: ["activity"] }),
 			]);
 		},
 		onError: (error) => {
