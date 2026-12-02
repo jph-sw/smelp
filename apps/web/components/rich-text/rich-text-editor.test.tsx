@@ -141,3 +141,24 @@ describe("RichTextEditor uploads", () => {
 		expect(commits).toEqual(["![shot.png](/api/attachments/att-1)"]);
 	});
 });
+
+describe("RichTextEditor without uploads", () => {
+	afterEach(cleanup);
+
+	test("offers no image picker when the viewer can't upload", () => {
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<RichTextEditor
+					value=""
+					issueId="issue-1"
+					canUpload={false}
+					aria-label="Add a comment"
+				/>
+			</QueryClientProvider>,
+		);
+		expect(screen.getByRole("textbox")).toBeTruthy();
+		expect(
+			screen.queryByLabelText("Upload images", { selector: "input" }),
+		).toBeNull();
+	});
+});

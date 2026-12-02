@@ -288,6 +288,7 @@ export function IssueActivity({
 				key={composer}
 				value={draft}
 				issueId={issueId}
+				canUpload={canWrite}
 				mentions={{ members, currentUserId: userId }}
 				aria-label="Add a comment"
 				placeholder="Add a comment. Type @ to mention someone, / for formatting."

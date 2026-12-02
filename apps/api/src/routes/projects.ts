@@ -23,13 +23,17 @@ export const findProjects = base
 		const projects = (await sql`
 			SELECT
 				project.*,
-				CASE WHEN auth_space_member.id IS NOT NULL THEN 1 ELSE 0 END as isMember
+				CASE WHEN auth_space_member.id IS NOT NULL THEN 1 ELSE 0 END as isMember,
+				auth_space_member.role as role
 			FROM project
 			LEFT JOIN auth_space_member
 				ON auth_space_member.spaceId = project.spaceId
 				AND auth_space_member.userId = ${userId}
 			WHERE project.workspaceId = ${input.workspaceId}
-		`) as (tables["project"] & { isMember: number })[];
+		`) as (tables["project"] & {
+			isMember: number;
+			role: tables["auth_space_member"]["role"] | null;
+		})[];
 
 		// The same rule serves everyone: a private project shows only to its members,
 		// so someone reading a public workspace from outside never sees one.

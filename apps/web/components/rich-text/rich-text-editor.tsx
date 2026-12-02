@@ -72,11 +72,13 @@ function findUpload(editor: Editor, uploadId: string) {
 // Work item keys in the text link to their items, for those the viewer can read.
 //
 // With an `issueId`, pasted, dropped and picked files are uploaded to that work
-// item and inserted at the caret.
+// item and inserted at the caret, unless `canUpload` is false: project guests
+// may comment but not attach files.
 export function RichTextEditor({
 	value,
 	editable = true,
 	issueId,
+	canUpload = true,
 	placeholder,
 	onChange,
 	onCommit,
@@ -90,6 +92,7 @@ export function RichTextEditor({
 	value: string;
 	editable?: boolean;
 	issueId?: string;
+	canUpload?: boolean;
 	placeholder?: string;
 	onChange?: (markdown: string) => void;
 	onCommit?: (markdown: string) => void;
@@ -107,7 +110,7 @@ export function RichTextEditor({
 	const queryClient = useQueryClient();
 	const { data: limits } = useQuery({
 		...attachmentLimitsQueryOptions,
-		enabled: issueId !== undefined,
+		enabled: issueId !== undefined && canUpload,
 	});
 	const [store] = useState(createSlashMenuStore);
 	// Absent outside a router, as in tests that render the editor alone.
@@ -132,6 +135,7 @@ export function RichTextEditor({
 	const latest = useRef({
 		value,
 		issueId,
+		canUpload,
 		limits,
 		onChange,
 		onCommit,
@@ -143,6 +147,7 @@ export function RichTextEditor({
 	latest.current = {
 		value,
 		issueId,
+		canUpload,
 		limits,
 		onChange,
 		onCommit,
@@ -221,7 +226,14 @@ export function RichTextEditor({
 	};
 
 	const uploadFiles = async (editor: Editor, files: File[]) => {
-		const { issueId, limits } = latest.current;
+		const { issueId, canUpload, limits } = latest.current;
+		if (!canUpload) {
+			toast({
+				type: "info",
+				description: "Only project members can add images.",
+			});
+			return;
+		}
 		if (!issueId) {
 			toast({
 				type: "info",
@@ -295,7 +307,7 @@ export function RichTextEditor({
 					: []),
 				slashCommands({
 					store,
-					uploads: issueId !== undefined,
+					uploads: issueId !== undefined && canUpload,
 					actions: () => ({
 						pickImages: () => picker.current?.click(),
 						askForLink: () => {
@@ -451,7 +463,7 @@ export function RichTextEditor({
 		>
 			<EditorContent editor={editor} />
 			{editor && editable && <SlashMenu editor={editor} store={store} />}
-			{issueId && editable && (
+			{issueId && canUpload && editable && (
 				<input
 					ref={picker}
 					type="file"
