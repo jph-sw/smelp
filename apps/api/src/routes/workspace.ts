@@ -176,6 +176,14 @@ export const createWorkspace = base
 
 		try {
 			await sql.begin(async (tx) => {
+				// Projects made before keys had to be uppercase can hold a lowercase
+				// space id equal to this slug. The workspace then gets its own.
+				const [clash] = await tx`SELECT id FROM auth_space WHERE id = ${slug}`;
+				if (clash) {
+					auth_space.id = crypto.randomUUID();
+					auth_space_member.spaceId = auth_space.id;
+					workspace.spaceId = auth_space.id;
+				}
 				await tx`INSERT INTO auth_space ${tx(auth_space)}`;
 				await tx`INSERT INTO auth_space_member ${tx(auth_space_member)}`;
 				await tx`INSERT INTO workspace ${tx(workspace)}`;
