@@ -1,7 +1,7 @@
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Button } from "../ui/button";
 import {
 	Dialog,
@@ -10,7 +10,14 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "../ui/dialog";
-import { CreateProjectForm } from "./create-project-form";
+
+// The form library only loads once someone opens the dialog, so it stays out of
+// every workspace page's first load.
+const CreateProjectForm = lazy(() =>
+	import("./create-project-form").then((module) => ({
+		default: module.CreateProjectForm,
+	})),
+);
 
 export function CreateProjectDialog({
 	workspace,
@@ -37,10 +44,12 @@ export function CreateProjectDialog({
 				<DialogHeader>
 					<DialogTitle>New project</DialogTitle>
 				</DialogHeader>
-				<CreateProjectForm
-					workspace={workspace}
-					onSuccess={() => setIsOpen(false)}
-				/>
+				<Suspense>
+					<CreateProjectForm
+						workspace={workspace}
+						onSuccess={() => setIsOpen(false)}
+					/>
+				</Suspense>
 			</DialogContent>
 		</Dialog>
 	);
