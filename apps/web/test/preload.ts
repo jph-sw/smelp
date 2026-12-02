@@ -28,9 +28,12 @@ for (const [key, value] of Object.entries({ localStorage, sessionStorage })) {
 }
 
 const { cleanup } = await import("@testing-library/react");
+const { toast } = await import("@ui-sdk/react/toast");
 
 afterEach(() => {
 	cleanup();
+	// The app's toasts share one module-level queue, which outlives a render.
+	toast.dismiss();
 	document.body.replaceChildren();
 	for (const storage of storages) storage.clear();
 	history.replaceState(null, "", "/");
