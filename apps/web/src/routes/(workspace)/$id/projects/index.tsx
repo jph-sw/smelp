@@ -41,8 +41,11 @@ function RouteComponent() {
 
 	const { mutate: join, isPending: isJoining } = useMutation({
 		mutationFn: joinProject,
-		onSuccess: () => {
+		onSuccess: (_, { projectId }) => {
 			queryClient.invalidateQueries({ queryKey: projectsQueryKey });
+			// Not on screen here. Kept, it would open the project read-only until
+			// it refetched.
+			queryClient.removeQueries({ queryKey: ["project-members", projectId] });
 		},
 		onError: (e) => toastError(e),
 	});

@@ -20,6 +20,7 @@ import {
 	invitePreviewQueryOptions,
 } from "#/lib/data/workspace-invites";
 import { toastError } from "#/lib/errors";
+import { forgetWorkspace } from "#/lib/forget-workspace";
 
 export const Route = createFileRoute("/invite/$token")({
 	component: RouteComponent,
@@ -41,12 +42,14 @@ function RouteComponent() {
 		mutationFn: acceptInvite,
 		onSuccess: async ({ workspaceId }) => {
 			await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-			queryClient.removeQueries({ queryKey: ["invite-preview", token] });
 			if (workspaceId) {
-				navigate({ to: "/$id", params: { id: workspaceId } });
+				// A public workspace visited before joining is cached as read-only.
+				forgetWorkspace(queryClient, workspaceId);
+				await navigate({ to: "/$id", params: { id: workspaceId } });
 			} else {
-				navigate({ to: "/" });
+				await navigate({ to: "/" });
 			}
+			queryClient.removeQueries({ queryKey: ["invite-preview", token] });
 		},
 		onError: (e) => toastError(e),
 	});
