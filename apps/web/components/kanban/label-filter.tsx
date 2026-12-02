@@ -1,13 +1,8 @@
-import {
-	Combobox,
-	ComboboxTrigger,
-	ComboboxValue,
-} from "@ui-sdk/react/combobox";
-import { useState } from "react";
 import type { Label } from "#/lib/data/label";
 import { cn } from "#/lib/utils";
-import { LabelsContent } from "../issue/label-select";
+import { LabelsContent, labelListItems } from "../issue/label-select";
 import { LabelDot } from "../label/label-chips";
+import { Select, SelectTrigger, SelectValue } from "../ui/select";
 
 export function LabelFilter({
 	value,
@@ -20,30 +15,30 @@ export function LabelFilter({
 	onChange: (value: string[] | undefined) => void;
 	className?: string;
 }) {
-	const [button, setButton] = useState<HTMLButtonElement | null>(null);
-	const [query, setQuery] = useState("");
-
 	const labelById = new Map(labels.map((label) => [label.id, label]));
+	const labelOf = (id: string) => labelById.get(id)?.name ?? "Deleted label";
 	const selected = value ?? [];
+	const summary =
+		selected.length === 0
+			? "Any label"
+			: selected.length === 1
+				? labelOf(selected[0])
+				: `${labelOf(selected[0])} and ${selected.length - 1} more`;
 
 	return (
-		<Combobox
+		<Select
 			multiple
+			modal={false}
 			presentation="auto"
+			items={labelListItems(labels)}
 			value={selected}
-			onValueChange={(next) =>
-				onChange(next.length > 0 ? (next as string[]) : undefined)
-			}
-			itemToLabel={(id) => labelById.get(id)?.name ?? "Deleted label"}
-			query={query}
-			onQueryChange={setQuery}
-			onOpenChange={(open) => open && setQuery("")}
-			onOpenChangeComplete={(open) => !open && button?.focus()}
+			onValueChange={(next) => onChange(next.length > 0 ? next : undefined)}
+			itemToLabel={labelOf}
 		>
-			<ComboboxTrigger
-				ref={setButton}
+			<SelectTrigger
+				aria-label={`Label: ${summary}`}
 				data-active={selected.length > 0 || undefined}
-				className={cn("justify-between gap-2 px-2.5 font-normal", className)}
+				className={cn("px-2.5 font-normal", className)}
 			>
 				{selected.length > 0 && (
 					<span aria-hidden className="flex shrink-0 -space-x-0.5">
@@ -58,12 +53,12 @@ export function LabelFilter({
 				)}
 				<span className="min-w-0 flex-1 truncate text-start">
 					<span className="sr-only">Label: </span>
-					<ComboboxValue maxLabels={1}>
+					<SelectValue maxLabels={1} className="data-placeholder:text-current">
 						{(state) => state.label || "Any label"}
-					</ComboboxValue>
+					</SelectValue>
 				</span>
-			</ComboboxTrigger>
-			<LabelsContent anchor={button} labels={labels} />
-		</Combobox>
+			</SelectTrigger>
+			<LabelsContent labels={labels} />
+		</Select>
 	);
 }

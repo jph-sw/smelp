@@ -1,19 +1,17 @@
 import { Search01Icon, UserIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember } from "@smelp/db";
-import {
-	ComboboxContent,
-	ComboboxEmpty,
-	ComboboxInput,
-	ComboboxItem,
-	ComboboxItemIcon,
-	ComboboxItemIndicator,
-	ComboboxItemText,
-	ComboboxList,
-} from "@ui-sdk/react/combobox";
-import type { ReactNode } from "react";
 import { cn, initials } from "#/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
+import {
+	SelectContent,
+	SelectEmpty,
+	SelectInput,
+	SelectItem,
+	SelectItemIcon,
+	SelectItemText,
+	SelectList,
+} from "../ui/select";
 
 export function NobodyAvatar({ className }: { className?: string }) {
 	return (
@@ -54,15 +52,30 @@ export function sortMembers(
 	);
 }
 
+export function peopleListItems(
+	people: ProjectMember[],
+	unassignedValue: string,
+) {
+	return [
+		{ value: unassignedValue, label: "Unassigned" },
+		...people.map((member) => ({
+			value: member.userId,
+			label: member.displayName,
+			keywords: [member.fullName, member.email].filter((word): word is string =>
+				Boolean(word),
+			),
+		})),
+	];
+}
+
 export function UnassignedOption({ value }: { value: string }) {
 	return (
-		<ComboboxItem value={value} label="Unassigned">
-			<ComboboxItemIcon>
+		<SelectItem value={value} label="Unassigned">
+			<SelectItemIcon>
 				<NobodyAvatar />
-			</ComboboxItemIcon>
-			<ComboboxItemText className="min-w-0 flex-1 truncate" />
-			<ComboboxItemIndicator />
-		</ComboboxItem>
+			</SelectItemIcon>
+			<SelectItemText className="min-w-0 flex-1 truncate" />
+		</SelectItem>
 	);
 }
 
@@ -74,19 +87,13 @@ export function MemberOption({
 	isCurrentUser: boolean;
 }) {
 	return (
-		<ComboboxItem
-			value={member.userId}
-			label={member.displayName}
-			keywords={[member.fullName, member.email].filter((word): word is string =>
-				Boolean(word),
-			)}
-		>
-			<ComboboxItemIcon>
+		<SelectItem value={member.userId} label={member.displayName}>
+			<SelectItemIcon>
 				<MemberAvatar member={member} />
-			</ComboboxItemIcon>
+			</SelectItemIcon>
 			<span className="min-w-0 flex-1 py-1">
 				<span className="flex min-w-0 gap-1">
-					<ComboboxItemText className="truncate" />
+					<SelectItemText className="truncate" />
 					{isCurrentUser && (
 						<span className="shrink-0 text-muted-foreground">(you)</span>
 					)}
@@ -95,40 +102,51 @@ export function MemberOption({
 					{member.email}
 				</span>
 			</span>
-			<ComboboxItemIndicator />
-		</ComboboxItem>
+		</SelectItem>
 	);
 }
 
 export function PeopleContent({
-	anchor,
-	children,
+	people,
+	unassignedValue,
+	currentUserId,
 }: {
-	anchor: HTMLElement | null;
-	children: ReactNode;
+	people: ProjectMember[];
+	unassignedValue: string;
+	currentUserId?: string;
 }) {
+	const memberById = new Map(people.map((member) => [member.userId, member]));
+
 	return (
-		<ComboboxContent
-			anchor={anchor}
-			sideOffset={4}
-			className="w-72 data-[presentation=sheet]:h-[70dvh] data-[presentation=sheet]:w-full [&_[data-slot=combobox-header]]:border-b [&_[data-slot=combobox-header]]:px-2"
-		>
-			{/* A sheet moves the input into its own header and leaves this row behind. */}
-			<div className="flex items-center gap-2 border-b px-2 pb-1 in-data-[presentation=sheet]:hidden">
+		<SelectContent className="w-72 data-[presentation=sheet]:h-[70dvh] data-[presentation=sheet]:w-full">
+			<div className="flex items-center gap-2 border-b px-2 pb-1">
 				<HugeiconsIcon
 					icon={Search01Icon}
 					aria-hidden
 					className="size-4 shrink-0 text-muted-foreground"
 				/>
-				<ComboboxInput
-					autoFocus
-					aria-label="Search people"
-					placeholder="Search people…"
-					className="h-8 w-full min-w-0 border-0 bg-transparent px-0 shadow-none focus:outline-none"
-				/>
+				<SelectInput aria-label="Search people" placeholder="Search people…" />
 			</div>
-			<ComboboxEmpty>No people found.</ComboboxEmpty>
-			<ComboboxList className="pt-1">{children}</ComboboxList>
-		</ComboboxContent>
+			<SelectEmpty>No people found.</SelectEmpty>
+			<SelectList className="pt-1">
+				{(state) =>
+					(state.items as { value: string }[]).map((item) => {
+						if (item.value === unassignedValue) {
+							return (
+								<UnassignedOption key={item.value} value={unassignedValue} />
+							);
+						}
+						const member = memberById.get(item.value);
+						return member ? (
+							<MemberOption
+								key={member.userId}
+								member={member}
+								isCurrentUser={member.userId === currentUserId}
+							/>
+						) : null;
+					})
+				}
+			</SelectList>
+		</SelectContent>
 	);
 }

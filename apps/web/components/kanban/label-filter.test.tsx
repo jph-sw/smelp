@@ -15,11 +15,16 @@ const labels = [label("l1", "backend"), label("l2", "frontend")];
 
 function renderLabelFilter(value: string[] | undefined) {
 	const onChange = mock((_: string[] | undefined) => {});
-	render(<LabelFilter value={value} labels={labels} onChange={onChange} />);
+	render(
+		<>
+			<LabelFilter value={value} labels={labels} onChange={onChange} />
+			<button type="button">Outside</button>
+		</>,
+	);
 	return { user: userEvent.setup(), onChange };
 }
 
-const trigger = () => screen.getByRole("button", { name: /^Label:/ });
+const trigger = () => screen.getByRole("combobox", { name: /^Label:/ });
 
 describe("LabelFilter", () => {
 	// Testing Library's automatic cleanup binds only to the first DOM test file.
@@ -47,5 +52,24 @@ describe("LabelFilter", () => {
 		await user.click(trigger());
 		await user.click(screen.getByRole("option", { name: "backend" }));
 		expect(onChange.mock.calls).toEqual([[undefined]]);
+	});
+
+	test("clicking outside closes the list and leaves focus where you clicked", async () => {
+		const { user } = renderLabelFilter(undefined);
+		await user.click(trigger());
+		expect(document.activeElement).toBe(screen.getByLabelText("Search labels"));
+
+		const outside = screen.getByRole("button", { name: "Outside" });
+		await user.click(outside);
+		expect(trigger().getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).toBe(outside);
+	});
+
+	test("Tab closes the list without keeping focus on the trigger", async () => {
+		const { user } = renderLabelFilter(undefined);
+		await user.click(trigger());
+		await user.tab();
+		expect(trigger().getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).not.toBe(trigger());
 	});
 });

@@ -10,11 +10,16 @@ const options: ParentOption[] = [
 
 function renderParentSelect(value: string | null) {
 	const onChange = mock((_: string | null) => {});
-	render(<ParentSelect value={value} options={options} onChange={onChange} />);
+	render(
+		<>
+			<ParentSelect value={value} options={options} onChange={onChange} />
+			<button type="button">Outside</button>
+		</>,
+	);
 	return { user: userEvent.setup(), onChange };
 }
 
-const trigger = () => screen.getByRole("button", { name: /^Parent:/ });
+const trigger = () => screen.getByRole("combobox", { name: /^Parent:/ });
 
 const optionNames = () =>
 	screen.getAllByRole("option").map((option) => option.textContent);
@@ -63,5 +68,26 @@ describe("ParentSelect", () => {
 		await user.click(trigger());
 		await user.click(screen.getByRole("option", { name: "No parent" }));
 		expect(onChange.mock.calls).toEqual([[null]]);
+	});
+
+	test("clicking outside closes the list and leaves focus where you clicked", async () => {
+		const { user } = renderParentSelect(null);
+		await user.click(trigger());
+		expect(document.activeElement).toBe(
+			screen.getByLabelText("Search for a parent"),
+		);
+
+		const outside = screen.getByRole("button", { name: "Outside" });
+		await user.click(outside);
+		expect(trigger().getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).toBe(outside);
+	});
+
+	test("Tab closes the list without keeping focus on the trigger", async () => {
+		const { user } = renderParentSelect(null);
+		await user.click(trigger());
+		await user.tab();
+		expect(trigger().getAttribute("aria-expanded")).toBe("false");
+		expect(document.activeElement).not.toBe(trigger());
 	});
 });

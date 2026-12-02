@@ -292,7 +292,7 @@ describe("CreateIssueDialog create another", () => {
 		const user = renderDialog();
 		await open();
 		await user.click(screen.getByRole("button", { name: "Assign to me" }));
-		expect(screen.getByRole("button", { name: "Assignee: Me" })).toBeTruthy();
+		expect(screen.getByRole("combobox", { name: "Assignee: Me" })).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Assign to me" })).toBeNull();
 		await user.type(title(), "First{Enter}");
 		await waitFor(() => expect(creates).toBe(1));
