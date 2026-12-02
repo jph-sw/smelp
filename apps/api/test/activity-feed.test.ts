@@ -217,7 +217,7 @@ describe("workspace feed", () => {
 			...newProject("PAGE", "public"),
 			workspaceId: OTHER_WORKSPACE,
 		});
-		// Several events share a time, so the id has to break the tie.
+		// Several events share a time, so insertion order has to break the tie.
 		const base = Date.now() + 60_000;
 		const rows = Array.from({ length: 120 }, (_, n) => ({
 			id: crypto.randomUUID(),
@@ -235,7 +235,7 @@ describe("workspace feed", () => {
 		await sql`INSERT INTO activity_logs ${sql(rows)}`;
 
 		const seen: { id: string; type: string }[] = [];
-		let before: { createdAt: number; id: string } | undefined;
+		let before: { createdAt: number; seq: number } | undefined;
 		for (let page = 0; page < 10; page++) {
 			const result = await outsider.client.activity.findWorkspace({
 				workspaceId: OTHER_WORKSPACE,
@@ -247,19 +247,52 @@ describe("workspace feed", () => {
 			before = result.next;
 		}
 
-		const expected = [...rows]
-			.sort((a, b) =>
-				a.createdAt === b.createdAt
-					? b.id.localeCompare(a.id)
-					: b.createdAt - a.createdAt,
-			)
-			.map((row) => row.id);
+		const expected = rows.map((row) => row.id).reverse();
 		expect(seen.map((event) => event.id).slice(0, 120)).toEqual(expected);
 		// Then the workspace's and the project's own creation.
 		expect(seen.slice(120).map((event) => event.type)).toEqual([
 			"project.created",
 			"workspace.created",
 		]);
+	});
+
+	test("lists events logged in the same millisecond newest first", async () => {
+		const createdAt = Date.now() + 120_000;
+		// Ids that sort the opposite way to the order the events happened in.
+		const rows = ["f", "e", "d", "c", "b", "a"].map((prefix, n) => ({
+			id: `${prefix}${crypto.randomUUID()}`,
+			workspaceId: OTHER_WORKSPACE,
+			entityType: "issue",
+			entityId: `PAGE-${n + 1}`,
+			action: "created",
+			actorId: outsider.id,
+			field: null,
+			oldValue: null,
+			newValue: null,
+			metadata: JSON.stringify({ title: `Same ms ${n}`, projectId: "PAGE" }),
+			createdAt,
+		}));
+		for (const row of rows) await sql`INSERT INTO activity_logs ${sql(row)}`;
+
+		const first = await outsider.client.activity.findWorkspace({
+			workspaceId: OTHER_WORKSPACE,
+		});
+		const newestFirst = rows.map((row) => row.id).reverse();
+		expect(first.events.slice(0, 6).map((event) => event.id)).toEqual(
+			newestFirst,
+		);
+
+		// A cursor in the middle of the tie carries on from the right event.
+		const [{ seq }] = (await sql`
+			SELECT rowid AS seq FROM activity_logs WHERE id = ${newestFirst[2]}
+		`) as [{ seq: number }];
+		const rest = await outsider.client.activity.findWorkspace({
+			workspaceId: OTHER_WORKSPACE,
+			before: { createdAt, seq },
+		});
+		expect(rest.events.slice(0, 3).map((event) => event.id)).toEqual(
+			newestFirst.slice(3),
+		);
 	});
 
 	test("refuses signed-out callers", () =>

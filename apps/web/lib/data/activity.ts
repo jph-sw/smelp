@@ -1,7 +1,7 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import { orpc } from "../orpc";
 
-type Cursor = { createdAt: number; id: string };
+type Cursor = { createdAt: number; seq: number };
 
 export const workspaceActivityQueryOptions = ({
 	workspaceId,
