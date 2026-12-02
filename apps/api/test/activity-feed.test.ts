@@ -318,7 +318,9 @@ describe("private projects", () => {
 				oldValue: "a",
 				newValue: "b",
 			}),
-			createdAt: Date.now() - 2,
+			// Not backdated: the feed hides events older than their project, and
+			// the project may have been created in the same millisecond.
+			createdAt: Date.now(),
 		})}`;
 		await sql`INSERT INTO activity_logs ${sql({
 			id: crypto.randomUUID(),
@@ -332,7 +334,7 @@ describe("private projects", () => {
 			newValue: null,
 			// The issue is gone, so only its id says where it was.
 			metadata: JSON.stringify({ issueId: `${PRIVATE_PROJECT}-999` }),
-			createdAt: Date.now() - 1,
+			createdAt: Date.now(),
 		})}`;
 		await settle();
 
