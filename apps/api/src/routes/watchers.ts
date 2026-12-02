@@ -2,8 +2,8 @@ import { ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import {
+	type Access,
 	requireIssueRead,
-	requireProjectPermission,
 	requireUser,
 	type Viewer,
 } from "../lib/access";
@@ -24,8 +24,26 @@ async function inWorkspace(userId: string, workspaceId: string) {
 	return row !== undefined;
 }
 
+// Watching is open to read-only guests, like comments, but not to someone who reads
+// a public project from outside it, and not on an archived project. findWatchers
+// reports this same answer as canWatch, so the toggle shows only when it works.
+async function mayWatch(
+	viewer: Viewer,
+	access: Access,
+	issue: tables["issue"],
+	project: tables["project"],
+) {
+	return (
+		viewer.kind === "user" &&
+		(access.kind === "member" || access.kind === "instanceAdmin") &&
+		project.archivedAt === null &&
+		(await inWorkspace(viewer.userId, issue.workspaceId))
+	);
+}
+
 async function describeWatchers(
 	viewer: Viewer,
+	access: Access,
 	issue: tables["issue"],
 	project: tables["project"],
 ) {
@@ -40,10 +58,7 @@ async function describeWatchers(
 	const userId = viewer.kind === "user" ? viewer.userId : null;
 	return {
 		watching: watchers.some((watcher) => watcher.id === userId),
-		canWatch:
-			userId !== null &&
-			project.archivedAt === null &&
-			(await inWorkspace(userId, issue.workspaceId)),
+		canWatch: await mayWatch(viewer, access, issue, project),
 		count: watchers.length,
 		watchers,
 	};
@@ -52,11 +67,11 @@ async function describeWatchers(
 export const findWatchers = base
 	.input(v.object({ issueId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const { issue, viewer, project } = await requireIssueRead(
+		const { issue, viewer, access, project } = await requireIssueRead(
 			context.headers,
 			input.issueId,
 		);
-		return describeWatchers(viewer, issue, project);
+		return describeWatchers(viewer, access, issue, project);
 	});
 
 // The desired state rather than a toggle, so a repeated call changes nothing.
@@ -64,23 +79,16 @@ export const setWatching = base
 	.input(v.object({ issueId: v.string(), watching: v.boolean() }))
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
-		const { issue, viewer, project } = await requireIssueRead(
+		const { issue, viewer, access, project } = await requireIssueRead(
 			context.headers,
 			input.issueId,
 		);
-		// Open to read-only guests, like comments, but not on an archived project.
-		await requireProjectPermission(
-			context.headers,
-			issue.projectId,
-			"space:read",
-			{ write: true },
-		);
-		if (!(await inWorkspace(caller.userId, issue.workspaceId))) {
+		if (!(await mayWatch(viewer, access, issue, project))) {
 			throw new ORPCError("FORBIDDEN");
 		}
 
 		if (input.watching) await watch(issue.id, [caller.userId]);
 		else await unwatch(issue.id, caller.userId);
 
-		return describeWatchers(viewer, issue, project);
+		return describeWatchers(viewer, access, issue, project);
 	});

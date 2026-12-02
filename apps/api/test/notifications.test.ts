@@ -705,6 +705,56 @@ describe("watching", () => {
 		expect((await watchers(alice, issue.id)).count).toBe(1);
 	});
 
+	// The toggle shows only when canWatch is true, so it must say exactly whether
+	// setWatching would work.
+	async function expectToggleMatches(user: User, issueId: string, ok: boolean) {
+		expect((await watchers(user, issueId)).canWatch).toBe(ok);
+		const set = user.client.issue.setWatching({ issueId, watching: true });
+		if (ok) expect((await set).watching).toBe(true);
+		else expect(set).rejects.toMatchObject({ code: "FORBIDDEN" });
+	}
+
+	test("someone reading a public project from outside it can't watch", async () => {
+		const issue = await alice.client.issue.create(
+			newIssue("Read from outside"),
+		);
+		const admin = await createUser("public-switch-admin");
+		await sql`UPDATE auth_user SET role = 'admin' WHERE id = ${admin.id}`;
+		const setPublic = async (on: boolean) => {
+			await admin.client.instance.update({ publicAccess: on });
+			await owner.client.workspace.update({
+				workspaceId: WORKSPACE,
+				public: on,
+			});
+		};
+		await setPublic(true);
+		try {
+			for (const role of ["member", "guest"]) {
+				const reader = await createUser(`public-${role}`);
+				await addMember(WORKSPACE, reader.id, role);
+				await expectToggleMatches(reader, issue.id, false);
+			}
+		} finally {
+			await setPublic(false);
+		}
+	});
+
+	test("an instance admin in the workspace can watch a project they're not in", async () => {
+		const issue = await alice.client.issue.create(newIssue("Admin watches"));
+		const admin = await createUser("workspace-admin-watcher");
+		await sql`UPDATE auth_user SET role = 'admin' WHERE id = ${admin.id}`;
+		await addMember(WORKSPACE, admin.id, "guest");
+		await expectToggleMatches(admin, issue.id, true);
+	});
+
+	test("a project guest can watch", async () => {
+		const issue = await alice.client.issue.create(newIssue("Guest watches"));
+		const guest = await createUser("project-guest-watcher");
+		await addMember(WORKSPACE, guest.id, "guest");
+		await addMember(PROJECT, guest.id, "guest");
+		await expectToggleMatches(guest, issue.id, true);
+	});
+
 	test("leaving the workspace stops watching its items", async () => {
 		const leaver = await createUser("leaver");
 		await addMember(WORKSPACE, leaver.id, "member");
