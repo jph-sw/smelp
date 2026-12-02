@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
 export const THEME_PREFERENCES = {
 	system: "System",
@@ -42,15 +42,36 @@ export function watchSystemTheme() {
 	});
 }
 
+let current: ThemePreference | null = null;
+const listeners = new Set<() => void>();
+
+const subscribe = (listener: () => void) => {
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+	};
+};
+
+const currentPreference = () => {
+	current ??= readPreference();
+	return current;
+};
+
+export function setThemePreference(next: ThemePreference) {
+	current = next;
+	try {
+		localStorage.setItem(STORAGE_KEY, next);
+	} catch {}
+	applyTheme(next);
+	for (const listener of listeners) listener();
+}
+
 /** The viewer's theme, kept in this browser. index.html applies it before first paint. */
 export function useThemePreference() {
-	const [pref, setPref] = useState(readPreference);
-	const update = (next: ThemePreference) => {
-		setPref(next);
-		try {
-			localStorage.setItem(STORAGE_KEY, next);
-		} catch {}
-		applyTheme(next);
-	};
-	return [pref, update] as const;
+	const pref = useSyncExternalStore(
+		subscribe,
+		currentPreference,
+		() => "system" as const,
+	);
+	return [pref, setThemePreference] as const;
 }
