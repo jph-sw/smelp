@@ -220,7 +220,9 @@ const StateName = z
 	.describe('A state (board column) name, like "In Progress"');
 const AssigneeName = z
 	.string()
-	.describe("A project member's display name, full name or email");
+	.describe(
+		"A project member's display name, full name or email, as list_members gives them",
+	);
 const Markdown = z.string().describe("Markdown");
 const DueDate = z
 	.string()
@@ -563,6 +565,122 @@ function createServer(api: Api, appUrl: string) {
 					progress: module.progress,
 				})),
 			),
+	);
+
+	server.registerTool(
+		"list_members",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's members. Their name, full name or email is what assignee takes, and the email is the one that never matches two people. Email is left out when you read a public project you aren't a member of.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.projectMembers.find({ projectId: project })).map(
+					(member) => ({
+						name: member.displayName,
+						fullName: member.fullName,
+						email: member.email,
+						role: member.role,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		"list_work_items",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's work items in its backlog order, top first, a page at a time. Every filter you pass must match. Total counts the items that match the filters, and nextOffset is the offset of the next page, or null on the last one.",
+			inputSchema: {
+				project: ProjectKey,
+				state: StateName.optional(),
+				assignee: AssigneeName.nullable()
+					.optional()
+					.describe(
+						"A project member's display name, full name or email, as list_members gives them, or null for items no one is assigned",
+					),
+				cycle: CycleName.optional(),
+				module: ModuleName.optional(),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(100)
+					.optional()
+					.describe("Items per page, 1 to 100. Defaults to 50."),
+				offset: z
+					.number()
+					.int()
+					.min(0)
+					.optional()
+					.describe("How many matching items to skip. Defaults to 0."),
+			},
+		},
+		({
+			project: projectKey,
+			state: stateName,
+			assignee,
+			cycle: cycleName,
+			module: moduleName,
+			limit = 50,
+			offset = 0,
+		}) =>
+			respond(async () => {
+				const [{ project, states, members }, cycles, modules, items] =
+					await Promise.all([
+						projectContext(projectKey),
+						cycleName !== undefined
+							? api.cycles.find({ projectId: projectKey })
+							: [],
+						moduleName !== undefined
+							? api.modules.find({ projectId: projectKey })
+							: [],
+						allPages(api.issues.find, { projectId: projectKey }),
+					]);
+				const stateId =
+					stateName === undefined
+						? undefined
+						: stateNamed(states, stateName, project.id).id;
+				const assigneeId =
+					typeof assignee === "string"
+						? memberNamed(members, assignee, project.id).userId
+						: assignee;
+				const cycleId =
+					cycleName === undefined
+						? undefined
+						: cycleNamed(cycles, cycleName, project.id).id;
+				const moduleId =
+					moduleName === undefined
+						? undefined
+						: moduleNamed(modules, moduleName, project.id).id;
+				const matching = items.filter(
+					(item) =>
+						(stateId === undefined || item.state === stateId) &&
+						(assigneeId === undefined || item.assignee === assigneeId) &&
+						(cycleId === undefined || item.cycleId === cycleId) &&
+						(moduleId === undefined || item.moduleId === moduleId),
+				);
+				const end = offset + limit;
+				return {
+					total: matching.length,
+					nextOffset: end < matching.length ? end : null,
+					items: matching.slice(offset, end).map((item) => ({
+						key: item.id,
+						title: item.title,
+						type: item.type,
+						priority: item.priority,
+						state:
+							states.find((state) => state.id === item.state)?.name ?? null,
+						assignee: memberName(members, item.assignee),
+						estimate: item.estimate,
+						dueDate: item.dueDate,
+						parent: item.parentId,
+					})),
+				};
+			}),
 	);
 
 	server.registerTool(
