@@ -20,7 +20,7 @@ export function useMoveIssue(projectId: string) {
 	const { mutate } = useMutation({
 		mutationKey: ["move-issue", projectId],
 		mutationFn: updateIssue,
-		onMutate: async ({ id, state, before, after }) => {
+		onMutate: async ({ id, state, before, after, ...fields }) => {
 			inFlight.current += 1;
 			await queryClient.cancelQueries({ queryKey: issuesQueryKey });
 
@@ -35,6 +35,7 @@ export function useMoveIssue(projectId: string) {
 				if (!current) return current;
 				const moved = moveProvisionally(current, id, {
 					state,
+					fields,
 					placement,
 					now: Date.now(),
 				});

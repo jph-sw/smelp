@@ -6,6 +6,7 @@ import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-st
 import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { IssueItem } from "#/components/kanban/issue-item";
 import { StateColumn, sumPoints } from "#/components/kanban/state-column";
+import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
@@ -21,6 +22,12 @@ import {
 	parseBoardSearch,
 	rememberBoardSearch,
 } from "#/lib/board-filters";
+import {
+	groupChange,
+	groupKeyOf,
+	type IssueGroup,
+	issueGroups,
+} from "#/lib/board-grouping";
 import { useCollapsedStates } from "#/lib/collapsed-states";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { issuesQueryOptions } from "#/lib/data/issue";
@@ -58,7 +65,7 @@ function RouteComponent() {
 	);
 	usePageTitle(project.name);
 	const search = Route.useSearch();
-	const { view, sort, ...urlFilters } = search;
+	const { view, sort, group: groupBy, ...urlFilters } = search;
 	const navigate = Route.useNavigate();
 
 	useEffect(() => {
@@ -104,6 +111,25 @@ function RouteComponent() {
 		visibleStates.some((state) => state.id === issue.state),
 	).length;
 
+	// Grouped, each group is a swimlane of state columns, and each of its
+	// columns is a drop target of its own: a cell. Ungrouped, a cell is a state.
+	const groups: IssueGroup[] | null = groupBy
+		? issueGroups(visibleIssues, groupBy, { members, modules, issues })
+		: null;
+	const cellId = (group: IssueGroup | null, stateId: string) =>
+		group ? `${group.key}:${stateId}` : stateId;
+	const cells = new Map<string, { stateId: string; group: IssueGroup | null }>(
+		(groups ?? [null]).flatMap((group) =>
+			visibleStates.map(
+				(state) =>
+					[cellId(group, state.id), { stateId: state.id, group }] as const,
+			),
+		),
+	);
+	const [closedLanes, setClosedLanes] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+
 	// While a card is dragged, the columns show where it would land.
 	const [dragColumns, setDragColumns] = useState<Columns | null>(null);
 	const dragColumnsRef = useRef<Columns | null>(null);
@@ -112,20 +138,109 @@ function RouteComponent() {
 		dragColumnsRef.current = next;
 		setDragColumns(next);
 	};
-	const columns =
+	const stateIds = visibleStates.map((state) => state.id);
+	const columns: Columns =
 		dragColumns ??
-		columnsOf(
-			visibleIssues,
-			visibleStates.map((state) => state.id),
-		);
+		(groups && groupBy
+			? Object.fromEntries(
+					groups.flatMap((group) =>
+						Object.entries(
+							columnsOf(
+								visibleIssues.filter(
+									(issue) => groupKeyOf(issue, groupBy) === group.key,
+								),
+								stateIds,
+							),
+						).map(([stateId, ids]) => [cellId(group, stateId), ids]),
+					),
+				)
+			: columnsOf(visibleIssues, stateIds));
 	const issueById = new Map(issues.map((issue) => [issue.id, issue]));
 	const memberById = new Map(members.map((member) => [member.userId, member]));
 	const labelsOf = labelLookup(labels);
 	// Filtering to a state must show it, whatever was collapsed.
 	const isCollapsed = (stateId: string) =>
 		!filters.state && collapsedStates.has(stateId);
+	const isCellCollapsed = (id: string) => {
+		const cell = cells.get(id);
+		return cell ? isCollapsed(cell.stateId) : false;
+	};
+	// The field change that moves the item into the cell's swimlane, if any.
+	const laneChange = (
+		issue: (typeof issues)[number],
+		cell: { group: IssueGroup | null },
+	) =>
+		groupBy &&
+		cell.group &&
+		cell.group.key !== groupKeyOf(issue, groupBy) &&
+		// An item can't be its own parent.
+		!(groupBy === "parent" && cell.group.value === issue.id)
+			? groupChange(groupBy, cell.group.value)
+			: undefined;
 	const firstIssue = issues[0];
 	const lastIssue = issues.at(-1);
+
+	const renderColumn = (
+		state: (typeof states)[number],
+		group: IssueGroup | null,
+	) => {
+		const id = cellId(group, state.id);
+		return (
+			<StateColumn
+				key={id}
+				// A lane holds only part of the state's items, so its count can't be
+				// held against the state's WIP limit.
+				state={group ? { ...state, wipLimit: null } : state}
+				dropId={id}
+				inLane={group !== null}
+				collapsed={isCollapsed(state.id)}
+				onToggleCollapsed={
+					filters.state ? undefined : () => toggleCollapsedState(state.id)
+				}
+				// A new item would land in the state but not the swimlane's group.
+				onCreate={
+					canWrite && !group
+						? () =>
+								openCreateIssueDialog({
+									workspaceId,
+									projectId,
+									projectName: project.name,
+									destination: {
+										kind: "state",
+										id: state.id,
+										name: state.name,
+									},
+								})
+						: undefined
+				}
+				cardIds={columns[id] ?? []}
+				points={sumPoints(
+					columns[id] ?? [],
+					(cardId) => issueById.get(cardId)?.estimate,
+				)}
+				renderCard={(cardId, index) => {
+					const issue = issueById.get(cardId);
+					if (!issue) return null;
+					return (
+						<IssueItem
+							issue={issue}
+							column={id}
+							index={index}
+							workspaceId={workspaceId}
+							draggable={canWrite}
+							overdue={isOverdue(issue.dueDate, state.group, today)}
+							states={states}
+							onMove={(stateId) => moveIssue({ id: issue.id, state: stateId })}
+							assignee={
+								issue.assignee ? memberById.get(issue.assignee) : undefined
+							}
+							labels={labelsOf(issue.labelIds)}
+						/>
+					);
+				}}
+			/>
+		);
+	};
 
 	return (
 		<div className="flex h-full w-full min-h-0 flex-col overflow-hidden">
@@ -138,7 +253,14 @@ function RouteComponent() {
 			<BoardFilterBar
 				filters={filters}
 				onChange={(next) =>
-					navigate({ search: { ...next, view, sort }, replace: true })
+					navigate({
+						search: { ...next, view, sort, group: groupBy },
+						replace: true,
+					})
+				}
+				groupBy={groupBy}
+				onGroupByChange={(group) =>
+					navigate({ search: { ...search, group }, replace: true })
 				}
 				members={members}
 				states={states}
@@ -185,6 +307,7 @@ function RouteComponent() {
 					members={members}
 					labels={labels}
 					workspaceId={workspaceId}
+					grouping={groups && groupBy ? { by: groupBy, groups } : undefined}
 					onStateChange={
 						canWrite ? (id, state) => moveIssue({ id, state }) : undefined
 					}
@@ -219,7 +342,7 @@ function RouteComponent() {
 							!source ||
 							!target ||
 							!current ||
-							isCollapsed(String(target.id))
+							isCellCollapsed(String(target.id))
 						) {
 							return;
 						}
@@ -237,17 +360,24 @@ function RouteComponent() {
 						if (event.canceled || !canWrite || !dropped || !issueId) return;
 
 						const issue = issueById.get(String(issueId));
-						const targetId = String(event.operation.target?.id);
-						if (issue && isCollapsed(targetId)) {
-							if (issue.state !== targetId) {
-								moveIssue({ id: issue.id, state: targetId });
+						const target = cells.get(String(event.operation.target?.id));
+						if (issue && target && isCollapsed(target.stateId)) {
+							const change = laneChange(issue, target);
+							if (issue.state !== target.stateId || change) {
+								moveIssue({
+									id: issue.id,
+									state:
+										issue.state === target.stateId ? undefined : target.stateId,
+									...change,
+								});
 							}
 							return;
 						}
 						const pickedUp = pickedUpColumns.current;
 						const before = pickedUp && placementIn(pickedUp, String(issueId));
 						const after = placementIn(dropped, String(issueId));
-						if (!issue || !before || !after) return;
+						const cell = after && cells.get(after.stateId);
+						if (!issue || !before || !after || !cell) return;
 						if (
 							after.stateId === before.stateId &&
 							after.index === before.index
@@ -257,7 +387,8 @@ function RouteComponent() {
 
 						moveIssue({
 							id: issue.id,
-							state: after.stateId === issue.state ? undefined : after.stateId,
+							state: cell.stateId === issue.state ? undefined : cell.stateId,
+							...laneChange(issue, cell),
 							...after.placement,
 						});
 					}}
@@ -271,64 +402,57 @@ function RouteComponent() {
 								className="pointer-events-none absolute inset-0 size-full object-cover opacity-15 select-none mask-t-from-[calc(100%-10rem)] dark:opacity-10"
 							/>
 						)}
-						<div className="relative flex h-full min-h-0 w-full flex-1 gap-3 overflow-x-auto p-4 pointer-coarse:snap-x pointer-coarse:snap-proximity pointer-coarse:scroll-px-4 pointer-coarse:overscroll-x-contain sm:gap-8">
-							{visibleStates.map((state) => (
-								<StateColumn
-									key={state.id}
-									state={state}
-									collapsed={isCollapsed(state.id)}
-									onToggleCollapsed={
-										filters.state
-											? undefined
-											: () => toggleCollapsedState(state.id)
-									}
-									onCreate={
-										canWrite
-											? () =>
-													openCreateIssueDialog({
-														workspaceId,
-														projectId,
-														projectName: project.name,
-														destination: {
-															kind: "state",
-															id: state.id,
-															name: state.name,
-														},
-													})
-											: undefined
-									}
-									cardIds={columns[state.id] ?? []}
-									points={sumPoints(
-										columns[state.id] ?? [],
-										(id) => issueById.get(id)?.estimate,
-									)}
-									renderCard={(id, index) => {
-										const issue = issueById.get(id);
-										if (!issue) return null;
-										return (
-											<IssueItem
-												issue={issue}
-												column={state.id}
-												index={index}
-												workspaceId={workspaceId}
-												draggable={canWrite}
-												overdue={isOverdue(issue.dueDate, state.group, today)}
-												states={states}
-												onMove={(stateId) =>
-													moveIssue({ id: issue.id, state: stateId })
-												}
-												assignee={
-													issue.assignee
-														? memberById.get(issue.assignee)
-														: undefined
-												}
-												labels={labelsOf(issue.labelIds)}
-											/>
+						{groups && groupBy ? (
+							<div className="relative h-full min-h-0 w-full flex-1 overflow-auto p-4">
+								<div className="flex w-max min-w-full flex-col gap-3">
+									{groups.map((group) => {
+										const open = !closedLanes.has(group.key);
+										const count = visibleStates.reduce(
+											(sum, state) =>
+												sum + (columns[cellId(group, state.id)]?.length ?? 0),
+											0,
 										);
-									}}
-								/>
-							))}
-						</div>
+										return (
+											<Swimlane
+												key={group.key}
+												name={group.label}
+												label={
+													<GroupLabel
+														group={group}
+														groupBy={groupBy}
+														member={
+															group.value
+																? memberById.get(group.value)
+																: undefined
+														}
+													/>
+												}
+												count={count}
+												open={open}
+												onOpenChange={(next) =>
+													setClosedLanes((closed) => {
+														const ids = new Set(closed);
+														if (next) ids.delete(group.key);
+														else ids.add(group.key);
+														return ids;
+													})
+												}
+											>
+												<div className="flex gap-3 pt-1 pb-2 sm:gap-8">
+													{visibleStates.map((state) =>
+														renderColumn(state, group),
+													)}
+												</div>
+											</Swimlane>
+										);
+									})}
+								</div>
+							</div>
+						) : (
+							<div className="relative flex h-full min-h-0 w-full flex-1 gap-3 overflow-x-auto p-4 pointer-coarse:snap-x pointer-coarse:snap-proximity pointer-coarse:scroll-px-4 pointer-coarse:overscroll-x-contain sm:gap-8">
+								{visibleStates.map((state) => renderColumn(state, null))}
+							</div>
+						)}
 					</div>
 				</DragDropProvider>
 			)}

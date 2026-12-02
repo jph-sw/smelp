@@ -69,6 +69,25 @@ describe("a failed board move", () => {
 		expect(undone).toEqual(board());
 	});
 
+	test("sets and then undoes the swimlane's field along with the state", () => {
+		const cards = board().map((card) => ({
+			...card,
+			assignee: null as string | null,
+		}));
+		const moved = moveProvisionally(cards, "b", {
+			state: "doing",
+			fields: { assignee: "ana" },
+			now: 1,
+		});
+		expect(moved.items.find((card) => card.id === "b")).toMatchObject({
+			state: "doing",
+			assignee: "ana",
+			updatedAt: 1,
+		});
+		const undone = revertPatchIn(moved.items, "b", moved.patch as Patch);
+		expect(undone).toEqual(cards);
+	});
+
 	test("after a saved first drag, a failed second drag keeps the first drag's result", () => {
 		const first = moveProvisionally(board(), "a", {
 			state: "doing",

@@ -40,6 +40,8 @@ export function sumPoints(
 
 export function StateColumn({
 	state,
+	dropId = state.id,
+	inLane = false,
 	collapsed = false,
 	onToggleCollapsed,
 	onCreate,
@@ -48,6 +50,10 @@ export function StateColumn({
 	renderCard,
 }: {
 	state: tables["state"];
+	/** Its id as a drop target, which differs from the state's in a swimlane. */
+	dropId?: string;
+	/** In a swimlane the column grows with its cards, up to a limit, instead of filling the board's height. */
+	inLane?: boolean;
 	/** The cards' ids, top first. */
 	cardIds?: string[];
 	/** The cards' story points added up, or null when none has an estimate. */
@@ -60,7 +66,7 @@ export function StateColumn({
 	const [isHovered, setIsHovered] = useState(false);
 
 	const { ref } = useDroppable({
-		id: state.id,
+		id: dropId,
 		type: "column",
 		accept: "issue",
 		// Low, so a card under the pointer wins over the column around it.
@@ -74,7 +80,7 @@ export function StateColumn({
 			dragging.current = id == null ? null : String(id);
 		},
 		onDragOver(event) {
-			if (state.id === event.operation.target?.id) {
+			if (dropId === event.operation.target?.id) {
 				setIsHovered(true);
 			} else {
 				setIsHovered(false);
@@ -129,7 +135,8 @@ export function StateColumn({
 	return (
 		<div
 			className={cn(
-				"group relative flex h-full min-h-0 shrink-0 flex-col pointer-coarse:snap-start",
+				"group relative flex min-h-0 shrink-0 flex-col pointer-coarse:snap-start",
+				!inLane && "h-full",
 				collapsed
 					? "w-10 items-center gap-2 overflow-hidden rounded-lg py-1 text-sm transition-colors duration-150"
 					: "w-[min(18rem,calc(100vw-3.5rem))] sm:w-87.5",
@@ -137,7 +144,7 @@ export function StateColumn({
 			)}
 			style={{ "--state-color": state.color } as React.CSSProperties}
 			ref={collapsed ? ref : undefined}
-			id={collapsed ? state.id : undefined}
+			id={collapsed ? dropId : undefined}
 		>
 			{!collapsed && onCreate && (
 				<Button
@@ -243,11 +250,12 @@ export function StateColumn({
 					</div>
 					<div
 						className={cn(
-							"state-well min-h-30 flex-1 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
+							"state-well min-h-30 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
+							inLane ? "max-h-[min(32rem,60vh)]" : "flex-1",
 							isHovered && "bg-foreground/5",
 						)}
 						ref={wellRef}
-						id={state.id}
+						id={dropId}
 					>
 						{virtualizer && renderCard ? (
 							<div className="relative">
