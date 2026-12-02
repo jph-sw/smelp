@@ -1,0 +1,206 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { type RpcHandler, renderApp } from "#/test/app";
+import { cleanup, screen, waitFor, within } from "#/test/dom";
+import { me, workspaceApi } from "./workspace-api";
+
+let api: ReturnType<typeof workspaceApi>;
+
+afterEach(() => {
+	cleanup();
+	api.restore();
+});
+
+const workspace = (fields: Record<string, unknown> = {}) => ({
+	id: "team",
+	name: "Team",
+	public: 0,
+	viewerAccess: "member",
+	...fields,
+});
+
+const project = (fields: Record<string, unknown> = {}) => ({
+	id: "WEB",
+	name: "Web",
+	description: "",
+	icon: null,
+	access: "public",
+	archivedAt: null,
+	workspaceId: "team",
+	boardOpensOnCurrentCycle: 0,
+	background: null,
+	...fields,
+});
+
+const serve = (
+	{ workspaceRole = "admin", projectRole = "admin" } = {},
+	overrides: Record<string, RpcHandler> = {},
+) => {
+	api = workspaceApi(
+		{ items: [] },
+		{
+			"workspace/find": () => workspace(),
+			"workspaceMembers/find": () => [{ userId: me.id, role: workspaceRole }],
+			"instance/status": () => ({ publicAccess: true }),
+			"project/find": () => project(),
+			"projectMembers/find": () => [
+				{
+					userId: me.id,
+					role: projectRole,
+					displayName: me.displayName,
+					fullName: me.fullName,
+					email: me.email,
+				},
+			],
+			...overrides,
+		},
+	);
+};
+
+describe("workspace settings", () => {
+	test("an admin renames the workspace", async () => {
+		serve({}, { "workspace/update": () => workspace({ name: "Core" }) });
+		const { user } = await renderApp("/team/settings/workspace");
+		const name = await screen.findByRole("textbox", { name: "Workspace name" });
+		await user.clear(name);
+		await user.type(name, "Core");
+		await user.click(screen.getByRole("button", { name: "Update workspace" }));
+
+		await waitFor(() =>
+			expect(api.inputsTo("workspace/update")).toEqual([
+				{ workspaceId: "team", name: "Core" },
+			]),
+		);
+		expect(await screen.findByText("Workspace updated.")).toBeTruthy();
+	});
+
+	test("a name that's too short isn't sent", async () => {
+		serve();
+		const { user } = await renderApp("/team/settings/workspace");
+		const name = await screen.findByRole("textbox", { name: "Workspace name" });
+		await user.clear(name);
+		await user.type(name, "C");
+		await user.click(screen.getByRole("button", { name: "Update workspace" }));
+
+		expect(await screen.findByText("Use at least 2 characters.")).toBeTruthy();
+		expect(api.inputsTo("workspace/update")).toEqual([]);
+	});
+
+	test("an admin makes the workspace public", async () => {
+		serve({}, { "workspace/update": () => workspace({ public: 1 }) });
+		const { user } = await renderApp("/team/settings/workspace");
+		await user.click(
+			await screen.findByRole("switch", { name: "Public workspace" }),
+		);
+
+		await waitFor(() =>
+			expect(api.inputsTo("workspace/update")).toEqual([
+				{ workspaceId: "team", public: true },
+			]),
+		);
+	});
+
+	test("deleting the workspace asks first, then deletes it", async () => {
+		let deleted = false;
+		serve(
+			{},
+			{
+				"workspace/delete": () => {
+					deleted = true;
+					return null;
+				},
+				"workspaces/find": () =>
+					deleted ? [] : [{ id: "team", name: "Team" }],
+			},
+		);
+		const { user, router } = await renderApp("/team/settings/workspace");
+		await user.click(await screen.findByRole("button", { name: "Delete" }));
+		const dialog = await screen.findByRole("alertdialog", {
+			name: 'Delete "Team"?',
+		});
+		expect(api.inputsTo("workspace/delete")).toEqual([]);
+		await user.click(
+			within(dialog).getByRole("button", { name: "Delete workspace" }),
+		);
+
+		await waitFor(() =>
+			expect(api.inputsTo("workspace/delete")).toEqual([
+				{ workspaceId: "team" },
+			]),
+		);
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/create-workspace"),
+		);
+	});
+
+	test("a member who isn't an admin can't change them", async () => {
+		serve({ workspaceRole: "member" });
+		await renderApp("/team/settings/workspace");
+		expect(
+			await screen.findByText(
+				"Only workspace admins can change these settings.",
+			),
+		).toBeTruthy();
+		expect(screen.queryByRole("textbox", { name: "Workspace name" })).toBe(
+			null,
+		);
+	});
+});
+
+describe("project settings", () => {
+	test("a project admin renames the project and makes it private", async () => {
+		serve({}, { "project/update": () => project({ name: "Website" }) });
+		const { user } = await renderApp("/team/settings/projects/WEB");
+		const name = await screen.findByRole("textbox", { name: "Project name" });
+		await user.clear(name);
+		await user.type(name, "Website");
+		await user.click(screen.getByRole("combobox", { name: "Access" }));
+		await user.click(await screen.findByRole("option", { name: "Private" }));
+		await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+		await waitFor(() =>
+			expect(api.inputsTo("project/update")).toEqual([
+				{
+					projectId: "WEB",
+					name: "Website",
+					description: "",
+					access: "private",
+					icon: null,
+				},
+			]),
+		);
+		expect(await screen.findByText("Project updated.")).toBeTruthy();
+	});
+
+	test("archiving asks first, then archives the project", async () => {
+		serve({}, { "project/archive": () => null });
+		const { user } = await renderApp("/team/settings/projects/WEB");
+		await user.click(await screen.findByRole("button", { name: "Archive" }));
+		const dialog = await screen.findByRole("alertdialog", {
+			name: 'Archive "Web"?',
+		});
+		await user.click(
+			within(dialog).getByRole("button", { name: "Archive project" }),
+		);
+
+		await waitFor(() =>
+			expect(api.inputsTo("project/archive")).toEqual([{ projectId: "WEB" }]),
+		);
+		expect(await screen.findByText("Project archived.")).toBeTruthy();
+	});
+
+	test("an archived project's details can't be edited", async () => {
+		serve({}, { "project/find": () => project({ archivedAt: 1 }) });
+		await renderApp("/team/settings/projects/WEB");
+		const name = await screen.findByRole("textbox", { name: "Project name" });
+		expect(name.closest("fieldset")?.disabled).toBe(true);
+		expect(screen.getByRole("button", { name: "Unarchive" })).toBeTruthy();
+	});
+
+	test("a project member who isn't an admin can't change them", async () => {
+		serve({ projectRole: "member", workspaceRole: "member" });
+		await renderApp("/team/settings/projects/WEB");
+		expect(
+			await screen.findByText("Only project admins can change these settings."),
+		).toBeTruthy();
+	});
+});
