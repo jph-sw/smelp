@@ -3,7 +3,9 @@
 // checks the total and velocity after each step, after a reload and in storage.
 const run = Date.now();
 const day = (base, offset) => new Date(Date.UTC(base, 0, 1) + offset * 864e5).toISOString().slice(0, 10);
-const slot = (run / 1000) % 5000 | 0;
+// Each cycle spans two days from its base year. 1,800 slots keep the 2090 cycle
+// inside the API's 1970-2100 range.
+const slot = (run / 1000) % 1800 | 0;
 
 export default async ({ page, seed, step, shot, aria, expect }) => {
 	const rpc = async (path, json) => {
@@ -36,8 +38,8 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 	const cycle = await rpc("cycles/create", {
 		projectId: seed.projectId,
 		name: `Plan ${run}`,
-		startDate: day(2100, slot * 2),
-		endDate: day(2100, slot * 2 + 1),
+		startDate: day(2090, slot * 2),
+		endDate: day(2090, slot * 2 + 1),
 	});
 	const titles = { Alpha: 1, Bravo: 2, Charlie: 3, Delta: 5 };
 	const name = (t) => `${t} ${run}`;
