@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DB } from "../src/index";
@@ -103,5 +103,47 @@ describe("the query queue", () => {
 		await detached;
 		await open;
 		expect(await values(sql, "note")).toEqual(["detached"]);
+	});
+});
+
+describe("closing connections", () => {
+	test("close() waits for queued work, checkpoints WAL files, and drops the cached connection", async () => {
+		const { sql, file } = freshConnection();
+		await sql`CREATE TABLE note (value TEXT)`;
+		let finished = false;
+		const slowWrite = sql.begin(async (tx) => {
+			await tx`INSERT INTO note VALUES ('before close')`;
+			await Bun.sleep(60);
+			finished = true;
+		});
+		await Bun.sleep(10);
+
+		await sql.close();
+		expect(finished).toBe(true);
+		expect(existsSync(`${file}-wal`)).toBe(false);
+		expect(existsSync(`${file}-shm`)).toBe(false);
+		await slowWrite;
+
+		const previous = process.env.DATABASE_PATH;
+		process.env.DATABASE_PATH = file;
+		try {
+			const reopened = new DB().sqlite;
+			expect(reopened).not.toBe(sql);
+			expect(await values(reopened, "note")).toEqual(["before close"]);
+			await reopened.close();
+		} finally {
+			process.env.DATABASE_PATH = previous;
+		}
+	});
+
+	test("DB.close() closes open connections cleanly", async () => {
+		const { sql, file } = freshConnection();
+		await sql`CREATE TABLE note (value TEXT)`;
+		await sql`INSERT INTO note VALUES ('saved')`;
+		expect(existsSync(`${file}-wal`)).toBe(true);
+
+		await DB.close();
+		expect(existsSync(`${file}-wal`)).toBe(false);
+		expect(existsSync(`${file}-shm`)).toBe(false);
 	});
 });

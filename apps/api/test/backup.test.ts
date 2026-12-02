@@ -135,6 +135,29 @@ describe("restoring a backup", () => {
 		expect(notes(databasePath)).toEqual(["original"]);
 	});
 
+	test("clears stray sidecar files when the current database is gone", () => {
+		const { file } = createBackup(databasePath);
+		// Build a real WAL + SHM from a newer write, then drop only the main file.
+		const walDb = new Database(databasePath);
+		walDb.run("PRAGMA journal_mode = WAL");
+		walDb.run("PRAGMA wal_autocheckpoint = 0");
+		walDb.run("INSERT INTO note VALUES ('stray wal write')");
+		const walBytes = readFileSync(`${databasePath}-wal`);
+		const shmBytes = readFileSync(`${databasePath}-shm`);
+		walDb.close();
+
+		rmSync(databasePath);
+		writeFileSync(`${databasePath}-wal`, walBytes);
+		writeFileSync(`${databasePath}-shm`, shmBytes);
+		writeFileSync(`${databasePath}-journal`, "stray journal");
+
+		expect(restore(file).setAside).toBeNull();
+		expect(existsSync(`${databasePath}-wal`)).toBe(false);
+		expect(existsSync(`${databasePath}-shm`)).toBe(false);
+		expect(existsSync(`${databasePath}-journal`)).toBe(false);
+		expect(notes(databasePath)).toEqual(["original"]);
+	});
+
 	test("replaces a damaged database, setting it aside", () => {
 		const { file } = createBackup(databasePath);
 		writeFileSync(databasePath, "this is not a database");

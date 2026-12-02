@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Context } from "@orpc/server";
 import type { RPCHandler } from "@orpc/server/fetch";
 import type { FriendlyStandardHandleOptions } from "@orpc/server/standard";
-import { databasePath, Utils } from "@smelp/db";
+import { DB, databasePath, Utils } from "@smelp/db";
 import { Migrator } from "@smelp/migrate";
 
 import {
@@ -125,11 +125,29 @@ utils.logger.info(`𖹭 smelp ${version} running at ${server.url}`);
 
 const clearRunningMarker = markServerRunning(databasePath());
 
+let shuttingDown = false;
+async function shutdown() {
+	if (shuttingDown) return;
+	shuttingDown = true;
+	let exitCode = 0;
+	try {
+		await server.stop();
+	} catch (error) {
+		utils.logger.error("Server stop failed", error);
+		exitCode = 1;
+	}
+	try {
+		await DB.close();
+	} catch (error) {
+		utils.logger.error("Database close failed", error);
+		exitCode = 1;
+	}
+	clearRunningMarker();
+	process.exit(exitCode);
+}
+
 // Finishes requests in progress. As the first process in a container, nothing else
 // would handle these, and Docker would wait and then force it to stop.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
-	process.on(signal, () => {
-		clearRunningMarker();
-		server.stop().finally(() => process.exit(0));
-	});
+	process.on(signal, shutdown);
 }

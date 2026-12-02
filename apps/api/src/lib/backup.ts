@@ -303,6 +303,10 @@ export function restoreBackup(
 				}
 			}
 			setAside = aside;
+		} else {
+			for (const suffix of SIDECAR_SUFFIXES) {
+				rmSync(target + suffix, { force: true });
+			}
 		}
 		renameSync(incoming, target);
 		onUndo("remove the restored database", () => renameSync(target, incoming));
