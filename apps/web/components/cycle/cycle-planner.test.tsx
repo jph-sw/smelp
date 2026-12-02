@@ -14,7 +14,15 @@ import {
 	issueQueryOptions,
 	myIssuesQueryOptions,
 } from "#/lib/data/issue";
-import { act, cleanup, render, screen, userEvent, within } from "#/test/dom";
+import {
+	act,
+	cleanup,
+	render,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/dom";
 import type { Cycle } from "./cycle-parts";
 import { CyclePlanner } from "./cycle-planner";
 
@@ -252,6 +260,36 @@ describe("CyclePlanner", () => {
 			{ id: "WEB-2", cycleId: "c1" },
 			{ id: "WEB-3", cycleId: "c1" },
 		]);
+	});
+
+	test("adding twenty items refetches the list and the totals once", async () => {
+		const ids = Array.from({ length: 20 }, (_, n) => `WEB-${n + 1}`);
+		server = ids.map((id) => item(id, 1, null));
+		const user = await renderPlanner();
+		await queryClient.prefetchQuery(
+			myIssuesQueryOptions({ workspaceId: "team" }),
+		);
+		for (const id of ids) {
+			await user.click(screen.getByRole("checkbox", { name: `Select ${id}` }));
+		}
+		let resolve = () => {};
+		gate = new Promise((done) => {
+			resolve = done;
+		});
+		requested.length = 0;
+
+		await user.click(screen.getByRole("button", { name: "Add 20 to cycle" }));
+		await act(async () => resolve());
+		await waitFor(() =>
+			expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0),
+		);
+
+		const count = (path: string) =>
+			requested.filter((pathname) => pathname === path).length;
+		expect(count("/rpc/issue/update")).toBe(20);
+		expect(count("/rpc/issues/find")).toBe(1);
+		expect(count("/rpc/cycles/find")).toBe(1);
+		expect(count("/rpc/issues/findMine")).toBe(1);
 	});
 
 	test("a selected item that leaves the backlog comes back unselected", async () => {

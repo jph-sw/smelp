@@ -24,7 +24,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { planCycle } from "#/lib/cycle-plan";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
 import {
-	invalidateItemChange,
+	invalidateItemPages,
+	invalidateProjectRollups,
 	issuesQueryOptions,
 	updateIssue,
 } from "#/lib/data/issue";
@@ -246,10 +247,12 @@ export function CyclePlanner({
 	const [selected, setSelected] = useState(() => new Set<string>());
 
 	const mutationKey = ["plan-cycle", cycleId];
+	const inFlight = useRef(0);
 	const { mutate: move } = useMutation({
 		mutationKey,
 		mutationFn: updateIssue,
 		onMutate: async (change: Move) => {
+			inFlight.current += 1;
 			setSelected((current) => {
 				const next = new Set(current);
 				next.delete(change.id);
@@ -264,14 +267,21 @@ export function CyclePlanner({
 			if (rollback) setCycleId(rollback);
 			toastError(error, "Couldn't move the work item.");
 		},
-		onSettled: (_saved, _error, { id }) =>
-			Promise.all([
-				invalidateItemChange(queryClient, { projectId, issueId: id }),
-				// A refetch while a later move is in flight would undo that move on
-				// screen, so only the last one to settle refreshes the list.
-				queryClient.isMutating({ mutationKey }) === 1 &&
-					queryClient.invalidateQueries({ queryKey: issuesQuery.queryKey }),
-			]),
+		onSettled: (_saved, _error, { id }) => {
+			const settled = invalidateItemPages(queryClient, id);
+			// A refetch while a later move is in flight would undo that move on
+			// screen, and adding a selection moves many items at once, so only the
+			// last one to settle refreshes the list and the cycle totals. Moves that
+			// answer together are all still pending in each other's onSettled, so
+			// this counts them itself.
+			inFlight.current -= 1;
+			if (inFlight.current > 0) return settled;
+			return Promise.all([
+				settled,
+				invalidateProjectRollups(queryClient, projectId),
+				queryClient.invalidateQueries({ queryKey: issuesQuery.queryKey }),
+			]);
+		},
 	});
 
 	const onMove = (issue: IssueCard, side: Side) => {

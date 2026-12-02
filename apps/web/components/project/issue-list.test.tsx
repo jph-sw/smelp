@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 // ui-sdk's shared shortcuts stay inert when they load before the DOM exists.
 import type { tables } from "@smelp/db";
 import {
@@ -48,13 +48,14 @@ const issues = [
 async function renderList(
 	sort: ListSort | undefined,
 	onStateChange?: (issueId: string, stateId: string) => void,
+	items: tables["issue"][] = issues,
 ) {
 	const onChange = mock((_: ListSort | undefined) => {});
 	const onMove = mock((_id: string, _placement: Placement) => {});
 	const root = createRootRoute({
 		component: () => (
 			<IssueList
-				issues={issues}
+				issues={items}
 				states={states}
 				members={[]}
 				workspaceId="team"
@@ -70,7 +71,7 @@ async function renderList(
 	});
 	await act(() => router.load());
 	render(<RouterProvider router={router} />);
-	await screen.findByText("Ship the list");
+	await screen.findByText(items[0].title);
 	return { onChange, onMove, router, user: userEvent.setup() };
 }
 
@@ -160,5 +161,43 @@ describe("IssueList state select", () => {
 	test("is read-only without onStateChange", async () => {
 		await renderList(undefined);
 		expect(screen.queryByRole("combobox", { name: /^State of/ })).toBeNull();
+	});
+});
+
+describe("IssueList with many items", () => {
+	const many = Array.from({ length: 500 }, (_, n) => ({
+		...issues[1],
+		id: `WEB-${n + 1}`,
+		title: `Item ${n + 1}`,
+		rank: `a${String(n).padStart(4, "0")}`,
+	})) as tables["issue"][];
+
+	// Happy DOM lays nothing out, so the list's viewport is given a height.
+	const offsetHeight = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	);
+	beforeEach(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+			configurable: true,
+			get: () => 600,
+		});
+	});
+	afterEach(() => {
+		if (offsetHeight) {
+			Object.defineProperty(
+				HTMLElement.prototype,
+				"offsetHeight",
+				offsetHeight,
+			);
+		}
+	});
+
+	test("renders the rows near the top, not all of them", async () => {
+		await renderList(undefined, undefined, many);
+		const rows = within(screen.getByRole("table")).getAllByRole("row");
+		expect(rows.length).toBeGreaterThan(1);
+		expect(rows.length).toBeLessThan(50);
+		expect(screen.queryByText("Item 500")).toBeNull();
 	});
 });
