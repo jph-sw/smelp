@@ -638,7 +638,7 @@ function createServer(api: Api, appUrl: string) {
 						moduleName !== undefined
 							? api.modules.find({ projectId: projectKey })
 							: [],
-						api.issues.find({ projectId: projectKey }),
+						allPages(api.issues.find, { projectId: projectKey }),
 					]);
 				const stateId =
 					stateName === undefined
