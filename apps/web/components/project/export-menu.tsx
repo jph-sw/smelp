@@ -1,0 +1,83 @@
+import { Download04Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Button } from "../ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
+
+type Format = "csv" | "json";
+
+const exportUrl = (projectId: string, format: Format) =>
+	`/api/projects/${encodeURIComponent(projectId)}/export/${format}`;
+
+// The server sends the file as an attachment, so the browser downloads it and
+// stays on the page. Shown items go as a form post: their keys can outgrow a URL.
+function download(projectId: string, format: Format, keys?: string[]) {
+	const form = document.createElement("form");
+	form.action = exportUrl(projectId, format);
+	form.method = keys ? "post" : "get";
+	form.hidden = true;
+	if (keys) {
+		const input = document.createElement("input");
+		input.name = "keys";
+		input.value = keys.join(" ");
+		form.append(input);
+	}
+	document.body.append(form);
+	form.submit();
+	form.remove();
+}
+
+export function ExportMenu({
+	projectId,
+	shownKeys,
+	filtered,
+}: {
+	projectId: string;
+	shownKeys: string[];
+	filtered: boolean;
+}) {
+	const choices: { value: string; label: string; run: () => void }[] = [
+		...(filtered
+			? (["csv", "json"] as const).map((format) => ({
+					value: `shown-${format}`,
+					label: `Shown items as ${format.toUpperCase()}`,
+					run: () => download(projectId, format, shownKeys),
+				}))
+			: []),
+		...(["csv", "json"] as const).map((format) => ({
+			value: `all-${format}`,
+			label: `${filtered ? "All items" : "Work items"} as ${format.toUpperCase()}`,
+			run: () => download(projectId, format),
+		})),
+	];
+	return (
+		<DropdownMenu
+			onAction={(value) =>
+				choices.find((choice) => choice.value === value)?.run()
+			}
+		>
+			<DropdownMenuTrigger
+				render={<Button variant="ghost" className="shrink-0" />}
+			>
+				<HugeiconsIcon icon={Download04Icon} />
+				Export
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="min-w-48">
+				<DropdownMenuGroup>
+					<DropdownMenuLabel>Download</DropdownMenuLabel>
+					{choices.map((choice) => (
+						<DropdownMenuItem key={choice.value} value={choice.value}>
+							{choice.label}
+						</DropdownMenuItem>
+					))}
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}

@@ -96,3 +96,21 @@ export function sniffDelimiter(text: string): string {
 	const semicolons = header.split(";").length;
 	return semicolons > commas ? ";" : ",";
 }
+
+/** One CSV line, CRLF-terminated. A field is quoted when it holds a quote, comma or line break. */
+export function csvRow(fields: readonly (string | number | null)[]): string {
+	return `${fields
+		.map((field) => {
+			const text = field === null ? "" : String(field);
+			return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+		})
+		.join(",")}\r\n`;
+}
+
+/**
+ * Text a spreadsheet would run as a formula gets a leading apostrophe, so opening an
+ * export can't execute what someone typed into a title. Numbers never go through this.
+ */
+export function inertCsvText(text: string): string {
+	return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
