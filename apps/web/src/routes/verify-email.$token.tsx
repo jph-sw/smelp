@@ -7,7 +7,6 @@ import {
 	CardContent,
 	CardDescription,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
@@ -42,16 +41,16 @@ function RouteComponent() {
 	}, [verify]);
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>
+					<h1 className="font-medium">
 						{status === "success"
 							? "Email confirmed"
 							: status === "error"
 								? "This link didn't work"
 								: "Confirming your email"}
-					</CardTitle>
+					</h1>
 					<CardDescription>
 						{status === "success"
 							? "Thanks, your address is confirmed."
@@ -68,6 +67,6 @@ function RouteComponent() {
 					</CardContent>
 				)}
 			</Card>
-		</div>
+		</main>
 	);
 }

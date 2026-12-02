@@ -14,7 +14,6 @@ import {
 	CardDescription,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { FieldGroup } from "#/components/ui/field";
 import { useAppForm } from "#/hooks/form";
@@ -77,10 +76,10 @@ function SignUp() {
 
 	if (!status.needsSetup && !status.signupOpen && !invite) {
 		return (
-			<div className="flex min-h-dvh w-full items-center justify-center p-4">
+			<main className="flex min-h-dvh w-full items-center justify-center p-4">
 				<Card className="w-full max-w-sm">
 					<CardHeader>
-						<CardTitle>Sign-ups are closed</CardTitle>
+						<h1 className="font-medium">Sign-ups are closed</h1>
 						<CardDescription>
 							Ask a workspace admin on this instance for an invite link.
 						</CardDescription>
@@ -91,7 +90,7 @@ function SignUp() {
 						</Link>
 					</CardFooter>
 				</Card>
-			</div>
+			</main>
 		);
 	}
 
@@ -145,10 +144,12 @@ function SignUpForm({
 	});
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>{needsSetup ? "Set up smelp" : "Sign up"}</CardTitle>
+					<h1 className="font-medium">
+						{needsSetup ? "Set up smelp" : "Sign up"}
+					</h1>
 					{needsSetup && (
 						<CardDescription>
 							This first account will be the admin for this instance.
@@ -224,6 +225,6 @@ function SignUpForm({
 					</CardFooter>
 				)}
 			</Card>
-		</div>
+		</main>
 	);
 }
