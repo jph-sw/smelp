@@ -448,6 +448,7 @@ function CommandList({
 		>
 			<div id={id} role="listbox" aria-label={state.label}>
 				{state.items.map((item, index) => (
+					// biome-ignore lint/a11y/useKeyWithClickEvents: the editor owns the keyboard (aria-activedescendant); options take clicks only.
 					<div
 						key={item.value}
 						id={optionId(item)}

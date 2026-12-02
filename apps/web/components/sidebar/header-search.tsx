@@ -106,7 +106,7 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 	const searchFailed = !tooShort && isError;
 
 	return (
-		<div role="search" className="relative w-full min-w-0">
+		<search className="relative w-full min-w-0">
 			<Autocomplete
 				value={text}
 				onValueChange={(value, details) => {
@@ -196,6 +196,6 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 					</AutocompleteList>
 				</AutocompleteContent>
 			</Autocomplete>
-		</div>
+		</search>
 	);
 }
