@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { RpcError, type RpcHandler, renderApp } from "#/test/app";
+import { cleanup, screen, waitFor } from "#/test/dom";
+import { type FakeIssue, workItem, workspaceApi } from "./workspace-api";
+
+let server: { items: FakeIssue[] };
+let api: ReturnType<typeof workspaceApi>;
+
+const serve = (overrides: Record<string, RpcHandler> = {}) => {
+	api = workspaceApi(server, overrides);
+};
+
+beforeEach(() => {
+	server = {
+		items: [
+			workItem("WEB-1", { title: "Fix login" }),
+			workItem("WEB-2", { title: "Ship the release", state: "done" }),
+		],
+	};
+});
+
+afterEach(() => {
+	cleanup();
+	api.restore();
+});
+
+async function openBoard(search = "") {
+	const app = await renderApp(`/team/projects/WEB${search}`);
+	await screen.findByRole("searchbox", { name: "Search work items" });
+	return app;
+}
+
+const cardShown = (title: string) => screen.queryByText(title) !== null;
+
+describe("board filters", () => {
+	test("typing a search narrows the board and keeps it in the address", async () => {
+		serve();
+		const { user, router } = await openBoard();
+		await user.type(
+			screen.getByRole("searchbox", { name: "Search work items" }),
+			"ship",
+		);
+
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ q: "ship" }),
+		);
+		expect(cardShown("Ship the release")).toBe(true);
+		expect(cardShown("Fix login")).toBe(false);
+		expect(screen.getByText("1 of 2 work items")).toBeTruthy();
+	});
+
+	test("a state filter narrows the board, and Clear shows everything again", async () => {
+		serve();
+		const { user, router } = await openBoard();
+		await user.click(screen.getByRole("combobox", { name: "Filter by state" }));
+		await user.click(await screen.findByRole("option", { name: "Done" }));
+
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ state: "done" }),
+		);
+		expect(cardShown("Fix login")).toBe(false);
+		expect(cardShown("Ship the release")).toBe(true);
+
+		await user.click(screen.getByRole("button", { name: "Clear" }));
+		await waitFor(() => expect(router.state.location.search).toEqual({}));
+		expect(cardShown("Fix login")).toBe(true);
+		expect(cardShown("Ship the release")).toBe(true);
+	});
+
+	test("filters in a shared link apply when the board opens", async () => {
+		serve();
+		await openBoard("?state=todo&q=login");
+		expect(cardShown("Fix login")).toBe(true);
+		expect(cardShown("Ship the release")).toBe(false);
+		expect(
+			screen.getByRole<HTMLInputElement>("searchbox", {
+				name: "Search work items",
+			}).value,
+		).toBe("login");
+	});
+});
+
+const result = (issue: FakeIssue) => ({
+	id: issue.id,
+	title: issue.title,
+	stateName: "Done",
+	stateColor: "#00aa00",
+	projectName: "Web",
+	projectArchived: false,
+	assigneeName: null,
+	assigneeImage: null,
+});
+
+const headerSearch = () =>
+	screen.getByRole("combobox", { name: "Search work items" });
+
+describe("header search", () => {
+	test("a match opens its work item", async () => {
+		serve({
+			"issues/search": (input) => {
+				const { query } = input as { query: string };
+				return server.items
+					.filter((item) => item.title.toLowerCase().includes(query))
+					.map(result);
+			},
+		});
+		const { user, router } = await openBoard();
+		await user.type(headerSearch(), "release");
+
+		const option = await screen.findByRole("option", {
+			name: /Ship the release/,
+		});
+		expect(api.inputsTo("issues/search")).toContainEqual({
+			workspaceId: "team",
+			query: "release",
+		});
+		await user.click(option);
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/team/browse/WEB-2"),
+		);
+	});
+
+	test("a search with no matches says so", async () => {
+		serve({ "issues/search": () => [] });
+		const { user } = await openBoard();
+		await user.type(headerSearch(), "nothing here");
+
+		expect(
+			await screen.findByText("No work items match “nothing here”."),
+		).toBeTruthy();
+	});
+
+	test("a failed search says so", async () => {
+		serve({
+			"issues/search": () => new RpcError(500, "INTERNAL_SERVER_ERROR"),
+		});
+		const { user } = await openBoard();
+		await user.type(headerSearch(), "login");
+
+		expect(await screen.findByText("Search failed. Try again.")).toBeTruthy();
+	});
+
+	test("one character asks for more instead of searching", async () => {
+		serve({ "issues/search": () => [] });
+		const { user } = await openBoard();
+		await user.type(headerSearch(), "x");
+
+		expect(
+			await screen.findByText(
+				"Type at least two characters, or an ID like WEB-12.",
+			),
+		).toBeTruthy();
+		expect(api.inputsTo("issues/search")).toEqual([]);
+	});
+});
