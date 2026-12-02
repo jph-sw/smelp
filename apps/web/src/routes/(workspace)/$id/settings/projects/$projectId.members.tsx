@@ -69,11 +69,8 @@ function RouteComponent() {
 					type: "success",
 					description: `Removed ${member.fullName} from the project.`,
 				});
-			} catch {
-				toast({
-					type: "error",
-					description: "Failed to remove member.",
-				});
+			} catch (e) {
+				toastError(e, "Failed to remove member.");
 			}
 		};
 		const handleRoleChange = async (member: ProjectMember, role: Role) => {
