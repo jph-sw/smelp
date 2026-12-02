@@ -175,6 +175,8 @@ afterAll(async () => {
 });
 
 test("an MCP client that knows only the URL signs a person in and works as them", async () => {
+	// Someone with no other tokens, so the list below holds only this one.
+	const person = await createUser("Lin");
 	const saved: {
 		client?: OAuthClientInformationMixed;
 		tokens?: OAuthTokens;
@@ -222,14 +224,14 @@ test("an MCP client that knows only the URL signs a person in and works as them"
 	);
 	const params = Object.fromEntries(authorizationUrl.searchParams);
 
-	const consent = await ada.browser.oauth.describe(params);
+	const consent = await person.browser.oauth.describe(params);
 	expect(consent).toMatchObject({
 		kind: "consent",
 		clientName: "Claude Code",
 		destination: "127.0.0.1:33418",
 	});
 
-	const { redirectTo } = await ada.browser.oauth.approve(params);
+	const { redirectTo } = await person.browser.oauth.approve(params);
 	const back = new URL(redirectTo);
 	expect(back.searchParams.get("state")).toBe("from-the-client");
 	await first.finishAuth(back.searchParams.get("code") ?? "");
@@ -240,11 +242,11 @@ test("an MCP client that knows only the URL signs a person in and works as them"
 	const whoami = (await agent.callTool({ name: "whoami", arguments: {} })) as {
 		content: { text: string }[];
 	};
-	expect(JSON.parse(whoami.content[0]?.text ?? "").name).toBe("oauth-Ada");
+	expect(JSON.parse(whoami.content[0]?.text ?? "").name).toBe("oauth-Lin");
 	const { tools } = await agent.listTools();
 	expect(tools.map((tool) => tool.name)).toContain("list_my_work_items");
 
-	expect(await ada.browser.apiTokens.find()).toEqual([
+	expect(await person.browser.apiTokens.find()).toEqual([
 		expect.objectContaining({ name: "Claude Code", oauth: true }),
 	]);
 });
