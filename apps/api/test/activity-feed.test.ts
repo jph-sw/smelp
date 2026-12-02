@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -51,7 +52,7 @@ const expectCode = (call: Promise<unknown>, code: string) =>
 	expect(call).rejects.toMatchObject({ code });
 
 // Events are written by a subscriber after the call returns.
-const settle = () => Bun.sleep(30);
+const settle = () => eventBus.drain();
 
 const WORKSPACE = "feed_corp";
 const OTHER_WORKSPACE = "other_feed";
@@ -311,7 +312,7 @@ describe("private projects", () => {
 				oldValue: "a",
 				newValue: "b",
 			}),
-			createdAt: Date.now() + 1,
+			createdAt: Date.now() - 2,
 		})}`;
 		await sql`INSERT INTO activity_logs ${sql({
 			id: crypto.randomUUID(),
@@ -325,7 +326,7 @@ describe("private projects", () => {
 			newValue: null,
 			// The issue is gone, so only its id says where it was.
 			metadata: JSON.stringify({ issueId: `${PRIVATE_PROJECT}-999` }),
-			createdAt: Date.now() + 2,
+			createdAt: Date.now() - 1,
 		})}`;
 		await settle();
 
@@ -548,7 +549,7 @@ describe("guests", () => {
 			oldValue: null,
 			newValue: null,
 			metadata: JSON.stringify({ userId: member.id, role: "member" }),
-			createdAt: Date.now() + 5,
+			createdAt: Date.now() - 1,
 		})}`;
 		expect((await feedTypes(owner)).map((e) => e.id)).not.toContain(id);
 		expect((await feedTypes(instanceAdmin)).map((e) => e.id)).toContain(id);

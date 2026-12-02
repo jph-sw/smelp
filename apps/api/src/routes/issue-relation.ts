@@ -4,7 +4,7 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import {
-	canReadProject,
+	readableProjectIds,
 	requireIssueRead,
 	requireNotArchived,
 	requireProjectPermission,
@@ -112,15 +112,13 @@ export const findIssueRelations = base
 		`) as RelationRow[];
 
 		// Items in projects the viewer can't read are left out, as if not there.
-		const readable = new Map<string, boolean>();
+		const readable = await readableProjectIds(
+			viewer,
+			rows.map((row) => row.projectId),
+		);
 		const relations: IssueRelation[] = [];
 		for (const row of rows) {
-			let allowed = readable.get(row.projectId);
-			if (allowed === undefined) {
-				allowed = await canReadProject(viewer, row.projectId);
-				readable.set(row.projectId, allowed);
-			}
-			if (!allowed) continue;
+			if (!readable.has(row.projectId)) continue;
 			relations.push({
 				id: row.id,
 				kind: kindFrom(row.type, row.sourceId === issue.id),

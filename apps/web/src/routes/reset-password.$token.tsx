@@ -6,7 +6,6 @@ import {
 	CardContent,
 	CardDescription,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { FieldGroup } from "#/components/ui/field";
 import { toast } from "#/components/ui/toast";
@@ -69,10 +68,10 @@ function RouteComponent() {
 	});
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle>Choose a new password</CardTitle>
+					<h1 className="font-medium">Choose a new password</h1>
 					<CardDescription className="[overflow-wrap:anywhere]">
 						For {reset.email}. This signs out all of this account's devices.
 					</CardDescription>
@@ -115,6 +114,6 @@ function RouteComponent() {
 					</form>
 				</CardContent>
 			</Card>
-		</div>
+		</main>
 	);
 }

@@ -77,7 +77,7 @@ cd ../smelp-<slug> && bun install
 poteto-mode's "Prove It Works" on smelp means all of:
 
 ```sh
-bun test && bun run lint && bun run typecheck
+bun run test && bun run lint && bun run typecheck
 ```
 
 plus, for any change a user can see in `apps/web` or reach through `apps/api`, the **verify-smelp** skill: a throwaway instance driven in headless Chromium, with the screenshots or ARIA snapshots that show the `Done when` line holds. Unit tests alone don't prove a UI change. If verify-smelp can't reach something, say exactly what wasn't verified.

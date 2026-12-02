@@ -4,8 +4,9 @@ import { createRouterClient } from "@orpc/server";
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
-const { DB } = await import("@smelp/db");
+const { DB, queryCount } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -374,7 +375,7 @@ describe("issue relations", () => {
 		const [relation] = await relationsOf(owner, a);
 		if (!relation) throw new Error("Expected a relation");
 		await owner.client.issueRelations.remove({ issueId: a, id: relation.id });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const rows = (await sql`
 			SELECT action, oldValue, newValue, metadata FROM activity_logs
@@ -462,7 +463,7 @@ describe("issue relations", () => {
 			relatedId: secret,
 			kind: "relates",
 		});
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const entry = (user: User) =>
 			user.client.activity
@@ -486,5 +487,61 @@ describe("issue relations", () => {
 		const hidden = await feedEntry(betaOnly);
 		expect(hidden).toBeDefined();
 		expect(hidden?.details.relatedId).toBeNull();
+	});
+
+	test("checks access for relations and history in the same number of queries for 1 related project as for 5", async () => {
+		const one = await createIssue(owner, WORKSPACE, BETA, "One project");
+		const five = await createIssue(owner, WORKSPACE, BETA, "Five projects");
+		const relate = (issueId: string, relatedId: string) =>
+			owner.client.issueRelations.add({ issueId, relatedId, kind: "relates" });
+		await relate(one, await createIssue(owner, WORKSPACE, ALPHA, "Only"));
+
+		// Readable and private projects mixed, so the batch must still tell them apart.
+		const extra = ["RLP1", "RLP2"] as const;
+		for (const id of extra)
+			await createProject(owner, WORKSPACE, id, "private");
+		const readable = await createIssue(owner, WORKSPACE, BETA, "Same project");
+		const related = [
+			readable,
+			await createIssue(owner, WORKSPACE, ALPHA, "Other project"),
+			await createIssue(owner, WORKSPACE, SECRET, "Secret"),
+		];
+		for (const id of extra) {
+			related.push(await createIssue(owner, WORKSPACE, id, `Private ${id}`));
+		}
+		for (const id of related) await relate(five, id);
+		await Bun.sleep(30);
+
+		const queriesFor = async (user: User, issueId: string) => {
+			const before = queryCount();
+			await relationsOf(user, issueId);
+			await user.client.activity.findForIssue({ issueId });
+			return queryCount() - before;
+		};
+		for (const user of [owner, betaOnly]) {
+			expect(await queriesFor(user, five)).toBe(await queriesFor(user, one));
+		}
+
+		// The owner sees all five; betaOnly is a member of BETA only.
+		expect(await relationsOf(owner, five)).toHaveLength(5);
+		const seen = await relationsOf(betaOnly, five);
+		expect(seen.map((r) => r.issue.id)).toEqual([readable]);
+
+		const history = await betaOnly.client.activity.findForIssue({
+			issueId: five,
+		});
+		const shown = history
+			.filter((row) => row.action === "issue.relation_added")
+			.map((row) => row.relatedId);
+		expect(shown).toHaveLength(5);
+		expect(shown.filter((id) => id !== null)).toEqual([readable]);
+		const ownerHistory = await owner.client.activity.findForIssue({
+			issueId: five,
+		});
+		expect(
+			ownerHistory
+				.filter((row) => row.action === "issue.relation_added")
+				.map((row) => row.relatedId),
+		).toEqual(related);
 	});
 });

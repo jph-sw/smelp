@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Switch } from "#/components/ui/switch";
 import { type AuthUser, currentUserQueryOptions } from "#/lib/auth";
 import { instanceStatusQueryOptions } from "#/lib/data/instance";
@@ -11,7 +11,6 @@ export function NotificationsCard({ user }: { user: AuthUser }) {
 	const queryClient = useQueryClient();
 	const { data: status } = useQuery(instanceStatusQueryOptions);
 	const [isSaving, setIsSaving] = useState(false);
-	const labelId = useId();
 
 	const change = async (emailNotifications: boolean) => {
 		setIsSaving(true);
@@ -29,17 +28,14 @@ export function NotificationsCard({ user }: { user: AuthUser }) {
 
 	return (
 		<SettingsSection title="Notifications" className="space-y-2">
-			<div className="flex items-center justify-between gap-4">
-				<span id={labelId} className="text-sm">
-					Email me about new notifications
-				</span>
+			<label className="flex items-center justify-between gap-4 text-sm">
+				Email me about new notifications
 				<Switch
-					aria-labelledby={labelId}
 					checked={user.notifyByEmail === 1}
 					disabled={isSaving}
 					onCheckedChange={change}
 				/>
-			</div>
+			</label>
 			<p className="text-xs text-muted-foreground">
 				{status && !status.emailEnabled
 					? "This install can't send email yet, so you'll only see notifications in your inbox."

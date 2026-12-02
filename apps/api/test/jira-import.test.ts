@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -49,12 +50,10 @@ const expectCode = (call: Promise<unknown>, code: string) =>
 
 // Events are written by a subscriber after the call returns, so wait for the row.
 async function waitFor<T>(read: () => Promise<T | undefined>): Promise<T> {
-	for (let i = 0; i < 200; i++) {
-		const value = await read();
-		if (value !== undefined) return value;
-		await Bun.sleep(10);
-	}
-	throw new Error("Timed out waiting for the activity log");
+	await eventBus.drain();
+	const value = await read();
+	if (value === undefined) throw new Error("The activity log has no such row");
+	return value;
 }
 
 // ---- Fixtures: shaped like Jira Cloud's "Export Excel CSV (all fields)" ----------
@@ -617,7 +616,8 @@ describe("jira import: apply", () => {
 	});
 
 	test("keeps comments, naming the author when there is no account for them", async () => {
-		const comments = await admin.client.comments.find({ issueId: "ZQA-1" });
+		const comments = (await admin.client.comments.find({ issueId: "ZQA-1" }))
+			.items;
 		expect(comments).toHaveLength(2);
 		expect(comments[0]).toMatchObject({
 			authorId: ada.id,
@@ -629,7 +629,7 @@ describe("jira import: apply", () => {
 			body: "Comment by acc-zed in Jira:\n\nQuestion\nsecond line",
 			createdAt: Date.parse("2024-11-14T16:30:00Z"),
 		});
-		const long = await admin.client.comments.find({ issueId: "ZQA-8" });
+		const long = (await admin.client.comments.find({ issueId: "ZQA-8" })).items;
 		expect(long[0]?.body.length).toBeLessThanOrEqual(10_000);
 	});
 
@@ -857,7 +857,8 @@ describe("jira import: mapping", () => {
 		const states = await admin.client.states.find({ projectId: "KK5" });
 		expect(states.find((s) => s.id === issue.state)?.name).toBe("Done");
 		expect(
-			(await admin.client.comments.find({ issueId: "KK5-5" }))[0]?.authorId,
+			(await admin.client.comments.find({ issueId: "KK5-5" })).items[0]
+				?.authorId,
 		).toBe(plain.id);
 		expect(
 			await count("import_record", "projectId = 'KK5' AND sourceKey = 'ZQK'"),
@@ -915,7 +916,7 @@ describe("jira import: mapping", () => {
 		]);
 		const nameOf = (id: string) =>
 			labels.find((label) => label.id === id)?.name;
-		const board = await admin.client.issues.find({ projectId: "LBJ" });
+		const board = (await admin.client.issues.find({ projectId: "LBJ" })).items;
 		const labelsOn = (key: string) =>
 			(board.find((item) => item.id === key)?.labelIds ?? []).map(nameOf);
 		expect(labelsOn("LBJ-1")).toEqual(["customer", "Frontend"]);

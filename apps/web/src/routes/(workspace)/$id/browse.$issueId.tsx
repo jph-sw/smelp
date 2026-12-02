@@ -347,21 +347,21 @@ function RouteComponent() {
 							/>
 							{!isPublic && <WatchToggle issueId={issue.id} />}
 						</div>
-						{canWrite ? (
-							<EditableText
-								key={`${issue.id}-title`}
-								label="Title"
-								value={issue.title}
-								singleLine
-								required
-								className="-ml-1 text-xl font-semibold md:text-xl"
-								onSave={(title) => update({ title })}
-							/>
-						) : (
-							<h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
-								{issue.title}
-							</h1>
-						)}
+						<h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
+							{canWrite ? (
+								<EditableText
+									key={`${issue.id}-title`}
+									label="Title"
+									value={issue.title}
+									singleLine
+									required
+									className="-ml-1 text-xl font-semibold md:text-xl"
+									onSave={(title) => update({ title })}
+								/>
+							) : (
+								issue.title
+							)}
+						</h1>
 						<IssueDescription
 							key={`${issue.id}-description`}
 							issueId={issue.id}

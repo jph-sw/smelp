@@ -11,7 +11,6 @@ import {
 	CardDescription,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "#/components/ui/card";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
@@ -55,12 +54,12 @@ function RouteComponent() {
 	});
 
 	return (
-		<div className="flex min-h-dvh w-full items-center justify-center p-4">
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
 			<Card className="w-full max-w-sm">
 				<CardHeader>
-					<CardTitle className="[overflow-wrap:anywhere]">
+					<h1 className="font-medium [overflow-wrap:anywhere]">
 						Join {invite.workspaceName}
-					</CardTitle>
+					</h1>
 					<CardDescription>
 						You've been invited as {invite.role === "admin" ? "an" : "a"}{" "}
 						{invite.role}.
@@ -99,6 +98,6 @@ function RouteComponent() {
 					</CardFooter>
 				)}
 			</Card>
-		</div>
+		</main>
 	);
 }

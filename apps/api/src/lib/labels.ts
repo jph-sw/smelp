@@ -5,12 +5,13 @@ const sql = new DB().sqlite;
 type Link = { issueId: string; labelId: string };
 
 // An item's labels are listed by name, the order they show in.
-export async function labelIdsByIssue(projectId: string) {
+export async function labelIdsByIssue(issueIds: string[]) {
+	if (issueIds.length === 0) return new Map<string, string[]>();
 	const links = (await sql`
 		SELECT issue_label.issueId, issue_label.labelId
 		FROM issue_label
 		JOIN label ON label.id = issue_label.labelId
-		WHERE label.projectId = ${projectId}
+		WHERE issue_label.issueId IN ${sql(issueIds)}
 		ORDER BY label.name COLLATE NOCASE, label.id
 	`) as Link[];
 	const byIssue = new Map<string, string[]>();
