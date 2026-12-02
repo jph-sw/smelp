@@ -1,5 +1,7 @@
 # Pinned to the Bun version the tests run on. Change it deliberately.
-FROM oven/bun:1.3.10-slim AS base
+ARG BUN_IMAGE=oven/bun:1.3.10-slim
+
+FROM $BUN_IMAGE AS base
 WORKDIR /app
 
 # Every workspace's manifest has to exist for the lockfile to be accepted.
@@ -12,7 +14,10 @@ COPY packages/db/package.json packages/db/
 COPY packages/events/package.json packages/events/
 COPY packages/migrate/package.json packages/migrate/
 
-FROM manifests AS build
+# The built web app is plain files, so it's built natively even when the image is for another platform.
+FROM --platform=$BUILDPLATFORM $BUN_IMAGE AS build
+WORKDIR /app
+COPY --from=manifests /app .
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build:web
