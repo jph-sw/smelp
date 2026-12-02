@@ -216,7 +216,7 @@ function UserMenu({ user }: { user: AuthUser }) {
 					<Button variant="ghost" size="icon-lg" className="rounded-full p-0" />
 				}
 			>
-				<Avatar>
+				<Avatar aria-hidden="true">
 					<AvatarImage src={user.image ?? undefined} alt="" />
 					<AvatarFallback>{initials(user.displayName)}</AvatarFallback>
 				</Avatar>

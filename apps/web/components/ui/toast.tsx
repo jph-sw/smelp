@@ -14,6 +14,7 @@ function Toaster() {
 			side="bottom"
 			align="end"
 			className="mb-[env(safe-area-inset-bottom)]"
+			data-agent-hidden
 		>
 			{() => (
 				<Toast>

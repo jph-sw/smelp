@@ -61,14 +61,8 @@ const onPage = () =>
 		.snapshot()
 		.filter((entry) => !entry.offPage && entry.component !== "more");
 
-// The empty toast region and the account menu's avatar have no name yet
-// (SMELP-193), so the name check leaves them to the failing test at the end.
-const unnamedShell = new Set(["toast", "avatar"]);
-const appControls = () =>
-	onPage().filter((entry) => !unnamedShell.has(entry.component));
-
 function expectNamed(labels: string[]) {
-	const components = appControls();
+	const components = onPage();
 	for (const entry of components) {
 		expect(
 			entry.label,
@@ -209,7 +203,7 @@ describe("agent tools", () => {
 		);
 	});
 
-	test.failing("every component an agent sees has a name (SMELP-193)", async () => {
+	test("every component an agent sees has a name", async () => {
 		serve();
 		await renderApp("/team/settings/workspace");
 		await screen.findByRole("textbox", { name: "Workspace name" });
