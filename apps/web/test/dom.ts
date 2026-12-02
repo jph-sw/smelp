@@ -7,7 +7,7 @@ if (!GlobalRegistrator.isRegistered) {
 }
 
 const testingLibrary = await import("@testing-library/react");
-export const { act, cleanup, fireEvent, render, waitFor, within } =
+export const { act, cleanup, fireEvent, render, renderHook, waitFor, within } =
 	testingLibrary;
 export const { default: userEvent } = await import(
 	"@testing-library/user-event"

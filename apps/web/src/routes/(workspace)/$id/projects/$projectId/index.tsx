@@ -1,15 +1,12 @@
 import { DragDropProvider } from "@dnd-kit/react";
-import {
-	useMutation,
-	useQueryClient,
-	useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-store";
 import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { IssueItem } from "#/components/kanban/issue-item";
 import { StateColumn } from "#/components/kanban/state-column";
+import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { IssueList } from "#/components/project/issue-list";
@@ -25,11 +22,7 @@ import {
 } from "#/lib/board-filters";
 import { useCollapsedStates } from "#/lib/collapsed-states";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
-import {
-	invalidateItemChange,
-	issuesQueryOptions,
-	updateIssue,
-} from "#/lib/data/issue";
+import { issuesQueryOptions } from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
 import { modulesQueryOptions } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
@@ -40,17 +33,7 @@ import {
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
 import { isOverdue, localDay } from "#/lib/due-date";
-import { toastError } from "#/lib/errors";
-import { type Patch, revertPatchIn } from "#/lib/optimistic";
-import {
-	byRank,
-	type Columns,
-	columnsOf,
-	moveCard,
-	moveProvisionally,
-	type Placement,
-	placementIn,
-} from "#/lib/rank";
+import { type Columns, columnsOf, moveCard, placementIn } from "#/lib/rank";
 
 export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
 	component: RouteComponent,
@@ -107,67 +90,7 @@ function RouteComponent() {
 		projectId,
 	);
 
-	const queryClient = useQueryClient();
-	const issuesQueryKey = issuesQueryOptions({ projectId }).queryKey;
-
-	const moveKey = ["move-issue", projectId];
-	const { mutate: moveIssue } = useMutation({
-		mutationKey: moveKey,
-		mutationFn: updateIssue,
-		onMutate: async ({ id, state, before, after }) => {
-			await queryClient.cancelQueries({ queryKey: issuesQueryKey });
-
-			const placement: Placement | undefined = before
-				? { before }
-				: after
-					? { after }
-					: undefined;
-
-			let patch: Patch | undefined;
-			queryClient.setQueryData(issuesQueryKey, (current) => {
-				if (!current) return current;
-				const moved = moveProvisionally(current, id, {
-					state,
-					placement,
-					now: Date.now(),
-				});
-				patch = moved.patch;
-				return moved.items;
-			});
-
-			return { patch };
-		},
-		onSuccess: (saved) => {
-			queryClient.setQueryData(issuesQueryKey, (current) =>
-				current
-					?.map((issue) =>
-						issue.id === saved.id ? { ...issue, ...saved } : issue,
-					)
-					.sort(byRank),
-			);
-		},
-		onSettled: (_saved, _error, { id }) =>
-			Promise.all([
-				invalidateItemChange(queryClient, { projectId, issueId: id }),
-				// A failed move's undo keeps fields a later move changed, and that
-				// one may have failed too, so the saved order gets the last word.
-				// Not while other moves are in flight: a list read before they're
-				// saved would put their cards back.
-				queryClient.isMutating({ mutationKey: moveKey }) === 1 &&
-					queryClient.invalidateQueries({ queryKey: issuesQueryKey }),
-			]),
-		onError: (error, { id }, context) => {
-			toastError(error, "Couldn't move the work item. Please try again.");
-			const patch = context?.patch;
-			if (patch) {
-				queryClient.setQueryData(
-					issuesQueryKey,
-					(current) =>
-						current && revertPatchIn(current, id, patch).sort(byRank),
-				);
-			}
-		},
-	});
+	const moveIssue = useMoveIssue(projectId);
 
 	const today = localDay();
 	const visibleIssues = issues.filter((issue) =>
