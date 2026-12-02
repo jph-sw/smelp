@@ -9,7 +9,7 @@
 // Deletes only what it creates: its own containers, volume, images and checkouts.
 
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { $ } from "bun";
@@ -44,6 +44,19 @@ async function checkout(ref: string | undefined, label: string) {
 		$`git -C ${repo} worktree remove --force ${directory}`.nothrow(),
 	);
 	return directory;
+}
+
+// The migration that repairs work items pointing at a state, parent or person that
+// doesn't exist. Broken references are only worth planting when the upgrade runs it:
+// from a version that already has it, its foreign keys keep such rows out.
+const repairMigration = "migrations/1796239398010_issue_foreign_keys.sql";
+async function hasRepairMigration(ref: string | undefined) {
+	if (!ref) return existsSync(path.join(repo, repairMigration));
+	const { exitCode } =
+		await $`git -C ${repo} cat-file -e ${ref}:${repairMigration}`
+			.quiet()
+			.nothrow();
+	return exitCode === 0;
 }
 
 type Running = {
@@ -215,32 +228,40 @@ try {
 
 	// Items pointing at a state, parent and person that don't exist, as data from
 	// before those references had foreign keys could.
-	const lostState = await ok("issue/create", {
-		title: "Lost its state",
-		description: "",
-		state: states[1]?.id,
-		type: "task",
-		workspaceId: workspace.id,
-		projectId: "UPG",
-	});
-	const lostParent = await ok("issue/create", {
-		title: "Lost its parent and assignee",
-		description: "",
-		state: states[1]?.id,
-		type: "task",
-		workspaceId: workspace.id,
-		projectId: "UPG",
-	});
+	const repairsReferences =
+		!(await hasRepairMigration(from)) && (await hasRepairMigration(to));
+	console.log(
+		repairsReferences
+			? "  + broken references, for the repair migration"
+			: "  - no broken references, the repair migration doesn't run",
+	);
+	const brokenItem = (title: string) =>
+		ok("issue/create", {
+			title,
+			description: "",
+			state: states[1]?.id,
+			type: "task",
+			workspaceId: workspace.id,
+			projectId: "UPG",
+		});
+	const lostState = repairsReferences
+		? await brokenItem("Lost its state")
+		: undefined;
+	const lostParent = repairsReferences
+		? await brokenItem("Lost its parent and assignee")
+		: undefined;
 
 	await before.stop();
 	cleanups.pop();
 
-	step("Breaking references in the old data");
-	await before.write(`
-		UPDATE issue SET state = 'state-that-was-deleted' WHERE id = '${lostState.id}';
-		UPDATE issue SET parentId = 'UPG-404', assignee = 'user-that-was-deleted'
-			WHERE id = '${lostParent.id}';
-	`);
+	if (lostState && lostParent) {
+		step("Breaking references in the old data");
+		await before.write(`
+			UPDATE issue SET state = 'state-that-was-deleted' WHERE id = '${lostState.id}';
+			UPDATE issue SET parentId = 'UPG-404', assignee = 'user-that-was-deleted'
+				WHERE id = '${lostParent.id}';
+		`);
+	}
 
 	const after = await start(to, "to");
 	cleanups.push(() => after.stop().catch(() => {}));
@@ -259,26 +280,28 @@ try {
 	);
 	const found = await ok("issue/find", { issueId: issue.id });
 	check(found.title === issueTitle, "keeps the work item");
-	const board = await list<{ id: string; state: string }>("issues/find", {
-		projectId: "UPG",
-	});
-	const defaultState = (
-		await ok<{ id: string; isDefault: boolean | number }[]>("states/find", {
+	if (lostState && lostParent) {
+		const board = await list<{ id: string; state: string }>("issues/find", {
 			projectId: "UPG",
-		})
-	).find((state) => state.isDefault)?.id;
-	check(
-		board.find((item) => item.id === lostState.id)?.state === defaultState,
-		"an item whose state was gone is on the board in the default state",
-	);
-	const repaired = await ok<{
-		parentId: string | null;
-		assignee: string | null;
-	}>("issue/find", { issueId: lostParent.id });
-	check(
-		repaired.parentId === null && repaired.assignee === null,
-		"an item whose parent and assignee were gone has neither",
-	);
+		});
+		const defaultState = (
+			await ok<{ id: string; isDefault: boolean | number }[]>("states/find", {
+				projectId: "UPG",
+			})
+		).find((state) => state.isDefault)?.id;
+		check(
+			board.find((item) => item.id === lostState.id)?.state === defaultState,
+			"an item whose state was gone is on the board in the default state",
+		);
+		const repaired = await ok<{
+			parentId: string | null;
+			assignee: string | null;
+		}>("issue/find", { issueId: lostParent.id });
+		check(
+			repaired.parentId === null && repaired.assignee === null,
+			"an item whose parent and assignee were gone has neither",
+		);
+	}
 	if (hasApiTokens) {
 		const mcp = await fetch(`${base}/mcp`, {
 			method: "POST",
