@@ -171,8 +171,9 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 			break;
 		case "issue.pull_request_linked":
 		case "issue.pull_request_merged":
+		case "issue.pull_request_unlinked":
 			// The pull request's number.
-			details = { name: row.newValue };
+			details = { name: row.newValue ?? row.oldValue };
 			break;
 		case "project.created":
 			details = {

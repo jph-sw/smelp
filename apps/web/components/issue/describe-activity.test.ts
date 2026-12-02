@@ -50,6 +50,21 @@ describe("describeActivity", () => {
 		expect(move(null)).toBe("moved this from a deleted state to Done");
 	});
 
+	test("names the pull request an edit on GitHub unlinked", () => {
+		expect(
+			describeActivity(
+				{
+					action: "issue.pull_request_unlinked",
+					field: "pull_request",
+					oldValue: "6",
+					newValue: null,
+				},
+				[],
+				[],
+			),
+		).toBe("removed this work item from pull request #6 on GitHub");
+	});
+
 	test("names the new priority", () => {
 		expect(priorityChange("high")).toBe("changed the priority to High");
 		expect(priorityChange("none")).toBe("changed the priority to None");
