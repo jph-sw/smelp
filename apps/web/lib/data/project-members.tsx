@@ -1,4 +1,8 @@
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	queryOptions,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { orpc } from "../orpc";
 import { projectPermissions, useWorkspaceViewer } from "../workspace-viewer";
 import { projectQueryOptions } from "./project";
@@ -56,6 +60,17 @@ export const updateProjectMemberRole = ({
 	memberId: string;
 	role: "guest" | "member" | "admin";
 }) => orpc.projectMembers.updateRole({ projectId, memberId, role });
+
+// What useProjectAccess suspends on, for a route's loader to fetch alongside
+// its own data, so the page doesn't suspend again once the loader is done.
+export const ensureProjectAccessData = (
+	queryClient: QueryClient,
+	projectId: string,
+) =>
+	Promise.all([
+		queryClient.ensureQueryData(projectQueryOptions({ projectId })),
+		queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+	]);
 
 // What the person on the page can do in a project. The API enforces these rules
 // too; this only decides which controls to show.

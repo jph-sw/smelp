@@ -15,6 +15,7 @@ import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
 import { projectQueryOptions } from "#/lib/data/project";
 import {
+	ensureProjectAccessData,
 	projectMembersQueryOptions,
 	removeProjectMember,
 	updateProjectMemberRole,
@@ -27,7 +28,7 @@ export const Route = createFileRoute(
 	component: RouteComponent,
 	loader: async ({ context: { queryClient }, params: { projectId } }) => {
 		await Promise.all([
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+			ensureProjectAccessData(queryClient, projectId),
 			queryClient.ensureQueryData(currentUserQueryOptions),
 		]);
 	},

@@ -18,7 +18,7 @@ import {
 	regenerateGithubSecret,
 } from "#/lib/data/github";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { toastError } from "#/lib/errors";
@@ -27,8 +27,27 @@ export const Route = createFileRoute(
 	"/(workspace)/$id/settings/projects/$projectId/github",
 )({
 	component: RouteComponent,
-	loader: ({ context: { queryClient }, params: { projectId } }) =>
-		queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+	loader: async ({
+		context: { queryClient, viewer },
+		params: { projectId },
+	}) => {
+		const repo = () =>
+			queryClient.ensureQueryData(githubRepoQueryOptions({ projectId }));
+		// Only project admins can read the connection. An instance admin always
+		// is one, so theirs loads alongside; anyone else's role comes first.
+		if (viewer.mode === "instanceAdmin") {
+			await Promise.all([
+				ensureProjectAccessData(queryClient, projectId),
+				repo(),
+			]);
+			return;
+		}
+		const [, members] = await ensureProjectAccessData(queryClient, projectId);
+		const role = members.find(
+			(member) => member.userId === viewer.user?.id,
+		)?.role;
+		if (role === "admin") await repo();
+	},
 });
 
 function RouteComponent() {

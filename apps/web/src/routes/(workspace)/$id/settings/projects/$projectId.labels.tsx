@@ -33,7 +33,7 @@ import {
 	updateLabel,
 } from "#/lib/data/label";
 import {
-	projectMembersQueryOptions,
+	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { toastError } from "#/lib/errors";
@@ -45,7 +45,7 @@ export const Route = createFileRoute(
 	loader: ({ context: { queryClient }, params: { projectId } }) =>
 		Promise.all([
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
-			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
+			ensureProjectAccessData(queryClient, projectId),
 		]),
 });
 

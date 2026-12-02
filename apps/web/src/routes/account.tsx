@@ -1,4 +1,4 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ApiTokensCard } from "#/components/account/api-tokens-card";
@@ -25,12 +25,14 @@ export const Route = createFileRoute("/account")({
 	beforeLoad: ({ context }) => {
 		if (context.user == null) throw redirect({ to: "/signin" });
 	},
+	loader: ({ context: { queryClient } }) =>
+		queryClient.ensureQueryData(linkedAccountsQueryOptions),
 });
 
 function RouteComponent() {
 	usePageTitle("Account");
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
-	const { data: accounts } = useQuery(linkedAccountsQueryOptions);
+	const { data: accounts } = useSuspenseQuery(linkedAccountsQueryOptions);
 	const { oidc } = Route.useSearch();
 	const navigate = Route.useNavigate();
 
@@ -61,12 +63,11 @@ function RouteComponent() {
 			</div>
 			{user && <ProfileCard user={user} />}
 			{user && <NotificationsCard user={user} />}
-			{accounts && (accounts.providers.length > 0 || accounts.linkable) && (
+			{(accounts.providers.length > 0 || accounts.linkable) && (
 				<SignInMethodsCard accounts={accounts} />
 			)}
-			{accounts?.hasPassword === false && <SetPasswordCard />}
 			{/* Someone who only signs in through a provider has no password to change. */}
-			{accounts?.hasPassword !== false && <ChangePasswordCard />}
+			{accounts.hasPassword ? <ChangePasswordCard /> : <SetPasswordCard />}
 			<ApiTokensCard />
 		</div>
 	);
