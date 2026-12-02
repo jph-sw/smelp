@@ -1303,6 +1303,119 @@ describe("velocity", () => {
 		).toBeNull();
 	});
 
+	test("editing or deleting items of a completed cycle nobody read keeps its velocity", async () => {
+		const ids = states[PROJECT] as Record<string, string>;
+		const edits: [
+			string,
+			(items: Awaited<ReturnType<typeof fill>>) => Promise<unknown>,
+		][] = [
+			[
+				"estimate",
+				({ done }) => member.client.issue.update({ id: done.id, estimate: 13 }),
+			],
+			[
+				"state",
+				({ doing }) =>
+					member.client.issue.update({ id: doing.id, state: ids.Done }),
+			],
+			[
+				"cycle",
+				({ done }) =>
+					member.client.issue.update({ id: done.id, cycleId: null }),
+			],
+			["delete", ({ doing }) => member.client.issue.delete({ id: doing.id })],
+		];
+		for (const [name, edit] of edits) {
+			const past = await admin.client.cycles.create(
+				newCycle(`Edited ${name}`, pastWindow()),
+			);
+			await edit(await fill(past.id));
+			expect({ name, ...(await velocityOf(past.id)) }).toEqual({
+				name,
+				one: frozen,
+				listed: frozen,
+			});
+		}
+	});
+
+	test("changing or deleting a state keeps the velocity of a completed cycle nobody read", async () => {
+		const review = async () =>
+			(
+				await admin.client.state.create({
+					projectId: PROJECT,
+					name: `Review ${crypto.randomUUID().slice(0, 8)}`,
+					color: "#123456",
+					group: "started",
+				})
+			).id;
+		const ids = states[PROJECT] as Record<string, string>;
+
+		const regrouped = await review();
+		const first = await admin.client.cycles.create(
+			newCycle("Regrouped", pastWindow()),
+		);
+		await fill(first.id);
+		await member.client.issue.create({
+			...newIssue("V-review"),
+			state: regrouped,
+			cycleId: first.id,
+			estimate: 2,
+		});
+		await admin.client.state.update({ id: regrouped, group: "completed" });
+
+		const deleted = await review();
+		const second = await admin.client.cycles.create(
+			newCycle("State deleted", pastWindow()),
+		);
+		await fill(second.id);
+		await member.client.issue.create({
+			...newIssue("V-review"),
+			state: deleted,
+			cycleId: second.id,
+			estimate: 2,
+		});
+		await admin.client.state.delete({
+			id: deleted,
+			moveToStateId: ids.Done as string,
+		});
+
+		const withReview = {
+			committed: { items: 3, points: 10 },
+			completed: { items: 1, points: 3 },
+		};
+		expect(await velocityOf(first.id)).toEqual({
+			one: withReview,
+			listed: withReview,
+		});
+		expect(await velocityOf(second.id)).toEqual({
+			one: withReview,
+			listed: withReview,
+		});
+	});
+
+	test("moving existing items into an empty completed cycle doesn't freeze it early", async () => {
+		const past = await admin.client.cycles.create(
+			newCycle("Backfilled by moves", pastWindow()),
+		);
+		const ids = states[PROJECT] as Record<string, string>;
+		for (const [title, state, estimate] of [
+			["V-move-done", ids.Done, 3],
+			["V-move-doing", ids["In Progress"], 5],
+		] as const) {
+			const item = await member.client.issue.create({
+				...newIssue(title),
+				state: state as string,
+				estimate,
+			});
+			await member.client.issue.update({ id: item.id, cycleId: past.id });
+		}
+		const both = {
+			committed: { items: 2, points: 8 },
+			completed: { items: 1, points: 3 },
+		};
+		expect(await velocityOf(past.id)).toEqual({ one: both, listed: both });
+	});
+
 	test("an empty completed cycle shows zeros until it gets items", async () => {
 		const past = await admin.client.cycles.create(
 			newCycle("Backfilled", pastWindow()),

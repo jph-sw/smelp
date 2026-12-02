@@ -3,6 +3,7 @@ import { DB, type tables, Utils } from "@smelp/db";
 import { eventBus, type StateChange } from "@smelp/events";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import { freezeCompleted } from "../lib/cycle-snapshot";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -120,6 +121,16 @@ export const updateState = base
 		};
 
 		await sql.begin(async (tx) => {
+			if (next.group !== state.group) {
+				const cycles = (await tx`
+					SELECT DISTINCT cycleId FROM issue
+					WHERE state = ${state.id} AND cycleId IS NOT NULL
+				`) as Pick<tables["issue"], "cycleId">[];
+				await freezeCompleted(
+					tx,
+					cycles.map((row) => row.cycleId),
+				);
+			}
 			await tx`
 				UPDATE state SET
 					name = ${next.name},
@@ -188,6 +199,17 @@ export const deleteState = base
 						message: "Choose another state in this project for its work items",
 					});
 				}
+
+				// Its items may change group, so the ended cycles they're in are
+				// frozen first, as when a state's group changes.
+				const cycles = (await tx`
+					SELECT DISTINCT cycleId FROM issue
+					WHERE state = ${state.id} AND cycleId IS NOT NULL
+				`) as Pick<tables["issue"], "cycleId">[];
+				await freezeCompleted(
+					tx,
+					cycles.map((row) => row.cycleId),
+				);
 
 				const moved = (await tx`
 				UPDATE issue SET

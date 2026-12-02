@@ -12,6 +12,7 @@ import {
 	attachmentKeysOfIssue,
 	removeAttachmentFiles,
 } from "../lib/attachments";
+import { freezeCompleted } from "../lib/cycle-snapshot";
 import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
 import { labelIdsOfIssue } from "../lib/labels";
@@ -306,6 +307,15 @@ export const updateIssue = base
 			if (assigneeChanged && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
 			}
+			if (stateChanged || estimateChanged || cycleChanged) {
+				const current = (await tx`
+					SELECT cycleId FROM issue WHERE id = ${input.id}
+				`) as Pick<tables["issue"], "cycleId">[];
+				await freezeCompleted(
+					tx,
+					current.map((row) => row.cycleId),
+				);
+			}
 			const rows = (await tx`
 			UPDATE issue SET
 				state = ${next.state},
@@ -566,6 +576,13 @@ export const deleteIssue = base
 		// Sub-items stay, as top-level items, rather than pointing at something gone.
 		const { detached, files } = await sql.begin("IMMEDIATE", async (tx) => {
 			const files = await attachmentKeysOfIssue(tx, issue.id);
+			const current = (await tx`
+				SELECT cycleId FROM issue WHERE id = ${issue.id}
+			`) as Pick<tables["issue"], "cycleId">[];
+			await freezeCompleted(
+				tx,
+				current.map((row) => row.cycleId),
+			);
 			const children = (await tx`
 				SELECT id, title FROM issue WHERE parentId = ${issue.id}
 			`) as Pick<tables["issue"], "id" | "title">[];
