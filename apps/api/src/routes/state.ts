@@ -63,21 +63,26 @@ export const createState = base
 			"space:update",
 		);
 
-		const { next } = (
-			await sql`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM state WHERE projectId = ${input.projectId}`
-		)[0] as { next: number };
+		// Under the write lock, so a state another process adds at the same time
+		// can't take the same position.
+		const state = await sql.begin("IMMEDIATE", async (tx) => {
+			const { next } = (
+				await tx`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM state WHERE projectId = ${input.projectId}`
+			)[0] as { next: number };
 
-		const state: tables["state"] = {
-			id: crypto.randomUUID(),
-			value: utils.toSlug(input.name),
-			name: input.name,
-			color: input.color,
-			group: input.group,
-			projectId: input.projectId,
-			isDefault: false,
-			position: next,
-		};
-		await sql`INSERT INTO state ${sql(state)}`;
+			const state: tables["state"] = {
+				id: crypto.randomUUID(),
+				value: utils.toSlug(input.name),
+				name: input.name,
+				color: input.color,
+				group: input.group,
+				projectId: input.projectId,
+				isDefault: false,
+				position: next,
+			};
+			await tx`INSERT INTO state ${tx(state)}`;
+			return state;
+		});
 
 		eventBus.emit({
 			...eventBase(caller, project, state.id),
@@ -261,28 +266,32 @@ export const reorderStates = base
 			"space:update",
 		);
 
-		const existing = (await sql`
-			SELECT id FROM state WHERE projectId = ${input.projectId} ORDER BY position
-		`) as { id: string }[];
-		const sameStates =
-			existing.length === input.stateIds.length &&
-			new Set(input.stateIds).size === existing.length &&
-			existing.every((state) => input.stateIds.includes(state.id));
-		if (!sameStates) {
-			throw new ORPCError("BAD_REQUEST", {
-				message: "The order must list every state in the project once",
-			});
-		}
+		// The list is checked under the write lock, so a state another process adds
+		// or deletes meanwhile can't be left out of the new order.
+		const reordered = await sql.begin("IMMEDIATE", async (tx) => {
+			const existing = (await tx`
+				SELECT id FROM state WHERE projectId = ${input.projectId} ORDER BY position
+			`) as { id: string }[];
+			const sameStates =
+				existing.length === input.stateIds.length &&
+				new Set(input.stateIds).size === existing.length &&
+				existing.every((state) => input.stateIds.includes(state.id));
+			if (!sameStates) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: "The order must list every state in the project once",
+				});
+			}
 
-		if (existing.every((state, i) => state.id === input.stateIds[i])) {
-			return { success: true };
-		}
+			if (existing.every((state, i) => state.id === input.stateIds[i])) {
+				return false;
+			}
 
-		await sql.begin(async (tx) => {
 			for (const [position, id] of input.stateIds.entries()) {
 				await tx`UPDATE state SET position = ${position} WHERE id = ${id}`;
 			}
+			return true;
 		});
+		if (!reordered) return { success: true };
 
 		eventBus.emit({
 			...eventBase(caller, project, project.id),

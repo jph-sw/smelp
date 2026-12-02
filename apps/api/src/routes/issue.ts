@@ -271,10 +271,6 @@ export const updateIssue = base
 			});
 		}
 
-		if (stateChanged) await requireStateInProject(next.state, project.id);
-		if (assigneeChanged && next.assignee) {
-			await requireAssigneeInProject(next.assignee, project);
-		}
 		if (parentChanged && next.parentId) {
 			await requireValidParent(next.parentId, project.id, oldIssue.id);
 		}
@@ -305,6 +301,12 @@ export const updateIssue = base
 		// Same for the cycle: it must still exist in this project when the write happens.
 		const setCycle = cycleChanged ? 1 : 0;
 		const written = await sql.begin("IMMEDIATE", async (tx) => {
+			// Inside the write lock, so another process can't delete the state or remove
+			// the assignee from the project between these checks and the write.
+			if (stateChanged) await requireStateInProject(next.state, project.id);
+			if (assigneeChanged && next.assignee) {
+				await requireAssigneeInProject(next.assignee, project);
+			}
 			if (stateChanged || estimateChanged || cycleChanged) {
 				const current = (await tx`
 					SELECT cycleId FROM issue WHERE id = ${input.id}
@@ -646,25 +648,6 @@ export const createIssue = base
 			input.projectId,
 			"content:write",
 		);
-		await requireStateInProject(input.state, project.id);
-		if (input.assignee) {
-			await requireAssigneeInProject(input.assignee, project);
-		}
-		if (input.parentId) {
-			await requireValidParent(input.parentId, project.id);
-		}
-		if (input.cycleId) {
-			await requireCycleInProject(input.cycleId, project.id);
-		}
-		if (input.moduleId) {
-			await requireModuleInProject(input.moduleId, project.id);
-		}
-
-		// Read before the write, so the log names what was validated even if the
-		// cycle or module is renamed or deleted a moment later.
-		const newCycleName = await cycleName(input.cycleId ?? null);
-		const newModuleName = await moduleName(input.moduleId ?? null);
-
 		const draft: Omit<tables["issue"], "id" | "rank"> = {
 			assignee: input.assignee || null,
 			state: input.state,
@@ -686,11 +669,31 @@ export const createIssue = base
 		};
 
 		let issue: tables["issue"];
+		let newCycleName: string | null = null;
+		let newModuleName: string | null = null;
 		try {
 			// In one transaction, so two items created at once don't share a number or
 			// a rank. It takes the write lock before reading, so another process's write
-			// makes it wait instead of failing.
+			// makes it wait instead of failing, and can't change what the checks saw.
 			issue = await sql.begin("IMMEDIATE", async (tx) => {
+				await requireStateInProject(input.state, project.id);
+				if (input.assignee) {
+					await requireAssigneeInProject(input.assignee, project);
+				}
+				if (input.parentId) {
+					await requireValidParent(input.parentId, project.id);
+				}
+				if (input.cycleId) {
+					await requireCycleInProject(input.cycleId, project.id);
+				}
+				if (input.moduleId) {
+					await requireModuleInProject(input.moduleId, project.id);
+				}
+				// Read with the checks, so the log names what was validated even if the
+				// cycle or module is renamed or deleted a moment later.
+				newCycleName = await cycleName(input.cycleId ?? null);
+				newModuleName = await moduleName(input.moduleId ?? null);
+
 				const [counter] = (await tx`
 					UPDATE project_counter SET lastNumber = lastNumber + 1
 					WHERE projectId = ${project.id}
@@ -713,15 +716,6 @@ export const createIssue = base
 					throw new ORPCError("CONFLICT", {
 						message: "An issue with this name already exists",
 					});
-				}
-				// The cycle or module can be deleted after the checks above passed.
-				if (e.code === "SQLITE_CONSTRAINT_FOREIGNKEY") {
-					if (input.cycleId) {
-						await requireCycleInProject(input.cycleId, project.id);
-					}
-					if (input.moduleId) {
-						await requireModuleInProject(input.moduleId, project.id);
-					}
 				}
 			}
 			throw e;

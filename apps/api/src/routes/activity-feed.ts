@@ -43,6 +43,7 @@ type FeedRow = Pick<
 	| "metadata"
 	| "createdAt"
 > & {
+	seq: number;
 	actorName: string | null;
 	actorImage: string | null;
 	projectKey: string | null;
@@ -91,9 +92,11 @@ export type FeedEvent = {
 	details: FeedDetails;
 };
 
+// seq is the row's rowid, its insertion order. Ids are random, so they can't
+// order events logged in the same millisecond.
 const Cursor = v.object({
 	createdAt: v.pipe(v.number(), v.integer()),
-	id: v.string(),
+	seq: v.pipe(v.number(), v.integer()),
 });
 
 function parseMetadata(metadata: string | null): Record<string, unknown> {
@@ -304,7 +307,7 @@ export const findWorkspaceActivity = base
 		// the two comparisons, or an "IS NULL OR" for the first page, makes it read
 		// the workspace's whole history.
 		const afterCursor = input.before
-			? sql`AND (a.createdAt, a.id) < (${input.before.createdAt}, ${input.before.id})`
+			? sql`AND (a.createdAt, a.rowid) < (${input.before.createdAt}, ${input.before.seq})`
 			: sql``;
 
 		// kind says whose rules apply: "project" events follow access to their
@@ -315,7 +318,7 @@ export const findWorkspaceActivity = base
 			SELECT ev.*, p.name AS projectName
 			FROM (
 				SELECT
-					a.id, a.entityType, a.entityId, a.action, a.actorId,
+					a.rowid AS seq, a.id, a.entityType, a.entityId, a.action, a.actorId,
 					a.field, a.oldValue, a.newValue, a.metadata, a.createdAt,
 					COALESCE(
 						actor.displayName,
@@ -438,7 +441,7 @@ export const findWorkspaceActivity = base
 					)
 				))
 			)
-			ORDER BY ev.createdAt DESC, ev.id DESC
+			ORDER BY ev.createdAt DESC, ev.seq DESC
 			LIMIT ${PAGE_SIZE + 1}
 		`) as FeedRow[];
 
@@ -448,7 +451,7 @@ export const findWorkspaceActivity = base
 			events: page.map((row) => toFeedEvent(row, canSeeInviteEmails)),
 			next:
 				rows.length > PAGE_SIZE && last
-					? { createdAt: last.createdAt, id: last.id }
+					? { createdAt: last.createdAt, seq: last.seq }
 					: null,
 		};
 	});
