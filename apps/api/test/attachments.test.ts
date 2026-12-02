@@ -15,6 +15,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 const {
 	attachmentResponse,
 	attachmentsPath,
@@ -369,7 +370,7 @@ describe("uploading", () => {
 
 	test("shows up in the work item's activity", async () => {
 		await attach(member, "logged");
-		await Bun.sleep(50);
+		await eventBus.drain();
 		const activity = await member.client.activity.findForIssue({ issueId });
 		expect(activity.map((entry) => entry.action)).toContain(
 			"issue.attachment_added",

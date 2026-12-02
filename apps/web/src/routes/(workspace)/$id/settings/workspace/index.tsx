@@ -20,6 +20,7 @@ import {
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
+import { Field, FieldLabel } from "#/components/ui/field";
 import { Switch } from "#/components/ui/switch";
 import { toast } from "#/components/ui/toast";
 import { useAppForm } from "#/hooks/form";
@@ -205,10 +206,10 @@ function PublicWorkspaceCard({
 	return (
 		<Card>
 			<CardContent className="space-y-4">
-				<div className="flex items-center justify-between gap-4">
+				<Field className="flex-row items-center justify-between gap-4">
 					<div>
-						<h3 id="public-workspace-label" className="text-sm font-semibold">
-							Public workspace
+						<h3 className="text-sm font-semibold">
+							<FieldLabel>Public workspace</FieldLabel>
 						</h3>
 						<p className="text-card-foreground/70">
 							Anyone can read this workspace's public projects, without an
@@ -216,12 +217,11 @@ function PublicWorkspaceCard({
 						</p>
 					</div>
 					<Switch
-						aria-labelledby="public-workspace-label"
 						checked={isOn}
 						disabled={isPending}
 						onCheckedChange={(on) => setPublic(on)}
 					/>
-				</div>
+				</Field>
 				{!status.publicAccess && (
 					<p role="note" className="rounded-sm bg-muted px-3 py-2">
 						Public access is off for this instance.{" "}

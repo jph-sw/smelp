@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -77,19 +78,18 @@ async function waitForActivity(
 	issueId: string,
 	done: (entries: Awaited<ReturnType<typeof labelEntries>>) => boolean,
 ) {
-	for (let attempt = 0; attempt < 100; attempt++) {
-		const entries = await member.client.activity.findForIssue({ issueId });
-		if (done(entries)) return entries;
-		await Bun.sleep(10);
-	}
-	throw new Error(`The activity of ${issueId} never got there`);
+	await eventBus.drain();
+	const entries = await member.client.activity.findForIssue({ issueId });
+	if (!done(entries))
+		throw new Error(`The activity of ${issueId} never got there`);
+	return entries;
 }
 
 const boardLabels = async (
 	issueId: string,
 	client: User["client"] = member.client,
 ) =>
-	(await client.issues.find({ projectId: PROJECT })).find(
+	(await client.issues.find({ projectId: PROJECT })).items.find(
 		(item) => item.id === issueId,
 	)?.labelIds;
 

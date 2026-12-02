@@ -16,8 +16,8 @@
 		"restore": "bun run apps/api/scripts/restore.ts",
 		"test:upgrade": "bun run scripts/upgrade-test.ts",
 		"test": "bun test ./apps/api ./packages ./scripts && bun run --cwd apps/web test",
-		"lint": "bunx --bun @biomejs/biome ci apps packages",
-		"typecheck": "bun run --cwd apps/api tsc --noEmit && bun run --cwd apps/web tsc --noEmit",
+		"lint": "bunx --bun @biomejs/biome ci apps packages scripts",
+		"typecheck": "tsc --noEmit -p scripts && bun run --cwd packages/auth tsc --noEmit && bun run --cwd packages/db tsc --noEmit && bun run --cwd packages/events tsc --noEmit && bun run --cwd packages/migrate tsc --noEmit && bun run --cwd apps/api tsc --noEmit && bun run --cwd apps/web tsc --noEmit",
 		"chore:format": "bunx --bun @biomejs/biome format --write",
 		"chore:check": "bunx --bun @biomejs/biome check --write"
 	},
@@ -26,6 +26,8 @@
 		"apps/*"
 	],
 	"devDependencies": {
-		"@biomejs/biome": "^2.5.7"
+		"@biomejs/biome": "^2.5.7",
+		"@types/bun": "1.4.1",
+		"typescript": "5.9.3"
 	}
 }

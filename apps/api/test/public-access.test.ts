@@ -367,7 +367,8 @@ describe("a visitor without an account", () => {
 	);
 
 	test("sees the board's content", async () => {
-		const issues = await visitor.issues.find({ projectId: OPEN_PROJECT });
+		const issues = (await visitor.issues.find({ projectId: OPEN_PROJECT }))
+			.items;
 		expect(issues.map((issue) => issue.title).sort()).toEqual([
 			"Ship the public board",
 			"Write the docs",
@@ -397,7 +398,7 @@ describe("a visitor without an account", () => {
 	});
 
 	test("sees comments and who reacted, without having reacted", async () => {
-		expect(await visitor.comments.find({ issueId })).toMatchObject([
+		expect((await visitor.comments.find({ issueId })).items).toMatchObject([
 			{
 				body: "Looks good to me",
 				authorName: owner.displayName,
@@ -456,9 +457,11 @@ describe("a visitor without an account", () => {
 	test("leaves nothing behind after trying to write", async () => {
 		for (const [, call] of writes) await call(visitor).catch(() => {});
 
-		expect(await owner.client.comments.find({ issueId })).toHaveLength(1);
+		expect((await owner.client.comments.find({ issueId })).items).toHaveLength(
+			1,
+		);
 		expect(
-			await owner.client.issues.find({ projectId: OPEN_PROJECT }),
+			(await owner.client.issues.find({ projectId: OPEN_PROJECT })).items,
 		).toHaveLength(2);
 		expect(
 			(await owner.client.project.find({ projectId: OPEN_PROJECT })).name,
@@ -647,9 +650,11 @@ describe("someone signed in who isn't a member", () => {
 		expect(await colleague.client.projects.find({ workspaceId })).toMatchObject(
 			[{ id: OPEN_PROJECT, isMember: false, canRead: true }],
 		);
-		const issues = await colleague.client.issues.find({
-			projectId: OPEN_PROJECT,
-		});
+		const issues = (
+			await colleague.client.issues.find({
+				projectId: OPEN_PROJECT,
+			})
+		).items;
 		expect(issues).toHaveLength(2);
 		expect(await colleague.client.activity.findForIssue({ issueId })).toEqual(
 			await member.client.activity.findForIssue({ issueId }),
@@ -682,7 +687,7 @@ describe("members and admins", () => {
 			(await instanceAdmin.client.workspace.find({ workspaceId })).viewerAccess,
 		).toBe("instanceAdmin");
 
-		const comments = await member.client.comments.find({ issueId });
+		const comments = (await member.client.comments.find({ issueId })).items;
 		expect(first(first(comments).reactions).reacted).toBe(true);
 	});
 
@@ -707,9 +712,11 @@ describe("members and admins", () => {
 			}),
 			"FORBIDDEN",
 		);
-		const secret = await instanceAdmin.client.issues.find({
-			projectId: SECRET_PROJECT,
-		});
+		const secret = (
+			await instanceAdmin.client.issues.find({
+				projectId: SECRET_PROJECT,
+			})
+		).items;
 		expect(secret.map((issue) => issue.title)).toEqual([SECRET_TITLE]);
 	});
 
@@ -743,7 +750,8 @@ describe("a session cookie that no longer works", () => {
 
 		for (const headers of [gone.headers, cookie("not-a-session")]) {
 			const client = clientWith(headers);
-			const issues = await client.issues.find({ projectId: OPEN_PROJECT });
+			const issues = (await client.issues.find({ projectId: OPEN_PROJECT }))
+				.items;
 			expect(issues).toHaveLength(2);
 			await expectCode(
 				client.comments.create({ issueId, body: "Hi" }),

@@ -1,6 +1,6 @@
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
-import { canReadProject, requireIssueRead } from "../lib/access";
+import { readableProjectIds, requireIssueRead } from "../lib/access";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -51,18 +51,15 @@ export const findIssueActivity = base
 		`) as ActivityRow[];
 
 		// The related item's id only shows to people who can read its project.
-		const readable = new Map<string, boolean>();
-		const entries = [];
-		for (const { relatedProjectId, ...entry } of rows) {
-			if (relatedProjectId !== null) {
-				let allowed = readable.get(relatedProjectId);
-				if (allowed === undefined) {
-					allowed = await canReadProject(viewer, relatedProjectId);
-					readable.set(relatedProjectId, allowed);
-				}
-				if (!allowed) entry.relatedId = null;
-			}
-			entries.push(entry);
-		}
-		return entries;
+		const readable = await readableProjectIds(
+			viewer,
+			rows.flatMap((row) =>
+				row.relatedProjectId === null ? [] : [row.relatedProjectId],
+			),
+		);
+		return rows.map(({ relatedProjectId, ...entry }) =>
+			relatedProjectId !== null && !readable.has(relatedProjectId)
+				? { ...entry, relatedId: null }
+				: entry,
+		);
 	});

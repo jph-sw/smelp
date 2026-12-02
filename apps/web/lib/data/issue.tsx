@@ -4,11 +4,12 @@ import { orpc } from "../orpc";
 import type { ReactionEmoji } from "../reactions";
 import { invalidateCycles } from "./cycle";
 import { moduleQueryKeys } from "./module";
+import { allPages } from "./pages";
 
 export const issuesQueryOptions = ({ projectId }: { projectId: string }) =>
 	queryOptions({
 		queryKey: ["issues", projectId],
-		queryFn: () => orpc.issues.find({ projectId }),
+		queryFn: () => allPages(orpc.issues.find, { projectId }),
 	});
 
 export const myIssuesQueryOptions = ({
@@ -18,7 +19,7 @@ export const myIssuesQueryOptions = ({
 }) =>
 	queryOptions({
 		queryKey: ["my-issues", workspaceId],
-		queryFn: () => orpc.issues.findMine({ workspaceId }),
+		queryFn: () => allPages(orpc.issues.findMine, { workspaceId }),
 	});
 
 export const searchIssuesQueryOptions = ({
@@ -79,7 +80,7 @@ export const setWatching = (input: { issueId: string; watching: boolean }) =>
 export const commentsQueryOptions = ({ issueId }: { issueId: string }) =>
 	queryOptions({
 		queryKey: ["comments", issueId],
-		queryFn: () => orpc.comments.find({ issueId }),
+		queryFn: () => allPages(orpc.comments.find, { issueId }),
 	});
 
 export const issueActivityQueryOptions = ({ issueId }: { issueId: string }) =>
