@@ -71,7 +71,7 @@ type ListReorder = {
 const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 	key: { label: "Key", className: "w-28 lg:w-30" },
 	title: { label: "Title" },
-	state: { label: "State", className: "w-7 sm:w-16 lg:w-28" },
+	state: { label: "State", className: "w-11 sm:w-16 lg:w-28" },
 	assignee: { label: "Assignee", className: "w-10 sm:w-24 lg:w-32" },
 	priority: {
 		label: "Priority",
@@ -82,6 +82,11 @@ const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 
 const ABOVE_ROW_LINK = "relative z-10 cursor-pointer";
 const CELL = "px-2 py-1";
+// Cells holding a control drop their padding on phones, so a 44px touch target
+// fits the column.
+const CONTROL_CELL = "max-sm:px-0";
+// Fits the 44px touch target at every width.
+const MOVE_COLUMN = "w-11";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
 // with a tooltip sits above the link and passes its clicks on. The move menu's
@@ -283,7 +288,7 @@ function StateSelect({
 				<SelectTrigger
 					aria-label={`State of ${issueId}`}
 					title={current?.name}
-					className="-mx-1 h-6 w-[calc(100%+0.5rem)] min-w-0 justify-start border-transparent bg-transparent px-1 hover:bg-accent after:hidden"
+					className="h-6 w-full min-w-0 justify-center sm:-mx-1 sm:w-[calc(100%+0.5rem)] sm:justify-start border-transparent bg-transparent px-1 hover:bg-accent after:hidden"
 				>
 					<StateDot color={current?.color} />
 					<SelectValue className="hidden truncate text-xs text-muted-foreground lg:inline" />
@@ -346,7 +351,7 @@ export function IssueList({
 								<ColumnHeader key={column} column={column} sorting={sorting} />
 							))}
 							{moving && (
-								<TableHead className="h-8 w-10">
+								<TableHead className={cn("h-8", MOVE_COLUMN)}>
 									<span className="sr-only">Move</span>
 								</TableHead>
 							)}
@@ -384,9 +389,11 @@ export function IssueList({
 													className={cn(ABOVE_ROW_LINK, "sm:hidden")}
 												/>
 											)}
+											{/* Its overlay covers the whole row, which is the touch target. */}
 											<Link
 												to="/$id/browse/$issueId"
 												params={{ id: workspaceId, issueId: issue.id }}
+												data-compact
 												className="truncate outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
 											>
 												{issue.title}
@@ -416,7 +423,9 @@ export function IssueList({
 											)}
 										</span>
 									</TableCell>
-									<TableCell className={cn(COLUMNS.state.className, CELL)}>
+									<TableCell
+										className={cn(COLUMNS.state.className, CELL, CONTROL_CELL)}
+									>
 										{onStateChange ? (
 											<StateSelect
 												issueId={issue.id}
@@ -504,7 +513,9 @@ export function IssueList({
 										)}
 									</TableCell>
 									{moving && (
-										<TableCell className={cn("w-10", CELL)}>
+										<TableCell
+											className={cn(MOVE_COLUMN, CELL, "px-0 text-center")}
+										>
 											<MoveMenu
 												issueId={issue.id}
 												above={rows[index - 1]?.id}
