@@ -1,5 +1,5 @@
 import {
-	GithubIcon,
+	GitBranchIcon,
 	LayerIcon,
 	People,
 	Setting07Icon,
@@ -72,8 +72,8 @@ function RouteComponent() {
 						activeOptions={{ exact: true }}
 						className={settingsNavLinkClassName}
 					>
-						<HugeiconsIcon icon={GithubIcon} className="size-3.5" />
-						GitHub
+						<HugeiconsIcon icon={GitBranchIcon} className="size-3.5" />
+						Repositories
 					</Link>
 				</SettingsNavGroup>
 			</SettingsNav>

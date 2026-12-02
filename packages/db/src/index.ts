@@ -275,7 +275,10 @@ export const DEFAULTS = {
 /** What boards and lists get of an item: no card shows its description. */
 export type IssueCard = Omit<tables["issue"], "description">;
 
-export type { PullRequestState } from "../types/tables/github";
+export type {
+	ForgeProvider,
+	PullRequestState,
+} from "../types/tables/github";
 export type { IssuePriority, IssueType } from "../types/tables/issue";
 export type { StateGroup } from "../types/tables/state";
 

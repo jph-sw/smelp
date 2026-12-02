@@ -75,7 +75,7 @@ export function IssueDevelopment({
 }) {
 	const { data: refs } = useSuspenseQuery(githubRefsQueryOptions({ issueId }));
 
-	// Nothing to add by hand: links arrive from GitHub on their own.
+	// Nothing to add by hand: links arrive from the forges on their own.
 	if (refs.length === 0) return null;
 
 	// Refs keep their order within each repository, which keeps its first ref's

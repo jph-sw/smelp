@@ -1,6 +1,7 @@
-import { DB, type tables } from "@smelp/db";
+import { DB, type ForgeProvider, type tables } from "@smelp/db";
 import { type DomainEvent, eventBus } from "@smelp/events";
 import { freezeCompleted } from "./cycle-snapshot";
+import { giteaEvent, giteaSignatureMatches, parseGiteaDelivery } from "./gitea";
 import {
 	closingKeys,
 	type Delivery,
@@ -21,14 +22,14 @@ export const MAX_DELIVERY_BYTES = 1024 * 1024;
 // 1 MB delivery can name over twice as many keys.
 const KEYS_PER_QUERY = 1000;
 
-// GitHub sends a burst for a busy push, but nothing near this. Only signed
+// A forge sends a burst for a busy push, but nothing near this. Only signed
 // deliveries count, so a stranger can't use up a connection's allowance.
 const deliveriesByConnection = new RateLimiter(300, 60 * 1000);
 
 const reply = (status: number, text: string) =>
 	new Response(text, { status, headers: { "content-type": "text/plain" } });
 
-// GitHub sends JSON, or a form with the JSON in "payload" when the webhook's
+// Forges send JSON, or a form with the JSON in "payload" when the webhook's
 // content type is left at application/x-www-form-urlencoded.
 function parsePayload(request: Request, body: Uint8Array): unknown {
 	const text = new TextDecoder().decode(body);
@@ -263,10 +264,41 @@ async function moveByRules(
 	}
 }
 
-/** POST /api/github/webhook/:connectionId, which a project's GitHub webhook calls. */
-export async function githubWebhookResponse(
+/** How a webhook endpoint reads one forge's deliveries. */
+type Forge = {
+	provider: ForgeProvider;
+	signatureMatches: (
+		secret: string,
+		body: Uint8Array,
+		headers: Headers,
+	) => boolean;
+	event: (headers: Headers) => string;
+	parse: (event: string, payload: unknown) => Delivery | null;
+};
+
+const GITHUB: Forge = {
+	provider: "github",
+	signatureMatches: (secret, body, headers) =>
+		signatureMatches(secret, body, headers.get("x-hub-signature-256")),
+	event: (headers) => headers.get("x-github-event") ?? "",
+	parse: parseDelivery,
+};
+
+const GITEA: Forge = {
+	provider: "gitea",
+	signatureMatches: giteaSignatureMatches,
+	event: giteaEvent,
+	parse: parseGiteaDelivery,
+};
+
+/** The address a connection's webhook posts to. */
+export const webhookPath = (provider: ForgeProvider, connectionId: string) =>
+	`/api/${provider}/webhook/${connectionId}`;
+
+async function webhookResponse(
 	request: Request,
 	connectionId: string,
+	forge: Forge,
 ) {
 	if (request.method !== "POST") {
 		return new Response("Method not allowed", {
@@ -277,25 +309,25 @@ export async function githubWebhookResponse(
 	const body = await readBody(request, MAX_DELIVERY_BYTES);
 	if (!body) return reply(413, "Payload too large");
 
+	// A connection only answers at its own forge's address.
 	const connection = (
 		await sql`
 		SELECT c.projectId, c.repo, c.secret, c.openedStateId, c.mergedStateId,
 			p.archivedAt
 		FROM project_github_repo c JOIN project p ON p.id = c.projectId
-		WHERE c.id = ${connectionId}
+		WHERE c.id = ${connectionId} AND c.provider = ${forge.provider}
 	`
 	)[0] as (Connection & Pick<tables["project"], "archivedAt">) | undefined;
 	if (!connection) return reply(404, "Not found");
 
-	const signature = request.headers.get("x-hub-signature-256");
-	if (!signatureMatches(connection.secret, body, signature)) {
+	if (!forge.signatureMatches(connection.secret, body, request.headers)) {
 		return reply(401, "Signature doesn't match");
 	}
 	if (!deliveriesByConnection.consume(connectionId).allowed) {
 		return reply(429, "Too many deliveries");
 	}
 
-	const event = request.headers.get("x-github-event") ?? "";
+	const event = forge.event(request.headers);
 	if (event === "ping") return reply(200, "pong");
 
 	let payload: unknown;
@@ -305,14 +337,14 @@ export async function githubWebhookResponse(
 		return reply(400, "Payload isn't JSON");
 	}
 
-	const delivery = parseDelivery(event, payload);
+	const delivery = forge.parse(event, payload);
 	if (!delivery) return reply(200, "Ignored: not an event smelp follows");
-	// GitHub names are case-insensitive.
+	// GitHub and Gitea names are case-insensitive.
 	if (delivery.repo.toLowerCase() !== connection.repo.toLowerCase()) {
 		return reply(200, "Ignored: this webhook is for another repository");
 	}
 
-	// An archived project is read-only, and GitHub would retry a refusal.
+	// An archived project is read-only, and the forge would retry a refusal.
 	if (connection.archivedAt !== null) {
 		return reply(200, "Ignored: the project is archived");
 	}
@@ -321,3 +353,11 @@ export async function githubWebhookResponse(
 	await moveByRules(connection, moves, delivery.sender);
 	return reply(200, "OK");
 }
+
+/** POST /api/github/webhook/:connectionId, which a project's GitHub webhook calls. */
+export const githubWebhookResponse = (request: Request, connectionId: string) =>
+	webhookResponse(request, connectionId, GITHUB);
+
+/** POST /api/gitea/webhook/:connectionId, for a Gitea or Forgejo webhook. */
+export const giteaWebhookResponse = (request: Request, connectionId: string) =>
+	webhookResponse(request, connectionId, GITEA);

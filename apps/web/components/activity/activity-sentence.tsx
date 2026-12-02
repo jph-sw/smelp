@@ -274,19 +274,19 @@ export function ActivitySentence({
 		case "issue.pull_request_linked":
 			return (
 				<>
-					linked pull request <Strong>#{d.name}</Strong> from GitHub to {issue}
+					linked pull request <Strong>#{d.name}</Strong> to {issue}
 				</>
 			);
 		case "issue.pull_request_merged":
 			return (
 				<>
-					merged pull request <Strong>#{d.name}</Strong> for {issue} on GitHub
+					merged pull request <Strong>#{d.name}</Strong> for {issue}
 				</>
 			);
 		case "issue.pull_request_unlinked":
 			return (
 				<>
-					removed {issue} from pull request <Strong>#{d.name}</Strong> on GitHub
+					removed {issue} from pull request <Strong>#{d.name}</Strong>
 				</>
 			);
 		case "comment.created":

@@ -50,7 +50,7 @@ describe("describeActivity", () => {
 		expect(move(null)).toBe("moved this from a deleted state to Done");
 	});
 
-	test("names the pull request an edit on GitHub unlinked", () => {
+	test("names the pull request an edit unlinked", () => {
 		expect(
 			describeActivity(
 				{
@@ -62,7 +62,7 @@ describe("describeActivity", () => {
 				[],
 				[],
 			),
-		).toBe("removed this work item from pull request #6 on GitHub");
+		).toBe("removed this work item from pull request #6");
 	});
 
 	test("names the new priority", () => {

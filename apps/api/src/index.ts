@@ -15,7 +15,10 @@ import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
 import { projectExportResponse } from "./lib/export";
-import { githubWebhookResponse } from "./lib/github-webhook";
+import {
+	giteaWebhookResponse,
+	githubWebhookResponse,
+} from "./lib/github-webhook";
 import { statusResponse } from "./lib/health";
 import { liveResponse } from "./lib/live";
 import { logMailStatus } from "./lib/mail";
@@ -140,6 +143,8 @@ const server = Bun.serve({
 			avatarResponse(request.headers, request.params.userId),
 		"/api/github/webhook/:connectionId": (request) =>
 			githubWebhookResponse(request, request.params.connectionId),
+		"/api/gitea/webhook/:connectionId": (request) =>
+			giteaWebhookResponse(request, request.params.connectionId),
 		"/api/projects/:projectId/export/:format": (request) =>
 			projectExportResponse(
 				request,

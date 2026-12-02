@@ -17,8 +17,9 @@ export const githubRefsQueryOptions = ({ issueId }: { issueId: string }) =>
 		queryFn: () => orpc.githubRefs.find({ issueId }),
 	});
 
-export const connectGithubRepo = (input: { projectId: string; repo: string }) =>
-	orpc.githubRepo.connect(input);
+export const connectGithubRepo = (
+	input: Parameters<typeof orpc.githubRepo.connect>[0],
+) => orpc.githubRepo.connect(input);
 
 export const regenerateGithubSecret = (input: { connectionId: string }) =>
 	orpc.githubRepo.regenerateSecret(input);
