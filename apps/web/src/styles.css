@@ -83,8 +83,8 @@
   --accent-foreground: oklch(0.22 0.006 256);
   --destructive: oklch(0.56 0.2 25);
   --border: oklch(0.22 0.006 256 / 9%);
-  --input: oklch(0.875 0.006 256);
-  --ring: oklch(0.62 0.04 256);
+  --input: oklch(0.63 0.006 256);
+  --ring: oklch(0.54 0.04 256);
   --chart-1: oklch(0.872 0.007 256);
   --chart-2: oklch(0.56 0.021 256);
   --chart-3: oklch(0.45 0.017 256);
@@ -98,7 +98,7 @@
   --sidebar-accent: oklch(1 0 0);
   --sidebar-accent-foreground: oklch(0.22 0.006 256);
   --sidebar-border: oklch(0.22 0.006 256 / 9%);
-  --sidebar-ring: oklch(0.62 0.04 256);
+  --sidebar-ring: oklch(0.54 0.04 256);
   /* Depth: the sidebar and header frame the page, which sits on them as a
      raised pane. Board columns are wells sunk into the pane (translucent, so a
      board background shows through), and cards and list rows sit on top. */
@@ -131,8 +131,8 @@
   --accent-foreground: oklch(0.95 0.003 256);
   --destructive: oklch(0.7 0.17 22);
   --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.62 0.03 256);
+  --input: oklch(1 0 0 / 40%);
+  --ring: oklch(0.64 0.03 256);
   --chart-1: oklch(0.872 0.007 256);
   --chart-2: oklch(0.56 0.021 256);
   --chart-3: oklch(0.45 0.017 256);
@@ -145,7 +145,7 @@
   --sidebar-accent: oklch(0.25 0.005 256);
   --sidebar-accent-foreground: oklch(0.95 0.003 256);
   --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.62 0.03 256);
+  --sidebar-ring: oklch(0.64 0.03 256);
   --well: oklch(0 0 0 / 22%);
   --row: oklch(0.255 0.005 256);
   --row-hover: oklch(0.295 0.006 256);
@@ -168,7 +168,7 @@
   --ui-primary: var(--primary);
   --ui-primary-foreground: var(--primary-foreground);
   --ui-destructive: var(--destructive);
-  --ui-ring: color-mix(in oklab, var(--ring) 40%, transparent);
+  --ui-ring: color-mix(in oklab, var(--ring) 85%, transparent);
   --ui-ring-border: var(--ring);
   --ui-radius: var(--radius);
   /* Controls are 8 units tall: 28px, a dense size for a work tracker. */
@@ -278,7 +278,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring/85;
     }
   body {
     @apply bg-background text-sm text-foreground;
