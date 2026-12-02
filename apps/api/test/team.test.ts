@@ -98,7 +98,7 @@ describe("removing a workspace member", () => {
 		for (const user of [member, guest, outsider]) {
 			await expectCode(
 				user.client.workspaceMembers.remove({ workspaceId, memberId }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 	});
@@ -114,8 +114,8 @@ describe("removing a workspace member", () => {
 			memberId: await idOf(member.id),
 		});
 
-		await expectCode(member.client.issues.find({ projectId }), "FORBIDDEN");
-		await expectCode(member.client.projects.find({ workspaceId }), "FORBIDDEN");
+		await expectCode(member.client.issues.find({ projectId }), "NOT_FOUND");
+		await expectCode(member.client.projects.find({ workspaceId }), "NOT_FOUND");
 		expect(await memberRow(projectId, member.id)).toBeUndefined();
 		expect(await member.client.workspaces.find()).toEqual([]);
 	});
@@ -296,7 +296,7 @@ describe("changing a role", () => {
 					memberId,
 					role: "admin",
 				}),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 	});
@@ -363,7 +363,7 @@ describe("leaving a workspace", () => {
 
 		expect(await memberRow(workspaceId, guest.id)).toBeUndefined();
 		expect(await memberRow(projectId, guest.id)).toBeUndefined();
-		await expectCode(guest.client.issues.find({ projectId }), "FORBIDDEN");
+		await expectCode(guest.client.issues.find({ projectId }), "NOT_FOUND");
 	});
 
 	test("the last admin can't leave", async () => {
@@ -394,7 +394,7 @@ describe("leaving a workspace", () => {
 	test("someone who isn't a member can't leave", () =>
 		expectCode(
 			outsider.client.workspaceMembers.leave({ workspaceId }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		));
 });
 
@@ -529,7 +529,7 @@ describe("changing a project role", () => {
 					memberId,
 					role: "admin",
 				}),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 		expect(await projectRole(member.id)).toBe("member");

@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import { Auth } from "@smelp/auth";
 import { DB, type tables, Utils } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
@@ -14,7 +13,6 @@ import { base } from "../orpc";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
-const auth = new Auth();
 
 // Workspace ids are slugs of the name and live at the top level of the URL, so
 // they can't take a path the app or its backend already uses. Paths are listed
@@ -88,24 +86,11 @@ export const updateWorkspace = base
 export const deleteWorkspace = base
 	.input(v.object({ workspaceId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const caller = await requireUser(context.headers);
-
-		const workspace = (
-			await sql`SELECT * FROM workspace WHERE id = ${input.workspaceId}`
-		)[0] as tables["workspace"];
-
-		if (!workspace) {
-			throw new ORPCError("NOT_FOUND");
-		}
-
-		const allowed = await auth.userHasPermission(
-			caller.userId,
-			workspace.spaceId,
+		const { caller, workspace } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
 			"space:delete",
 		);
-		if (!allowed) {
-			throw new ORPCError("FORBIDDEN");
-		}
 		// Read inside the transaction, so a project or upload created meanwhile
 		// can't leave its space or file behind.
 		const files = await sql.begin("IMMEDIATE", async (tx) => {

@@ -264,7 +264,7 @@ describe("workspace feed", () => {
 	test("refuses people from another workspace", () =>
 		expectCode(
 			outsider.client.activity.findWorkspace({ workspaceId: WORKSPACE }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		));
 
 	test("never includes another workspace's events", async () => {

@@ -137,7 +137,9 @@ describe("who can archive", () => {
 		for (const user of [member, guest, joiner]) {
 			await expect(
 				user.client.project.archive({ projectId: PROJECT }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject({
+				code: user === joiner ? "NOT_FOUND" : "FORBIDDEN",
+			});
 		}
 
 		await admin.client.project.archive({ projectId: PROJECT });
@@ -145,7 +147,9 @@ describe("who can archive", () => {
 		for (const user of [member, guest, joiner]) {
 			await expect(
 				user.client.project.unarchive({ projectId: PROJECT }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject({
+				code: user === joiner ? "NOT_FOUND" : "FORBIDDEN",
+			});
 		}
 	});
 

@@ -198,9 +198,17 @@ describe("avatars", () => {
 		expect((await avatarResponse(user.headers, user.id)).status).toBe(404);
 	});
 
-	test("only signed-in users can fetch or change one", async () => {
+	test("fetching one takes a shared workspace, changing one a session", async () => {
 		await user.client.auth.setAvatar({ image: b64(png) });
 		const other = await createUser();
+		const colleague = await createUser();
+		const { spaceId } = await user.client.workspace.create({
+			name: `Shared ${counter}`,
+		});
+		await sql`
+			INSERT INTO auth_space_member (id, spaceId, userId, role, createdAt)
+			VALUES (${crypto.randomUUID()}, ${spaceId}, ${colleague.id}, 'member', ${Date.now()})
+		`;
 
 		expect((await avatarResponse(new Headers(), user.id)).status).toBe(401);
 		expect(
@@ -211,7 +219,8 @@ describe("avatars", () => {
 				)
 			).status,
 		).toBe(401);
-		expect((await avatarResponse(other.headers, user.id)).status).toBe(200);
+		expect((await avatarResponse(other.headers, user.id)).status).toBe(404);
+		expect((await avatarResponse(colleague.headers, user.id)).status).toBe(200);
 
 		await expectCode(
 			signedOut.auth.setAvatar({ image: b64(png) }),

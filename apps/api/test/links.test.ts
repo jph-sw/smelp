@@ -238,17 +238,20 @@ describe("links", () => {
 		for (const user of [guest, outsider]) {
 			await expectCode(
 				user.client.links.create({ issueId: issue.id, url: "https://x.test" }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 			await expectCode(
 				user.client.links.update({ id: link.id, url: "https://x.test" }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
-			await expectCode(user.client.links.delete({ id: link.id }), "FORBIDDEN");
+			await expectCode(
+				user.client.links.delete({ id: link.id }),
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
+			);
 		}
 		await expectCode(
 			outsider.client.links.find({ issueId: issue.id }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 	});
 
@@ -260,18 +263,18 @@ describe("links", () => {
 		});
 		await expectCode(
 			otherMember.client.links.update({ id: link.id, url: "https://x.test" }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			otherMember.client.links.delete({ id: link.id }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			otherMember.client.links.create({
 				issueId: issue.id,
 				url: "https://x.test",
 			}),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		expect(await member.client.links.find({ issueId: issue.id })).toEqual([
 			link,

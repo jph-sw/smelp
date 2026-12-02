@@ -22,16 +22,9 @@ const NonEmpty = v.pipe(v.string(), v.minLength(1));
 // Asking about a project the viewer can't read looks the same as asking about one
 // that doesn't exist, so private projects don't give themselves away.
 async function requireReadableProject(headers: Headers, projectId: string) {
-	try {
-		await requireProjectPermission(headers, projectId, "space:read", {
-			public: true,
-		});
-	} catch (error) {
-		if (error instanceof ORPCError && error.code === "FORBIDDEN") {
-			throw new ORPCError("NOT_FOUND");
-		}
-		throw error;
-	}
+	await requireProjectPermission(headers, projectId, "space:read", {
+		public: true,
+	});
 }
 
 // Same rule as the project's states and modules: it takes someone who can update

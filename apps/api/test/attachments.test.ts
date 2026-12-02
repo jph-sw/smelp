@@ -347,7 +347,7 @@ describe("uploading", () => {
 			401,
 		);
 		expect((await upload(guest, text("x"), { issueId })).status).toBe(403);
-		expect((await upload(outsider, text("x"), { issueId })).status).toBe(403);
+		expect((await upload(outsider, text("x"), { issueId })).status).toBe(404);
 		expect(
 			(await upload(member, text("x"), { issueId: "NOPE-1" })).status,
 		).toBe(404);
@@ -384,7 +384,7 @@ describe("listing and downloading", () => {
 		}
 		await expect(
 			outsider.client.attachments.find({ issueId }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	test("serves files as downloads that can't be sniffed", async () => {
@@ -483,7 +483,7 @@ describe("listing and downloading", () => {
 	test("is refused to people who can't read the work item", async () => {
 		const saved = await attach(member);
 		expect((await download(null, saved.id)).status).toBe(401);
-		expect((await download(outsider, saved.id)).status).toBe(403);
+		expect((await download(outsider, saved.id)).status).toBe(404);
 		expect((await download(member, "missing")).status).toBe(404);
 	});
 });
@@ -507,7 +507,9 @@ describe("deleting", () => {
 		for (const user of [otherMember, guest, outsider]) {
 			await expect(
 				user.client.attachments.delete({ id: saved.id }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject({
+				code: user === outsider ? "NOT_FOUND" : "FORBIDDEN",
+			});
 		}
 		expect((await download(member, saved.id)).status).toBe(200);
 	});

@@ -1,7 +1,7 @@
 import { getCookie } from "@orpc/server/helpers";
 import { Auth } from "@smelp/auth";
 import { DB, type tables } from "@smelp/db";
-import { isOnPublicBoard } from "./access";
+import { canSeeUser, isOnPublicBoard } from "./access";
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -32,6 +32,10 @@ export async function avatarResponse(headers: Headers, userId: string) {
 	const session = token ? await auth.validateAuthSessionToken(token) : null;
 	if (!session && !(await isOnPublicBoard(userId))) {
 		return new Response("Unauthorized", { status: 401 });
+	}
+	// Someone who has nothing to do with this person can't tell they have an account.
+	if (session && !(await canSeeUser(session.userId, userId))) {
+		return new Response("Not found", { status: 404 });
 	}
 
 	const avatar = (

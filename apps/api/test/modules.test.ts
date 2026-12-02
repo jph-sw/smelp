@@ -452,7 +452,7 @@ describe("work items in modules", () => {
 		);
 		await expectCode(
 			outsider.client.issue.update({ id: item.id, moduleId: mod?.id ?? "" }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 	});
 

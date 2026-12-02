@@ -298,8 +298,8 @@ describe("issues.search access", () => {
 	});
 
 	test("rejects users from another workspace", async () => {
-		await expectCode(search(outsider, "login"), "FORBIDDEN");
-		await expectCode(search(otherOwner, "login"), "FORBIDDEN");
+		await expectCode(search(outsider, "login"), "NOT_FOUND");
+		await expectCode(search(otherOwner, "login"), "NOT_FOUND");
 	});
 
 	test("rejects signed-out callers", async () => {
@@ -366,7 +366,7 @@ describe("issues.findByIds", () => {
 
 	test("rejects people outside the workspace and signed-out callers", async () => {
 		const ids = [key("Fix the login button")];
-		await expectCode(findByIds(outsider, ids), "FORBIDDEN");
+		await expectCode(findByIds(outsider, ids), "NOT_FOUND");
 		await expectCode(
 			clientFor().issues.findByIds({ workspaceId: WORKSPACE, ids }),
 			"UNAUTHORIZED",

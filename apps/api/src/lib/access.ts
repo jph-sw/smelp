@@ -186,10 +186,15 @@ function allows(access: Access, permission: Permission, options: GateOptions) {
 	}
 }
 
-// A visitor is asked to sign in whether or not the thing exists, so nobody without
-// an account can probe for what a private workspace holds.
-function refusal(viewer: Viewer, code: "NOT_FOUND" | "FORBIDDEN") {
-	return new ORPCError(viewer.kind === "anonymous" ? "UNAUTHORIZED" : code);
+// A visitor is asked to sign in whether or not the thing exists, and someone signed
+// in who can't read it hears that it doesn't exist, so nobody outside a private
+// workspace can probe for what it holds. Only those who can see it learn they may
+// not change it.
+function refusal(viewer: Viewer, access?: Access) {
+	if (viewer.kind === "anonymous") return new ORPCError("UNAUTHORIZED");
+	return new ORPCError(
+		access === undefined || access.kind === "none" ? "NOT_FOUND" : "FORBIDDEN",
+	);
 }
 
 async function findProject(projectId: string) {
@@ -237,11 +242,11 @@ export async function requireProjectPermission(
 }> {
 	const viewer = await resolveViewer(headers);
 	const found = await findProject(projectId);
-	if (!found) throw refusal(viewer, "NOT_FOUND");
+	if (!found) throw refusal(viewer);
 	const { project, workspace } = found;
 
 	const access = await projectAccess(viewer, project, workspace);
-	if (!allows(access, permission, options)) throw refusal(viewer, "FORBIDDEN");
+	if (!allows(access, permission, options)) throw refusal(viewer, access);
 
 	const writes = options.write ?? !isRead(permission);
 	if (writes && !options.allowArchived) requireNotArchived(project);
@@ -285,10 +290,10 @@ export async function requireWorkspacePermission(
 	const workspace = (
 		await sql`SELECT * FROM workspace WHERE id = ${workspaceId}`
 	)[0] as tables["workspace"] | undefined;
-	if (!workspace) throw refusal(viewer, "NOT_FOUND");
+	if (!workspace) throw refusal(viewer);
 
 	const access = await workspaceAccess(viewer, workspace);
-	if (!allows(access, permission, options)) throw refusal(viewer, "FORBIDDEN");
+	if (!allows(access, permission, options)) throw refusal(viewer, access);
 
 	const caller = viewer.kind === "user" ? { userId: viewer.userId } : undefined;
 	return { viewer, caller, access, workspace };
@@ -300,7 +305,7 @@ export async function requireIssueRead(headers: Headers, issueId: string) {
 		| tables["issue"]
 		| undefined;
 	if (!issue) {
-		throw refusal(await resolveViewer(headers), "NOT_FOUND");
+		throw refusal(await resolveViewer(headers));
 	}
 	const read = await requireProjectPermission(
 		headers,
@@ -335,4 +340,20 @@ export async function isOnPublicBoard(userId: string) {
 		`
 	)[0];
 	return membership !== undefined;
+}
+
+/** Whether a signed-in user may see someone's picture: their own, anyone they share a
+ *  workspace or project with, or anyone a visitor could see on a public board. */
+export async function canSeeUser(viewerId: string, userId: string) {
+	if (viewerId === userId || (await auth.isInstanceAdmin(viewerId)))
+		return true;
+	const shared = (
+		await sql`
+			SELECT 1 FROM auth_space_member AS mine
+			JOIN auth_space_member AS theirs ON theirs.spaceId = mine.spaceId
+			WHERE mine.userId = ${viewerId} AND theirs.userId = ${userId}
+			LIMIT 1
+		`
+	)[0];
+	return shared !== undefined || (await isOnPublicBoard(userId));
 }
