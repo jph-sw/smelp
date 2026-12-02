@@ -4,7 +4,7 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
-import { Day } from "../lib/day";
+import { Day, daySpan, MAX_CYCLE_DAYS } from "../lib/day";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -115,9 +115,15 @@ function cycleDays(
 	today: string,
 ) {
 	const last = today < cycle.endDate ? today : cycle.endDate;
+	if (last < cycle.startDate) return [];
 	const days: string[] = [];
+	// Cap even pre-existing cycles so a legacy multi-year span can't stall reads.
+	const start = Math.max(
+		Date.parse(`${cycle.startDate}T00:00:00Z`),
+		Date.parse(`${last}T00:00:00Z`) - (MAX_CYCLE_DAYS - 1) * DAY_MS,
+	);
 	for (
-		let time = Date.parse(`${cycle.startDate}T00:00:00Z`);
+		let time = start;
 		new Date(time).toISOString().slice(0, 10) <= last;
 		time += DAY_MS
 	) {
@@ -355,6 +361,7 @@ async function summarize(cycles: tables["cycle"][]): Promise<CycleSummary[]> {
 const OVERLAP_MESSAGE =
 	"This cycle overlaps another cycle in the project. Cycles can't share a day.";
 const BACKWARDS_MESSAGE = "The cycle can't end before it starts";
+const SPAN_MESSAGE = `A cycle can't be longer than ${MAX_CYCLE_DAYS} days`;
 
 export const findCycles = base
 	.input(v.object({ projectId: v.string() }))
@@ -465,6 +472,13 @@ export const createCycle = base
 				v.check((input) => input.endDate >= input.startDate, BACKWARDS_MESSAGE),
 				["endDate"],
 			),
+			v.forward(
+				v.check(
+					(input) => daySpan(input.startDate, input.endDate) <= MAX_CYCLE_DAYS,
+					SPAN_MESSAGE,
+				),
+				["endDate"],
+			),
 		),
 	)
 	.handler(async ({ input, context }) => {
@@ -519,6 +533,9 @@ export const updateCycle = base
 		if (endDate < startDate) {
 			throw new ORPCError("BAD_REQUEST", { message: BACKWARDS_MESSAGE });
 		}
+		if (daySpan(startDate, endDate) > MAX_CYCLE_DAYS) {
+			throw new ORPCError("BAD_REQUEST", { message: SPAN_MESSAGE });
+		}
 
 		// Unlike the other fields, a goal can be cleared, so COALESCE can't tell
 		// "leave it" from "clear it".
@@ -536,6 +553,7 @@ export const updateCycle = base
 					endDate = COALESCE(${input.endDate ?? null}, endDate),
 					goal = CASE WHEN ${setGoal} = 1 THEN ${input.goal || null} ELSE goal END
 				WHERE id = ${input.id}
+					AND julianday(COALESCE(${input.endDate ?? null}, cycle.endDate)) - julianday(COALESCE(${input.startDate ?? null}, cycle.startDate)) < ${MAX_CYCLE_DAYS}
 					AND NOT EXISTS (
 						SELECT 1 FROM cycle AS other
 						WHERE other.projectId = cycle.projectId
@@ -556,8 +574,18 @@ export const updateCycle = base
 			throw error;
 		}
 		if (written.length === 0) {
-			const stillThere = await sql`SELECT id FROM cycle WHERE id = ${input.id}`;
-			if (stillThere.length === 0) throw new ORPCError("NOT_FOUND");
+			const current = (
+				await sql`SELECT startDate, endDate FROM cycle WHERE id = ${input.id}`
+			)[0] as Pick<tables["cycle"], "startDate" | "endDate"> | undefined;
+			if (!current) throw new ORPCError("NOT_FOUND");
+			const mergedStart = input.startDate ?? current.startDate;
+			const mergedEnd = input.endDate ?? current.endDate;
+			if (mergedEnd < mergedStart) {
+				throw new ORPCError("BAD_REQUEST", { message: BACKWARDS_MESSAGE });
+			}
+			if (daySpan(mergedStart, mergedEnd) > MAX_CYCLE_DAYS) {
+				throw new ORPCError("BAD_REQUEST", { message: SPAN_MESSAGE });
+			}
 			throw new ORPCError("CONFLICT", { message: OVERLAP_MESSAGE });
 		}
 

@@ -1478,6 +1478,21 @@ describe("jira import: sprints", () => {
 		expect(invalid.errors).toEqual([
 			'Sprint "Sprint 1": give it a start and an end date, or leave it out.',
 		]);
+
+		const oversized = await admin.client.jiraImport.preview({
+			workspaceId: WORKSPACE,
+			csv,
+			mapping: {
+				sprints: {
+					"Sprint 1": { startDate: "0001-01-01", endDate: "0001-01-14" },
+					"Sprint 2": { startDate: "2026-01-01", endDate: "2027-01-02" },
+				},
+			},
+		});
+		expect(oversized.errors).toEqual([
+			'Sprint "Sprint 1": give it a start and an end date, or leave it out.',
+			'Sprint "Sprint 2" is longer than 366 days.',
+		]);
 	});
 
 	test("a sprint across two projects becomes a cycle in each", async () => {
