@@ -104,7 +104,7 @@ describe("sub-items", () => {
 		);
 		expect(child.parentId).toBe(parent.id);
 
-		const all = await member.client.issues.find({ projectId: PROJECT });
+		const all = (await member.client.issues.find({ projectId: PROJECT })).items;
 		expect(all.filter((item) => item.parentId === parent.id).length).toBe(1);
 	});
 

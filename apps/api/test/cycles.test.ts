@@ -610,7 +610,8 @@ describe("work items in cycles", () => {
 				.cycleId,
 		).toBe(b.id);
 		// The board's list carries it, for filtering.
-		const listed = await member.client.issues.find({ projectId: PROJECT });
+		const listed = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		expect(listed.find((i) => i.id === issue.id)?.cycleId).toBe(b.id);
 
 		await expectCode(
@@ -737,7 +738,8 @@ describe("creating a work item in a cycle", () => {
 		});
 		expect(issue.cycleId).toBe(cycle.id);
 
-		const listed = await member.client.issues.find({ projectId: PROJECT });
+		const listed = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		expect(listed.find((i) => i.id === issue.id)?.cycleId).toBe(cycle.id);
 
 		const rows = await activityOf(issue.id, 1);

@@ -179,7 +179,9 @@ describe("project guests can read but not write", () => {
 	test("can read issues and states", async () => {
 		const c = projectGuest.client;
 		expect((await c.issue.find({ issueId })).id).toBe(issueId);
-		expect(await c.issues.find({ projectId: PUBLIC_PROJECT })).not.toBeEmpty();
+		expect(
+			(await c.issues.find({ projectId: PUBLIC_PROJECT })).items,
+		).not.toBeEmpty();
 		expect(await c.issues.findChildren({ issueId })).toBeArray();
 		expect(await c.states.find({ projectId: PUBLIC_PROJECT })).not.toBeEmpty();
 	});

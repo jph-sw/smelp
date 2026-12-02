@@ -538,7 +538,7 @@ describe("comments", () => {
 
 	test("members can comment and everyone in the project can read", async () => {
 		await member.client.comments.create({ issueId, body: "  First!  " });
-		const comments = await guest.client.comments.find({ issueId });
+		const comments = (await guest.client.comments.find({ issueId })).items;
 		expect(first(comments)).toMatchObject({
 			body: "First!",
 			authorName: member.displayName,
@@ -612,7 +612,7 @@ describe("comments", () => {
 			expect(updated.body).toBe("First");
 			expect(updated.editedAt).toBeGreaterThanOrEqual(before);
 
-			const comments = await member.client.comments.find({ issueId });
+			const comments = (await member.client.comments.find({ issueId })).items;
 			expect(comments.find((c) => c.id === created.id)).toMatchObject({
 				body: "First",
 				editedAt: updated.editedAt,
@@ -656,7 +656,7 @@ describe("comments", () => {
 					user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 				);
 			}
-			const comments = await member.client.comments.find({ issueId });
+			const comments = (await member.client.comments.find({ issueId })).items;
 			expect(comments.find((c) => c.id === id)).toMatchObject({
 				body: "Mine",
 				editedAt: null,
@@ -773,7 +773,7 @@ describe("my work", () => {
 
 		const ids = (
 			await member.client.issues.findMine({ workspaceId: WORKSPACE })
-		).map((issue) => issue.id);
+		).items.map((issue) => issue.id);
 
 		expect(ids).toContain(open.id);
 		expect(ids).not.toContain(closed.id);
@@ -795,14 +795,17 @@ describe("board and list results", () => {
 			assignee: member.id,
 		});
 
-		const board = await member.client.issues.find({ projectId: PROJECT });
+		const board = (await member.client.issues.find({ projectId: PROJECT }))
+			.items;
 		const card = board.find((issue) => issue.id === created.id);
 		expect(card?.title).toBe("Long description");
 		expect(card).not.toHaveProperty("description");
 
-		const mine = await member.client.issues.findMine({
-			workspaceId: WORKSPACE,
-		});
+		const mine = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+			})
+		).items;
 		const listed = mine.find((issue) => issue.id === created.id);
 		expect(listed?.stateName).toBeString();
 		expect(listed).not.toHaveProperty("description");

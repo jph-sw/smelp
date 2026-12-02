@@ -106,7 +106,7 @@ describe("removing a workspace member", () => {
 	test("removes project access too, not just the workspace", async () => {
 		await addMember(projectId, member.id, "member");
 		expect(
-			(await member.client.issues.find({ projectId })).length,
+			(await member.client.issues.find({ projectId })).items.length,
 		).toBeGreaterThanOrEqual(0);
 
 		await owner.client.workspaceMembers.remove({

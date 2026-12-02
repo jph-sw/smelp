@@ -210,7 +210,7 @@ describe("the migration for items with broken references", () => {
 		expect(kept.state).toBe(otherState(PROJECT));
 		expect(kept.assignee).toBe(userId);
 		expect((await findItem(child.id)).parentId).toBe(parent.id);
-		const comments = await client.comments.find({ issueId: keep.id });
+		const comments = (await client.comments.find({ issueId: keep.id })).items;
 		expect(comments.map((c) => c.body)).toEqual(["Still here"]);
 
 		expect(

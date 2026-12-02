@@ -8,6 +8,7 @@ import { router } from "../router";
 import { requireUser } from "./access";
 import { appUrl } from "./app-url";
 import { CORS_HEADERS, protectedResourceMetadataUrl } from "./oauth";
+import { allPages } from "./pages";
 import { RateLimiter } from "./rate-limit";
 import { version } from "./version";
 
@@ -281,7 +282,7 @@ function createServer(api: Api, appUrl: string) {
 			children,
 		] = await Promise.all([
 			projectContext(issue.projectId),
-			api.comments.find({ issueId: key }),
+			allPages(api.comments.find, { issueId: key }),
 			api.issueRelations.find({ issueId: key }),
 			api.labels.find({ projectId: issue.projectId }),
 			issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
@@ -527,7 +528,7 @@ function createServer(api: Api, appUrl: string) {
 					[
 						projectContext(projectKey),
 						api.cycles.find({ projectId: projectKey }),
-						api.issues.find({ projectId: projectKey }),
+						allPages(api.issues.find, { projectId: projectKey }),
 					],
 				);
 				const cycle = cycleNamed(cycles, cycleName, project.id);
@@ -615,7 +616,9 @@ function createServer(api: Api, appUrl: string) {
 			respond(async () => {
 				const ids = await workspaceIds();
 				const lists = await Promise.all(
-					ids.map((workspaceId) => api.issues.findMine({ workspaceId })),
+					ids.map((workspaceId) =>
+						allPages(api.issues.findMine, { workspaceId }),
+					),
 				);
 				return lists
 					.flat()

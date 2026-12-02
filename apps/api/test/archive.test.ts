@@ -296,7 +296,7 @@ describe("an archived project is read-only", () => {
 	}
 
 	test("the original comment survived every refused delete", async () => {
-		const comments = await member.client.comments.find({ issueId });
+		const comments = (await member.client.comments.find({ issueId })).items;
 		expect(comments.map((comment) => comment.id)).toContain(commentId);
 	});
 
@@ -306,11 +306,11 @@ describe("an archived project is read-only", () => {
 		const project = await guest.client.project.find({ projectId: PROJECT });
 		expect(project.archivedAt).toBeNumber();
 		expect(
-			(await guest.client.issues.find({ projectId: PROJECT })).length,
+			(await guest.client.issues.find({ projectId: PROJECT })).items.length,
 		).toBeGreaterThan(0);
 		await guest.client.issue.find({ issueId });
 		await guest.client.states.find({ projectId: PROJECT });
-		await guest.client.comments.find({ issueId });
+		(await guest.client.comments.find({ issueId })).items;
 		await guest.client.projectMembers.find({ projectId: PROJECT });
 		await guest.client.activity.findForIssue({ issueId });
 		await admin.client.projectMembers.findAvailable({ projectId: PROJECT });
@@ -358,15 +358,19 @@ describe("lists", () => {
 			assignee: member.id,
 		});
 
-		const before = await member.client.issues.findMine({
-			workspaceId: WORKSPACE,
-		});
+		const before = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+			})
+		).items;
 		expect(before.map((issue) => issue.projectId)).toContain(PROJECT);
 
 		await archive();
-		const mine = await member.client.issues.findMine({
-			workspaceId: WORKSPACE,
-		});
+		const mine = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+			})
+		).items;
 		expect(mine.map((issue) => issue.projectId)).not.toContain(PROJECT);
 		expect(mine.map((issue) => issue.projectId)).toContain(OTHER_PROJECT);
 
