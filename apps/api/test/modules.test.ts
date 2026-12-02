@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -75,20 +76,19 @@ const stateInGroup = (group: string, projectId = PROJECT) =>
 
 // Events are saved a moment after the request returns, so wait for them.
 async function activityRows(entityId: string, action: string, count = 1) {
-	for (let attempt = 0; attempt < 100; attempt++) {
-		const rows = (await sql`
-			SELECT field, oldValue, newValue FROM activity_logs
-			WHERE entityId = ${entityId} AND action = ${action}
-			ORDER BY createdAt, rowid
-		`) as {
-			field: string | null;
-			oldValue: string | null;
-			newValue: string | null;
-		}[];
-		if (rows.length >= count) return rows;
-		await Bun.sleep(10);
-	}
-	throw new Error(`No ${action} activity for ${entityId}`);
+	await eventBus.drain();
+	const rows = (await sql`
+		SELECT field, oldValue, newValue FROM activity_logs
+		WHERE entityId = ${entityId} AND action = ${action}
+		ORDER BY createdAt, rowid
+	`) as {
+		field: string | null;
+		oldValue: string | null;
+		newValue: string | null;
+	}[];
+	if (rows.length < count)
+		throw new Error(`No ${action} activity for ${entityId}`);
+	return rows;
 }
 
 beforeAll(async () => {

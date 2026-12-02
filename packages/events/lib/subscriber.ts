@@ -33,7 +33,9 @@ eventBus.onAny(async (event) => {
 		createdAt: Date.now(),
 	};
 
-	utils.logger.debug(`${log.action}\n`, event.payload);
+	if (Bun.env.NODE_ENV !== "test") {
+		utils.logger.debug(`${log.action}\n`, event.payload);
+	}
 
 	await sql`INSERT INTO activity_logs ${sql(log)}`;
 });

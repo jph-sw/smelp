@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -247,7 +248,7 @@ describe("work item types", () => {
 	test("changing the type is saved and shows in the timeline", async () => {
 		const { id } = await member.client.issue.create(newIssue());
 		await member.client.issue.update({ id, type: "story" });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		expect((await guest.client.issue.find({ issueId: id })).type).toBe("story");
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
@@ -300,7 +301,7 @@ describe("work item priority", () => {
 	test("changing the priority is saved and shows in the timeline", async () => {
 		const { id } = await member.client.issue.create(newIssue());
 		await member.client.issue.update({ id, priority: "urgent" });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		expect((await guest.client.issue.find({ issueId: id })).priority).toBe(
 			"urgent",
@@ -328,7 +329,7 @@ describe("due dates", () => {
 		expect(
 			(await member.client.issue.find({ issueId: created.id })).dueDate,
 		).toBe("2026-11-20");
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({
 			issueId: created.id,
@@ -367,7 +368,7 @@ describe("due dates", () => {
 		expect(untouched.dueDate).toBe("2026-12-01");
 		const cleared = await member.client.issue.update({ id, dueDate: null });
 		expect(cleared.dueDate).toBeNull();
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
 		const dueDates = activity
@@ -419,7 +420,7 @@ describe("estimates", () => {
 		expect(
 			(await member.client.issue.find({ issueId: created.id })).estimate,
 		).toBe(0.5);
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({
 			issueId: created.id,
@@ -452,7 +453,7 @@ describe("estimates", () => {
 		expect(
 			(await member.client.issue.update({ id, estimate: null })).estimate,
 		).toBeNull();
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
 		expect(
@@ -517,7 +518,7 @@ describe("assigning on create", () => {
 			...newIssue(),
 			assignee: member.id,
 		});
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await member.client.activity.findForIssue({ issueId: id });
 		expect(activity.map((entry) => entry.action)).toEqual([
@@ -629,7 +630,7 @@ describe("comments", () => {
 				commentId: id,
 				body: "Secret words",
 			});
-			await Bun.sleep(30);
+			await eventBus.drain();
 
 			const logs = (await sql`
 				SELECT action, actorId, metadata FROM activity_logs
@@ -703,7 +704,7 @@ describe("activity", () => {
 		await member.client.issue.update({ id, state: first(stateIds.slice(1)) });
 		await member.client.issue.update({ id, assignee: member.id });
 		await member.client.issue.update({ id, description: "Secret plans" });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
 
@@ -730,7 +731,7 @@ describe("activity", () => {
 			state: review.id,
 		});
 		await admin.client.state.delete({ id: review.id, moveToStateId: done });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
 		expect(activity.at(-1)).toMatchObject({
@@ -949,7 +950,7 @@ describe("states", () => {
 			id: doomed.id,
 			moveToStateId: target.id,
 		});
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		for (const issue of issues) {
 			const moved = await admin.client.issue.find({ issueId: issue.id });
