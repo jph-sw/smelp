@@ -8,10 +8,7 @@ export const signOut = base.handler(async ({ context }) => {
 	const token = getCookie(context.headers, "auth_session");
 
 	if (token != null) {
-		const [authSessionId] = token.split(".");
-		if (authSessionId != null) {
-			await auth.invalidateAuthSession(authSessionId);
-		}
+		await auth.invalidateAuthSessionToken(token);
 	}
 
 	deleteCookie(context.resHeaders, "auth_session", { path: "/" });

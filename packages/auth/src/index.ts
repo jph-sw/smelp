@@ -16,6 +16,7 @@ const DUMMY_PASSWORD_HASH = Bun.password.hashSync(crypto.randomUUID(), {
 
 export class Auth {
 	authSessionExpiresInSeconds = 60 * 60 * 24 * 10; // 10 tage
+	authSessionMaxAgeSeconds = 60 * 60 * 24 * 30; // 30 days
 	private sql: SQL;
 
 	constructor() {
@@ -209,11 +210,9 @@ export class Auth {
 		return authSessionAndAuthSessionToken;
 	}
 
-	async validateAuthSessionToken(
+	private async verifyAuthSessionToken(
 		authSessionToken: string,
 	): Promise<tables["auth_session"] | null> {
-		const now = Date.now();
-
 		const tokenParts = authSessionToken.split(".");
 		if (tokenParts.length !== 2) {
 			return null;
@@ -236,14 +235,6 @@ export class Auth {
 			return null;
 		}
 
-		if (
-			new Date(now).getTime() -
-				new Date(authSession.tokenLastVerifiedAt).getTime() >=
-			this.authSessionExpiresInSeconds * 1000
-		) {
-			return null;
-		}
-
 		const authSessionSecretHashBuffer = await crypto.subtle.digest(
 			"SHA-256",
 			authSessionSecret as Uint8Array<ArrayBuffer>,
@@ -257,11 +248,28 @@ export class Auth {
 			return null;
 		}
 
+		return authSession;
+	}
+
+	async validateAuthSessionToken(
+		authSessionToken: string,
+	): Promise<tables["auth_session"] | null> {
+		const now = Date.now();
+		const authSession = await this.verifyAuthSessionToken(authSessionToken);
+
+		if (authSession == null) {
+			return null;
+		}
+
 		if (
-			new Date(now).getTime() -
-				new Date(authSession.tokenLastVerifiedAt).getTime() >=
-			60 * 60 * 1000
+			now - authSession.tokenLastVerifiedAt >=
+				this.authSessionExpiresInSeconds * 1000 ||
+			now - authSession.createdAt >= this.authSessionMaxAgeSeconds * 1000
 		) {
+			return null;
+		}
+
+		if (now - authSession.tokenLastVerifiedAt >= 60 * 60 * 1000) {
 			authSession.tokenLastVerifiedAt = now;
 
 			await this
@@ -273,6 +281,13 @@ export class Auth {
 
 	async invalidateAuthSession(authSessionId: string): Promise<void> {
 		await this.sql`DELETE FROM auth_session WHERE id = ${authSessionId}`;
+	}
+
+	async invalidateAuthSessionToken(authSessionToken: string): Promise<void> {
+		const authSession = await this.verifyAuthSessionToken(authSessionToken);
+		if (authSession != null) {
+			await this.invalidateAuthSession(authSession.id);
+		}
 	}
 
 	generateRandomId(): string {
