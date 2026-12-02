@@ -312,7 +312,7 @@ describe("private projects", () => {
 				oldValue: "a",
 				newValue: "b",
 			}),
-			createdAt: Date.now() + 1,
+			createdAt: Date.now() - 2,
 		})}`;
 		await sql`INSERT INTO activity_logs ${sql({
 			id: crypto.randomUUID(),
@@ -326,7 +326,7 @@ describe("private projects", () => {
 			newValue: null,
 			// The issue is gone, so only its id says where it was.
 			metadata: JSON.stringify({ issueId: `${PRIVATE_PROJECT}-999` }),
-			createdAt: Date.now() + 2,
+			createdAt: Date.now() - 1,
 		})}`;
 		await settle();
 
@@ -549,7 +549,7 @@ describe("guests", () => {
 			oldValue: null,
 			newValue: null,
 			metadata: JSON.stringify({ userId: member.id, role: "member" }),
-			createdAt: Date.now() + 5,
+			createdAt: Date.now() - 1,
 		})}`;
 		expect((await feedTypes(owner)).map((e) => e.id)).not.toContain(id);
 		expect((await feedTypes(instanceAdmin)).map((e) => e.id)).toContain(id);
