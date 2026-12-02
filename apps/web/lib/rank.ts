@@ -1,4 +1,5 @@
 import { generateKeyBetween } from "fractional-indexing";
+import { applyPatchTo } from "./optimistic";
 
 type Ranked = { id: string; rank: string };
 
@@ -99,4 +100,21 @@ export function placementIn(columns: Columns, cardId: string) {
 			? { before: below }
 			: null;
 	return { stateId: at.stateId, index: at.index, placement };
+}
+
+/**
+ * The items with one moved before the server answers: into its new state, and
+ * to a rank that sorts it into place. The patch undoes just that move.
+ */
+export function moveProvisionally<T extends Ranked & { state: string }>(
+	items: readonly T[],
+	id: string,
+	move: { state?: string; placement?: Placement; now: number },
+) {
+	const rank = move.placement && provisionalRank(items, id, move.placement);
+	const changed = applyPatchTo(items, id, {
+		...(move.state && { state: move.state, updatedAt: move.now }),
+		...(rank && { rank }),
+	});
+	return { ...changed, items: changed.items.sort(byRank) };
 }
