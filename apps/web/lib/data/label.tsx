@@ -6,6 +6,13 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { toastError } from "../errors";
+import {
+	applyPatch,
+	applyPatchTo,
+	type Patch,
+	revertPatch,
+	revertPatchIn,
+} from "../optimistic";
 import { orpc } from "../orpc";
 import { issueQueryOptions, issuesQueryOptions } from "./issue";
 
@@ -58,17 +65,38 @@ export function useSetIssueLabels({
 				queryClient.cancelQueries({ queryKey: issueKey }),
 				queryClient.cancelQueries({ queryKey: issuesKey }),
 			]);
-			queryClient.setQueryData(
-				issueKey,
-				(current) => current && { ...current, labelIds },
-			);
-			queryClient.setQueryData(issuesKey, (current) =>
-				current?.map((item) =>
-					item.id === issueId ? { ...item, labelIds } : item,
-				),
-			);
+			let issuePatch: Patch | undefined;
+			let listPatch: Patch | undefined;
+			queryClient.setQueryData(issueKey, (current) => {
+				if (!current) return current;
+				const patched = applyPatch(current, { labelIds });
+				issuePatch = patched.patch;
+				return patched.item;
+			});
+			queryClient.setQueryData(issuesKey, (current) => {
+				if (!current) return current;
+				const patched = applyPatchTo(current, issueId, { labelIds });
+				listPatch = patched.patch;
+				return patched.items;
+			});
+			return { issuePatch, listPatch };
 		},
-		onError: (e) => toastError(e, "Couldn't save the labels."),
+		onError: (e, _labelIds, context) => {
+			toastError(e, "Couldn't save the labels.");
+			const { issuePatch, listPatch } = context ?? {};
+			if (issuePatch) {
+				queryClient.setQueryData(
+					issueKey,
+					(current) => current && revertPatch(current, issuePatch),
+				);
+			}
+			if (listPatch) {
+				queryClient.setQueryData(
+					issuesKey,
+					(current) => current && revertPatchIn(current, issueId, listPatch),
+				);
+			}
+		},
 		onSettled: () =>
 			Promise.all(
 				[issueKey, issuesKey, ["activity", issueId]].map((queryKey) =>
