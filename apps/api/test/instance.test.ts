@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -59,20 +59,36 @@ const roleOf = async (id: string) =>
 	).role;
 
 const WORKSPACE = "invite_tests";
-let admin: Awaited<ReturnType<typeof signUp>>;
+let installed: Awaited<ReturnType<typeof signUp>> | undefined;
 
-const newInvite = (role: "guest" | "member" | "admin" = "member") =>
-	admin.client.workspaceInvites.create({ workspaceId: WORKSPACE, role });
-
-beforeAll(async () => {
-	// Other test files share this database, and these tests need a fresh install.
+// Other test files share this database, and the first-run tests need a fresh install.
+async function freshInstall() {
+	installed = undefined;
 	await sql`DELETE FROM auth_space_invite`;
 	await sql`DELETE FROM auth_space`;
 	await sql`DELETE FROM auth_user`;
 	await sql`UPDATE instance_setting SET value = 'false' WHERE key = 'signupOpen'`;
-});
+}
+
+// The first account on a fresh install, with the invite tests' workspace.
+async function installedAdmin() {
+	if (installed) return installed;
+	await freshInstall();
+	const first = await signUp("first-admin");
+	await first.client.workspace.create({ name: "Invite tests" });
+	installed = first;
+	return first;
+}
+
+const newInvite = async (role: "guest" | "member" | "admin" = "member") =>
+	(await installedAdmin()).client.workspaceInvites.create({
+		workspaceId: WORKSPACE,
+		role,
+	});
 
 describe("first run", () => {
+	beforeEach(freshInstall);
+
 	test("a fresh install reports that it needs setup", async () => {
 		expect(await clientFor().instance.status()).toEqual({
 			needsSetup: true,
@@ -96,18 +112,23 @@ describe("first run", () => {
 		const users: unknown[] = await sql`SELECT role FROM auth_user`;
 		expect(users).toEqual([{ role: "admin" }]);
 
-		admin = won[0]?.value as Awaited<ReturnType<typeof signUp>>;
-		expect(await roleOf(admin.id)).toBe("admin");
+		const first = won[0]?.value as Awaited<ReturnType<typeof signUp>>;
+		expect(await roleOf(first.id)).toBe("admin");
 		expect((await clientFor().instance.status()).needsSetup).toBe(false);
-
-		await admin.client.workspace.create({ name: "Invite tests" });
 	});
 
-	test("sign-up is then closed", () =>
-		expectCode(signUp("too-late"), "FORBIDDEN"));
+	test("sign-up is then closed", async () => {
+		await signUp("first");
+		await expectCode(signUp("too-late"), "FORBIDDEN");
+	});
 });
 
 describe("sign-up policy", () => {
+	let admin: Awaited<ReturnType<typeof signUp>>;
+	beforeEach(async () => {
+		admin = await installedAdmin();
+	});
+
 	test("only instance admins can change it, list users or see the version", async () => {
 		const invite = await newInvite();
 		const user = await signUp("regular", invite.token);
@@ -159,6 +180,11 @@ describe("sign-up policy", () => {
 });
 
 describe("invite links", () => {
+	let admin: Awaited<ReturnType<typeof signUp>>;
+	beforeEach(async () => {
+		admin = await installedAdmin();
+	});
+
 	test("anyone with the link can see what it's for, and nothing more", async () => {
 		const { token } = await newInvite("guest");
 		expect(await clientFor().workspaceInvites.preview({ token })).toEqual({
