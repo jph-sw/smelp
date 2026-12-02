@@ -22,9 +22,12 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { planCycle } from "#/lib/cycle-plan";
-import { cyclesQueryOptions, invalidateCycles } from "#/lib/data/cycle";
-import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
-import { moduleQueryKeys } from "#/lib/data/module";
+import { cyclesQueryOptions } from "#/lib/data/cycle";
+import {
+	invalidateItemChange,
+	issuesQueryOptions,
+	updateIssue,
+} from "#/lib/data/issue";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { formatPoints, formatShortPoints } from "#/lib/points";
@@ -261,18 +264,13 @@ export function CyclePlanner({
 			if (rollback) setCycleId(rollback);
 			toastError(error, "Couldn't move the work item.");
 		},
-		onSettled: () =>
+		onSettled: (_saved, _error, { id }) =>
 			Promise.all([
-				...moduleQueryKeys(projectId).map((queryKey) =>
-					queryClient.invalidateQueries({ queryKey }),
-				),
-				invalidateCycles(queryClient, projectId),
+				invalidateItemChange(queryClient, { projectId, issueId: id }),
 				// A refetch while a later move is in flight would undo that move on
 				// screen, so only the last one to settle refreshes the list.
 				queryClient.isMutating({ mutationKey }) === 1 &&
 					queryClient.invalidateQueries({ queryKey: issuesQuery.queryKey }),
-				queryClient.invalidateQueries({ queryKey: ["issue"] }),
-				queryClient.invalidateQueries({ queryKey: ["activity"] }),
 			]),
 	});
 

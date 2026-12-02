@@ -44,12 +44,14 @@ import {
 } from "#/components/ui/select";
 import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
-import { invalidateCycles } from "#/lib/data/cycle";
-import { issuesQueryOptions, updateIssue } from "#/lib/data/issue";
+import {
+	invalidateItemChange,
+	issuesQueryOptions,
+	updateIssue,
+} from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
 import {
 	deleteModule,
-	moduleQueryKeys,
 	moduleQueryOptions,
 	modulesQueryOptions,
 } from "#/lib/data/module";
@@ -108,14 +110,8 @@ function RouteComponent() {
 
 	const refresh = () =>
 		Promise.all([
-			...moduleQueryKeys(projectId).map((queryKey) =>
-				queryClient.invalidateQueries({ queryKey }),
-			),
-			// Cycle progress follows the same items.
-			invalidateCycles(queryClient, projectId),
+			invalidateItemChange(queryClient, { projectId }),
 			queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
-			queryClient.invalidateQueries({ queryKey: ["issue"] }),
-			queryClient.invalidateQueries({ queryKey: ["activity"] }),
 		]);
 
 	const { mutate: changeState } = useMutation({

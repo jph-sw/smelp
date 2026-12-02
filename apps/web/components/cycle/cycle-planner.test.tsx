@@ -10,6 +10,11 @@ import {
 	RouterProvider,
 } from "@tanstack/react-router";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
+import {
+	issueActivityQueryOptions,
+	issueQueryOptions,
+	myIssuesQueryOptions,
+} from "#/lib/data/issue";
 import { act, cleanup, render, screen, userEvent, within } from "#/test/dom";
 import type { Cycle } from "./cycle-parts";
 import { CyclePlanner } from "./cycle-planner";
@@ -64,6 +69,8 @@ let cycles: Cycle[];
 let updates: unknown[];
 let failUpdates: boolean;
 let gate: Promise<void> | undefined;
+let queryClient: QueryClient;
+let requested: string[];
 
 beforeEach(() => {
 	server = [item("WEB-1", 3, null), item("WEB-2", null, null)];
@@ -71,8 +78,10 @@ beforeEach(() => {
 	updates = [];
 	failUpdates = false;
 	gate = undefined;
+	requested = [];
 	spyOn(globalThis, "fetch").mockImplementation((async (request: Request) => {
 		const { pathname } = new URL(request.url);
+		requested.push(pathname);
 		const reply = (json: unknown, status = 200) =>
 			new Response(JSON.stringify({ json }), {
 				status,
@@ -100,7 +109,7 @@ afterEach(() => {
 });
 
 async function renderPlanner() {
-	const queryClient = new QueryClient({
+	queryClient = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
 	queryClient.setQueryData(["issues", "p1"], server);
@@ -183,6 +192,25 @@ describe("CyclePlanner", () => {
 		expect(totals()).toBe("3 points");
 		expect(server.find((issue) => issue.id === "WEB-1")?.cycleId).toBeNull();
 		await act(async () => resolve());
+	});
+
+	test("a move refetches the item's page, its activity and My work", async () => {
+		const user = await renderPlanner();
+		await Promise.all([
+			queryClient.prefetchQuery(issueQueryOptions({ issueId: "WEB-1" })),
+			queryClient.prefetchQuery(
+				issueActivityQueryOptions({ issueId: "WEB-1" }),
+			),
+			queryClient.prefetchQuery(myIssuesQueryOptions({ workspaceId: "team" })),
+		]);
+		requested.length = 0;
+		await user.click(
+			screen.getByRole("button", { name: "Add WEB-1 to cycle" }),
+		);
+		await act(async () => {});
+		expect(requested).toContain("/rpc/issue/find");
+		expect(requested).toContain("/rpc/activity/findForIssue");
+		expect(requested).toContain("/rpc/issues/findMine");
 	});
 
 	test("a failed move puts the item back", async () => {

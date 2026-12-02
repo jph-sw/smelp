@@ -31,6 +31,7 @@ Preconditions:
 - `journeys/create-work-item.mjs` proves `item-create` and `item-open` end to end. Run it as is, or copy it.
 - `journeys/issue-types.mjs` proves `item-type`: a Bug from the dialog, its icon on the board and list, the change to Story on the detail page across a reload, both activity lines, and the board filtered by Bug.
 - `journeys/issue-priority.mjs` proves `item-priority`: None by default in the dialog and Low picked there, High set on the detail page across a reload, its icon on the board card and list row, the board filtered by High (across a reload), both activity lines, and the stored row. It is safe to rerun on the same instance.
+- `journeys/board-move-refresh.mjs` proves a board move reaches pages opened afterwards: VER-1 assigned to vera, moved to In Progress from its card menu, then its page and My work read In Progress, with the move in its activity, while their refetches are held back. It moves VER-1, so run it on a fresh instance.
 - `journeys/edit-description.mjs` proves the description editor: `/` commands in the dialog and on the item page, blur and Ctrl+Enter saves, Escape, image and file uploads (picked, pasted, refused, saved after an upload in flight), `/link`, a hostile stored description, and a read-only guest.
 
 Steps:
