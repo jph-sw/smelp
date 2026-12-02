@@ -500,6 +500,112 @@ describe("setup", () => {
 	});
 });
 
+describe("discovery", () => {
+	const secureIssuer = "https://idp.example.test";
+	const realFetch = globalThis.fetch;
+
+	// An https issuer whose document is served from here, so no TLS is needed.
+	async function startWith(endpoints: Record<string, string>) {
+		const saved = process.env.OIDC_ISSUER_URL;
+		process.env.OIDC_ISSUER_URL = secureIssuer;
+		globalThis.fetch = (async (
+			input: string | URL | Request,
+			init?: RequestInit,
+		) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.href === `${secureIssuer}/.well-known/openid-configuration`) {
+				return Response.json({
+					issuer: secureIssuer,
+					authorization_endpoint: `${secureIssuer}/authorize`,
+					token_endpoint: `${secureIssuer}/token`,
+					jwks_uri: `${secureIssuer}/jwks`,
+					response_types_supported: ["code"],
+					subject_types_supported: ["public"],
+					id_token_signing_alg_values_supported: ["RS256"],
+					...endpoints,
+				});
+			}
+			return realFetch(input, init);
+		}) as typeof fetch;
+		resetOidcCache();
+		try {
+			return await oidcStart(
+				new Request("http://app.test/api/auth/oidc/start"),
+				nextIp(),
+			);
+		} finally {
+			globalThis.fetch = realFetch;
+			process.env.OIDC_ISSUER_URL = saved;
+			resetOidcCache();
+		}
+	}
+
+	test("an https provider whose endpoints are all https is used", async () => {
+		const response = await startWith({});
+		expect(response.headers.get("location")).toStartWith(
+			`${secureIssuer}/authorize?`,
+		);
+	});
+
+	test("an https provider that lists any plain http endpoint is refused", async () => {
+		for (const [name, path] of [
+			["jwks_uri", "jwks"],
+			["authorization_endpoint", "authorize"],
+			["token_endpoint", "token"],
+		]) {
+			const response = await startWith({
+				[name as string]: `http://idp.example.test/${path}`,
+			});
+			const location = response.headers.get("location") ?? "";
+			expect(location).not.toContain("idp.example.test");
+			expect(
+				new URL(location, "http://app.test").searchParams.get("oidcError"),
+			).toBe("unavailable");
+		}
+	});
+});
+
+describe("the email claim", () => {
+	test("a malformed email makes the token fail, whatever else it says", async () => {
+		await setSignupOpen(true);
+		try {
+			for (const email of [
+				"not-an-email",
+				"person@",
+				`person\r\nBcc: x@${EMAIL_DOMAIN}`,
+				`per\u0000son@${EMAIL_DOMAIN}`,
+				`person@${EMAIL_DOMAIN}\n`,
+				`${"a".repeat(250)}@${EMAIL_DOMAIN}`,
+			]) {
+				const result = await signInWith(verified(unique("sub"), email));
+				expect(result.error).toBe("failed");
+				expect(result.sessionToken).toBeUndefined();
+			}
+			const notAString = await signInWith({
+				...verified(unique("sub"), ""),
+				email: 42 as unknown as string,
+			});
+			expect(notAString.error).toBe("failed");
+		} finally {
+			await setSignupOpen(false);
+		}
+	});
+
+	test("an email with surrounding spaces and capitals is still read", async () => {
+		await setSignupOpen(true);
+		try {
+			const email = `${unique("Spaced")}@${EMAIL_DOMAIN}`;
+			const result = await signInWith(
+				verified(unique("sub"), `  ${email.toUpperCase()} `),
+			);
+			expect(result.error).toBeNull();
+			expect(await userByEmail(email.toLowerCase())).toBeDefined();
+		} finally {
+			await setSignupOpen(false);
+		}
+	});
+});
+
 describe("signing in never links by email", () => {
 	test("a verified email that belongs to an account gets the generic answer and no session", async () => {
 		const person = await passwordUser("no-auto");
