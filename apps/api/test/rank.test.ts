@@ -2,12 +2,13 @@ import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
-import { generateKeyBetween } from "fractional-indexing";
+import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
+const { MAX_RANK_LENGTH, moveRank } = await import("../src/lib/rank");
 const { router } = await import("../src/router");
 
 const sql = new DB().sqlite;
@@ -155,6 +156,244 @@ describe("items that share a rank", () => {
 
 		await owner.client.issue.update({ id: z, after: x });
 		expect(await titles()).toEqual(["X", "Z", "Y"]);
+	});
+
+	test("moving one of three tied items after another preserves the tie order", async () => {
+		await owner.client.project.create({
+			id: "TIE",
+			name: "Ties",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		const [stateId = ""] = (
+			await owner.client.states.find({ projectId: "TIE" })
+		).map((state) => state.id);
+		const make = async (title: string) =>
+			(
+				await owner.client.issue.create({
+					title,
+					description: "",
+					state: stateId,
+					workspaceId,
+					projectId: "TIE",
+				})
+			).id;
+		const t1 = await make("T1");
+		const t2 = await make("T2");
+		const t3 = await make("T3");
+		await sql`UPDATE issue SET rank = 'a0' WHERE id IN (${t1}, ${t2}, ${t3})`;
+		expect(await order("TIE")).toEqual(["T1", "T2", "T3"]);
+
+		await owner.client.issue.update({ id: t1, after: t2 });
+		expect(await order("TIE")).toEqual(["T2", "T1", "T3"]);
+	});
+});
+
+describe("neighbour-only reads at scale", () => {
+	const BIG_PROJECT = "BIG";
+	const ITEM_COUNT = 5000;
+
+	beforeAll(async () => {
+		await owner.client.project.create({
+			id: BIG_PROJECT,
+			name: "Big project",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		const [stateId = ""] = (
+			await owner.client.states.find({ projectId: BIG_PROJECT })
+		).map((state) => state.id);
+		const ranks = generateNKeysBetween(null, null, ITEM_COUNT);
+		const now = Date.now();
+		const rows = ranks.map((rank, index) => [
+			`${BIG_PROJECT}-${String(index + 1).padStart(4, "0")}`,
+			`Item ${index + 1}`,
+			rank,
+		]);
+		await sql`
+			INSERT INTO issue (
+				id, assignee, state, title, description, type, priority,
+				parentId, moduleId, cycleId, dueDate, estimate, rank,
+				workspaceId, projectId, createdAt, updatedAt, createdBy, updatedBy
+			)
+			SELECT
+				json_extract(value, '$[0]'),
+				NULL,
+				${stateId},
+				json_extract(value, '$[1]'),
+				'',
+				'task',
+				'none',
+				NULL,
+				NULL,
+				NULL,
+				NULL,
+				NULL,
+				json_extract(value, '$[2]'),
+				${workspaceId},
+				${BIG_PROJECT},
+				${now},
+				${now},
+				${owner.id},
+				${owner.id}
+			FROM json_each(${JSON.stringify(rows)})
+		`;
+	});
+
+	test("moving an item in a 5,000-item project reads only the anchor and neighbour via issue_project_rank", async () => {
+		const traceMove = async (
+			id: string,
+			placement: { before: string } | { after: string },
+		) => {
+			const selectQueries: { text: string; rows: number; plan: string[] }[] =
+				[];
+			await sql.begin("IMMEDIATE", async (tx) => {
+				const tracked = async (
+					strings: TemplateStringsArray,
+					...values: unknown[]
+				) => {
+					const text = strings.join("?").replace(/\s+/g, " ").trim();
+					const result = await tx(strings, ...values);
+					if (text.toUpperCase().startsWith("SELECT")) {
+						const planRows = (await tx(
+							Object.assign(
+								[`EXPLAIN QUERY PLAN ${strings[0]}`, ...strings.slice(1)],
+								{
+									raw: [
+										`EXPLAIN QUERY PLAN ${strings.raw[0]}`,
+										...strings.raw.slice(1),
+									],
+								},
+							) as unknown as TemplateStringsArray,
+							...values,
+						)) as { detail: string }[];
+						selectQueries.push({
+							text,
+							rows: Array.isArray(result) ? result.length : 0,
+							plan: planRows.map((row) => row.detail),
+						});
+					}
+					return result;
+				};
+				await moveRank(tracked, { id, projectId: BIG_PROJECT }, placement);
+			});
+			return selectQueries;
+		};
+
+		const afterQueries = await traceMove("BIG-0100", { after: "BIG-2500" });
+		expect(afterQueries.reduce((sum, query) => sum + query.rows, 0)).toBe(2);
+		expect(
+			afterQueries[1]?.plan.some((line) => line.includes("issue_project_rank")),
+		).toBe(true);
+
+		const beforeQueries = await traceMove("BIG-4900", { before: "BIG-2500" });
+		expect(beforeQueries.reduce((sum, query) => sum + query.rows, 0)).toBe(2);
+		expect(
+			beforeQueries[1]?.plan.some((line) =>
+				line.includes("issue_project_rank"),
+			),
+		).toBe(true);
+
+		// Boundary moves (before first / after last) read only the anchor (1 row).
+		const topQueries = await traceMove("BIG-4000", { before: "BIG-0001" });
+		expect(topQueries.reduce((sum, query) => sum + query.rows, 0)).toBe(1);
+
+		const bottomQueries = await traceMove("BIG-0002", { after: "BIG-5000" });
+		expect(bottomQueries.reduce((sum, query) => sum + query.rows, 0)).toBe(1);
+
+		// End-to-end API update places the item right between its neighbours.
+		await owner.client.issue.update({ id: "BIG-0500", after: "BIG-3000" });
+		const ordered = (await sql`
+				SELECT id FROM issue WHERE projectId = ${BIG_PROJECT} ORDER BY rank, id
+			`) as { id: string }[];
+		expect(ordered).toHaveLength(ITEM_COUNT);
+		const anchorPos = ordered.findIndex((row) => row.id === "BIG-3000");
+		expect(ordered[anchorPos + 1]?.id).toBe("BIG-0500");
+		expect(ordered[anchorPos + 2]?.id).toBe("BIG-3001");
+	});
+});
+
+describe("rebalancing", () => {
+	test("ranks stay short after many moves between the same two items", async () => {
+		const REB_PROJECT = "REB";
+		await owner.client.project.create({
+			id: REB_PROJECT,
+			name: "Rebalance project",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		const [stateId = ""] = (
+			await owner.client.states.find({ projectId: REB_PROJECT })
+		).map((state) => state.id);
+		const make = async (title: string) =>
+			(
+				await owner.client.issue.create({
+					title,
+					description: "",
+					state: stateId,
+					workspaceId,
+					projectId: REB_PROJECT,
+				})
+			).id;
+
+		const head = await make("Head");
+		const a = await make("A");
+		const c = await make("C");
+		const d = await make("D");
+		const b = await make("B");
+		const tail = await make("Tail");
+
+		let sawRebalance = false;
+		let previousMax = 0;
+
+		// Repeatedly alternate C and D into the gap between A and B.
+		for (let step = 0; step < 200; step++) {
+			const placement =
+				step < 100
+					? step % 2 === 0
+						? { id: d, after: a }
+						: { id: c, after: a }
+					: step % 2 === 0
+						? { id: c, before: b }
+						: { id: d, before: b };
+			const expectedBetween = step % 2 === 0 ? ["D", "C"] : ["C", "D"];
+			await owner.client.issue.update(placement);
+			const titles = await order(REB_PROJECT);
+			expect(titles).toEqual(["Head", "A", ...expectedBetween, "B", "Tail"]);
+
+			const ranks = (
+				(await sql`
+					SELECT rank FROM issue WHERE projectId = ${REB_PROJECT}
+				`) as { rank: string }[]
+			).map((row) => row.rank);
+			const maxLength = Math.max(...ranks.map((rank) => rank.length));
+			expect(maxLength).toBeLessThanOrEqual(MAX_RANK_LENGTH);
+			if (previousMax > 4 && maxLength <= 4) {
+				sawRebalance = true;
+			}
+			previousMax = maxLength;
+		}
+
+		expect(sawRebalance).toBe(true);
+
+		// Direct moveRank call returns the rebalanced rank when threshold is crossed.
+		const tooLong = `a0${"f".repeat(MAX_RANK_LENGTH)}`;
+		await sql`UPDATE issue SET rank = ${tooLong} WHERE id = ${c}`;
+		const returned = await sql.begin("IMMEDIATE", (tx) =>
+			moveRank(tx, { id: d, projectId: REB_PROJECT }, { before: c }),
+		);
+		const stored = (
+			(await sql`SELECT rank FROM issue WHERE id = ${d}`) as { rank: string }[]
+		)[0]?.rank;
+		expect(returned).toBe(stored ?? "");
+		expect(returned.length).toBeLessThanOrEqual(4);
+		expect(head).not.toBe(tail);
 	});
 });
 
