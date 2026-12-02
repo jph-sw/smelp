@@ -1,6 +1,7 @@
 import { Utils } from "@smelp/db";
 import { createRemoteJWKSet, type JWTPayload, jwtVerify } from "jose";
 import * as oauth from "oauth4webapi";
+import * as v from "valibot";
 
 // Sign-in with OpenID Connect is optional. It turns on when all of these are set:
 //
@@ -133,14 +134,19 @@ export function logOidcStatus() {
 export const oidcProviderId = (config: OidcConfig) =>
 	`oidc:${config.issuer.href.replace(/\/+$/, "")}`;
 
+const hasControlCharacter = (value: string) => {
+	for (const char of value) {
+		const code = char.charCodeAt(0);
+		if (code < 0x20 || code === 0x7f) return true;
+	}
+	return false;
+};
+
 // Only a path on this site is a safe place to send someone back to.
 export function safeLocalPath(value: string | null | undefined): string | null {
 	if (!value || value.length > 500) return null;
 	if (!value.startsWith("/") || value.startsWith("//")) return null;
-	for (const char of value) {
-		const code = char.charCodeAt(0);
-		if (char === "\\" || code < 0x20 || code === 0x7f) return null;
-	}
+	if (value.includes("\\") || hasControlCharacter(value)) return null;
 	try {
 		const parsed = new URL(value, "http://local.invalid");
 		const path = parsed.pathname + parsed.search + parsed.hash;
@@ -181,6 +187,23 @@ async function discover(config: OidcConfig): Promise<Provider> {
 	const as = await oauth.processDiscoveryResponse(config.issuer, response);
 	if (!as.authorization_endpoint || !as.token_endpoint || !as.jwks_uri) {
 		throw new Error("The provider's discovery document is incomplete");
+	}
+	// The issuer being https says nothing about the addresses its document lists. A
+	// plain http jwks_uri would let anyone on the path hand us keys to sign tokens with.
+	for (const endpoint of [
+		as.authorization_endpoint,
+		as.token_endpoint,
+		as.jwks_uri,
+	]) {
+		const { protocol } = new URL(endpoint);
+		if (
+			protocol !== "https:" &&
+			!(config.allowInsecure && protocol === "http:")
+		) {
+			throw new Error(
+				`The provider's discovery document lists a non-https address: ${endpoint}`,
+			);
+		}
 	}
 	return { as, keys: createRemoteJWKSet(new URL(as.jwks_uri)) };
 }
@@ -419,12 +442,27 @@ export async function finishOidcLogin(
 	}
 }
 
+const emailSchema = v.pipe(v.string(), v.maxLength(254), v.email());
+
+// A missing email is fine, a malformed one means the token can't be trusted.
+function readEmail(value: unknown): string | null | undefined {
+	if (value === undefined || value === null) return null;
+	if (typeof value !== "string" || hasControlCharacter(value)) {
+		return undefined;
+	}
+	const email = value.trim().toLowerCase();
+	if (!email) return null;
+	return v.is(emailSchema, email) ? email : undefined;
+}
+
 function readClaims(payload: JWTPayload): OidcClaims | null {
 	const sub = asString(payload.sub);
 	if (!sub || sub.length > 255) return null;
+	const email = readEmail(payload.email);
+	if (email === undefined) return null;
 	return {
 		sub,
-		email: asString(payload.email)?.toLowerCase() ?? null,
+		email,
 		// Only a real boolean counts. A provider that doesn't say gets no trust.
 		emailVerified: payload.email_verified === true,
 		name: asString(payload.name),
