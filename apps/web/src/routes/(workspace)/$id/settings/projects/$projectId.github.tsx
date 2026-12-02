@@ -126,7 +126,7 @@ function GithubConnection({
 					maxLength={300}
 					autoComplete="off"
 					value={repo}
-					onChange={(event) => setRepo(event.target.value)}
+					onValueChange={(value) => setRepo(value)}
 				/>
 				<Button type="submit" disabled={!repo.trim() || connect.isPending}>
 					Connect repository

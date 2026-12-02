@@ -335,7 +335,7 @@ function RouteComponent() {
 					Jira site address (optional)
 					<Input
 						value={baseUrl}
-						onChange={(e) => setBaseUrl(e.target.value)}
+						onValueChange={(value) => setBaseUrl(value)}
 						placeholder="https://your-team.atlassian.net"
 					/>
 					<span className="font-normal text-muted-foreground">
@@ -407,7 +407,7 @@ function RouteComponent() {
 				Jira site address (optional)
 				<Input
 					value={baseUrl}
-					onChange={(e) => setBaseUrl(e.target.value)}
+					onValueChange={(value) => setBaseUrl(value)}
 					placeholder="https://your-team.atlassian.net"
 				/>
 			</label>
@@ -446,7 +446,7 @@ function RouteComponent() {
 										aria-label={`Name for ${project.jiraKey}`}
 										value={edit.name}
 										maxLength={32}
-										onChange={(e) => patch({ name: e.target.value })}
+										onValueChange={(value) => patch({ name: value })}
 									/>
 									<Input
 										aria-label={`Id for ${project.jiraKey}`}
@@ -454,8 +454,8 @@ function RouteComponent() {
 										value={edit.id}
 										maxLength={5}
 										aria-invalid={project.idProblem !== null}
-										onChange={(e) =>
-											patch({ id: e.target.value.toUpperCase() })
+										onValueChange={(value) =>
+											patch({ id: value.toUpperCase() })
 										}
 									/>
 									<Select
@@ -590,7 +590,7 @@ function RouteComponent() {
 												type="date"
 												aria-label={`Start of ${sprint.name}`}
 												value={edit.startDate}
-												onChange={(e) => patch({ startDate: e.target.value })}
+												onValueChange={(value) => patch({ startDate: value })}
 											/>
 										</label>
 										<label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -600,7 +600,7 @@ function RouteComponent() {
 												aria-label={`End of ${sprint.name}`}
 												value={edit.endDate}
 												min={edit.startDate || undefined}
-												onChange={(e) => patch({ endDate: e.target.value })}
+												onValueChange={(value) => patch({ endDate: value })}
 											/>
 										</label>
 									</div>

@@ -6,6 +6,11 @@ import {
 	DrawerContent,
 	DrawerTitle,
 } from "@ui-sdk/react/drawer";
+import {
+	mergeProps,
+	type RenderProp,
+	renderElement,
+} from "@ui-sdk/react/primitive";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import * as React from "react";
 
@@ -218,31 +223,21 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 	);
 }
 
-// `render` swaps the <button> for another element, like a router Link.
 function SidebarMenuButton({
-	className,
 	isActive = false,
 	render,
 	...props
 }: React.ComponentProps<"button"> & {
 	isActive?: boolean;
-	render?: React.ReactElement<Record<string, unknown>>;
+	render?: RenderProp;
 }) {
-	const merged = {
+	const own = {
+		type: render ? undefined : "button",
 		"data-active": isActive || undefined,
-		className: cn(
+		className:
 			"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:shadow-[inset_0_1px_0_var(--highlight),0_1px_2px_oklch(0_0_0/20%)] [&>svg]:size-4 [&>svg]:shrink-0 [&>span:last-child]:truncate group-has-[[data-sidebar=menu-action]]/menu-item:pr-8",
-			className,
-		),
-		...props,
 	};
-	if (render) {
-		return React.cloneElement(render, {
-			...merged,
-			className: cn(merged.className, render.props.className as string),
-		});
-	}
-	return <button type="button" {...merged} />;
+	return renderElement("button", mergeProps(own, props), render);
 }
 
 function SidebarMenuAction({

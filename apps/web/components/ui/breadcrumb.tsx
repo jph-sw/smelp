@@ -1,6 +1,11 @@
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import * as React from "react";
+import {
+	mergeProps,
+	type RenderProp,
+	renderElement,
+} from "@ui-sdk/react/primitive";
+import type * as React from "react";
 
 import { cn } from "#/lib/utils";
 
@@ -29,22 +34,15 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<"li">) {
 	);
 }
 
-// `render` swaps the <a> for another element, like a router Link.
 function BreadcrumbLink({
-	className,
 	render,
 	...props
-}: React.ComponentProps<"a"> & {
-	render?: React.ReactElement<{ className?: string }>;
-}) {
-	const classes = cn("hover:text-foreground", className);
-	if (render) {
-		return React.cloneElement(render, {
-			...props,
-			className: cn(classes, render.props.className),
-		});
-	}
-	return <a className={classes} {...props} />;
+}: React.ComponentProps<"a"> & { render?: RenderProp }) {
+	return renderElement(
+		"a",
+		mergeProps({ className: "hover:text-foreground" }, props),
+		render,
+	);
 }
 
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<"span">) {

@@ -125,7 +125,7 @@ export function BoardFilterBar({
 					placeholder="Search by title or ID"
 					className="w-56 shrink-0 sm:w-64"
 					value={search}
-					onChange={(event) => setSearch(event.target.value)}
+					onValueChange={(value) => setSearch(value)}
 				/>
 				<AssigneeFilter
 					value={filters.assignee}

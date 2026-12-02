@@ -28,7 +28,7 @@ export default function TextField({
 				value={field.state.value}
 				type={type}
 				autoComplete={autoComplete}
-				onChange={(e) => field.handleChange(e.target.value)}
+				onValueChange={(value) => field.handleChange(value)}
 				onBlur={field.handleBlur}
 				readOnly={readOnly}
 				disabled={disabled}

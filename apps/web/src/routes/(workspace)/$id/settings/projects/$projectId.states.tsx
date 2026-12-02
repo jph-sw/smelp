@@ -339,7 +339,7 @@ function RouteComponent() {
 					className="min-w-32 flex-1 sm:w-40 sm:flex-none"
 					maxLength={32}
 					value={newName}
-					onChange={(event) => setNewName(event.target.value)}
+					onValueChange={(value) => setNewName(value)}
 				/>
 				<GroupSelect
 					label="New state group"

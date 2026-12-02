@@ -6,7 +6,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import {
 	SidebarGroup,
 	SidebarGroupContent,
@@ -20,7 +19,11 @@ import { useWorkspaceAccess } from "#/lib/workspace-viewer";
 import { DynamicIcon } from "../dynamic-icon";
 import { CreateProjectDialog } from "../project/create-project-dialog";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsibleContent } from "../ui/collapsible";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "../ui/collapsible";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -37,29 +40,30 @@ export function NavProjects({
 	projects: tables["project"][];
 	activeProjectId: string | undefined;
 }) {
-	const [isOpen, setIsOpen] = useState(true);
 	const { viewer, canWrite } = useWorkspaceAccess();
 
 	return (
-		<Collapsible open={isOpen} defaultOpen className="group/collapsible">
+		<Collapsible defaultOpen className="group/collapsible">
 			<SidebarGroup>
 				<SidebarGroupLabel>
 					Projects
 					<div className="flex items-center ml-auto">
 						{canWrite && <CreateProjectDialog workspace={workspace} />}
-						<Button
-							variant={"ghost"}
-							size={"icon-sm"}
-							className="aria-expanded:bg-transparent"
-							aria-expanded={isOpen}
-							aria-label={isOpen ? "Collapse projects" : "Expand projects"}
-							onClick={() => setIsOpen(!isOpen)}
+						<CollapsibleTrigger
+							render={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									className="aria-expanded:bg-transparent"
+								/>
+							}
+							aria-label="Show projects"
 						>
 							<HugeiconsIcon
 								icon={ChevronUpIcon}
 								className="transition-transform duration-200 ease-out motion-reduce:transition-none group-data-open/collapsible:rotate-180"
 							/>
-						</Button>
+						</CollapsibleTrigger>
 					</div>
 				</SidebarGroupLabel>
 				<CollapsibleContent>

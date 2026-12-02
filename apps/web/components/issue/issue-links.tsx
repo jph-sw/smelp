@@ -65,7 +65,7 @@ function LinkForm({
 				autoFocus
 				required
 				value={url}
-				onChange={(event) => setUrl(event.target.value)}
+				onValueChange={(value) => setUrl(value)}
 				onKeyDown={(event) => event.key === "Escape" && onCancel()}
 			/>
 			<Input
@@ -73,7 +73,7 @@ function LinkForm({
 				placeholder="Title (optional)"
 				maxLength={200}
 				value={title}
-				onChange={(event) => setTitle(event.target.value)}
+				onValueChange={(value) => setTitle(value)}
 				onKeyDown={(event) => event.key === "Escape" && onCancel()}
 			/>
 			<div className="flex gap-2">

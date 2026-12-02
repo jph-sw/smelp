@@ -101,13 +101,6 @@ const IconPicker = React.memo(
 			);
 		}, [iconsMap, debouncedSearchQuery]);
 
-		const handleSearchChange = React.useCallback(
-			(e: React.ChangeEvent<HTMLInputElement>) => {
-				setSearchQuery(e.target.value);
-			},
-			[],
-		);
-
 		const parentRef = React.useRef<HTMLDivElement>(null);
 		const gridId = React.useId();
 		const coarse = useCoarsePointer();
@@ -145,7 +138,7 @@ const IconPicker = React.memo(
 						placeholder="Search..."
 						type="text"
 						value={searchQuery}
-						onChange={handleSearchChange}
+						onValueChange={(value) => setSearchQuery(value)}
 						aria-label="Search icons"
 					/>
 				</div>

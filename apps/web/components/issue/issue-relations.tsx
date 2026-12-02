@@ -98,7 +98,7 @@ function AddRelation({
 					aria-label="Find a work item to relate"
 					placeholder="Search by title or ID"
 					value={text}
-					onChange={(event) => setText(event.target.value)}
+					onValueChange={(value) => setText(value)}
 				/>
 			</div>
 			{query.length >= 2 && results !== undefined && (
