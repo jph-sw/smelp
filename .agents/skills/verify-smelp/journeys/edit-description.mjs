@@ -310,14 +310,14 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 	});
 	expect(signUp.ok(), `reader signed up (${signUp.status()})`);
-	const accepted = await reader.request.post("/rpc/workspaceInvites/accept", { data: { json: { token: invite.token } } });
-	expect(accepted.ok(), "reader joined the workspace");
+	const joined = (await signUp.json()).json.workspaceId;
+	expect(joined === seed.workspaceId, "signing up with the invite joined the workspace");
 	const me = (await (await reader.request.post("/rpc/auth/me", { data: { json: {} } })).json()).json;
 	const userId = me.user.id;
 	const added = await page.request.post("/rpc/projectMembers/add", { data: { json: { projectId: seed.projectId, userId, role: "guest" } } });
 	expect(added.ok(), "reader is a guest on the project");
 	await reader.goto(`/${seed.workspaceId}/browse/${key}`);
-	await reader.getByRole("heading", { name: "Plan" }).waitFor();
+	await reader.locator('[aria-label="Description"]').getByRole("heading", { name: "Plan" }).waitFor();
 	const readOnly = await reader.evaluate(() => {
 		const root = document.querySelector('[aria-label="Description"]');
 		return {
