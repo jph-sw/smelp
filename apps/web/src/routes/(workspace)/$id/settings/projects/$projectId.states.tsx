@@ -91,6 +91,45 @@ function GroupSelect({
 	);
 }
 
+// Blank means no limit. Anything else that isn't a whole number from 1 to 999
+// puts the saved value back.
+function WipLimitInput({
+	state,
+	onSave,
+}: {
+	state: tables["state"];
+	onSave: (wipLimit: number | null) => void;
+}) {
+	const saved = state.wipLimit?.toString() ?? "";
+	return (
+		<Input
+			aria-label={`${state.name} WIP limit`}
+			title="The most work items this column should hold. Leave blank for no limit."
+			placeholder="No limit"
+			className="w-24"
+			type="number"
+			inputMode="numeric"
+			min={1}
+			max={999}
+			step={1}
+			defaultValue={saved}
+			key={saved}
+			onBlur={(event) => {
+				const text = event.target.value.trim();
+				const next = text === "" ? null : Number(text);
+				if (
+					next !== null &&
+					!(Number.isInteger(next) && next >= 1 && next <= 999)
+				) {
+					event.target.value = saved;
+				} else if (next !== state.wipLimit) {
+					onSave(next);
+				}
+			}}
+		/>
+	);
+}
+
 function DeleteStateButton({
 	state,
 	others,
@@ -288,6 +327,10 @@ function RouteComponent() {
 							label={`${state.name} group`}
 							value={state.group}
 							onChange={(group) => update.mutate({ id: state.id, group })}
+						/>
+						<WipLimitInput
+							state={state}
+							onSave={(wipLimit) => update.mutate({ id: state.id, wipLimit })}
 						/>
 						{state.isDefault ? (
 							<span className="w-24 text-center text-xs text-muted-foreground">

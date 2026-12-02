@@ -1,5 +1,6 @@
 import { useDragDropMonitor, useDroppable } from "@dnd-kit/react";
 import {
+	Alert02Icon,
 	ArrowLeftDoubleIcon,
 	ArrowRightDoubleIcon,
 	PlusSignIcon,
@@ -23,17 +24,34 @@ import {
 import { cn } from "#/lib/utils";
 import { StateDot } from "../issue/state-dot";
 
+/** The cards' story points added up, or null when none has an estimate. */
+export function sumPoints(
+	ids: string[],
+	estimateOf: (id: string) => number | null | undefined,
+): number | null {
+	let total: number | null = null;
+	for (const id of ids) {
+		const estimate = estimateOf(id);
+		if (estimate != null) total = (total ?? 0) + estimate;
+	}
+	// Half points add up to float noise, like 0.1 + 0.2.
+	return total === null ? null : Math.round(total * 100) / 100;
+}
+
 export function StateColumn({
 	state,
 	collapsed = false,
 	onToggleCollapsed,
 	onCreate,
 	cardIds = [],
+	points = null,
 	renderCard,
 }: {
 	state: tables["state"];
 	/** The cards' ids, top first. */
 	cardIds?: string[];
+	/** The cards' story points added up, or null when none has an estimate. */
+	points?: number | null;
 	renderCard?: (id: string, index: number) => ReactNode;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
@@ -74,6 +92,15 @@ export function StateColumn({
 		</div>
 	);
 	const count = cardIds.length;
+	const limit = state.wipLimit ?? null;
+	const overLimit = limit !== null && count > limit;
+	const countText = limit === null ? `${count}` : `${count} / ${limit}`;
+	const countTitle =
+		limit === null
+			? undefined
+			: overLimit
+				? `${count} work items, over the WIP limit of ${limit}`
+				: `${count} work items, WIP limit ${limit}`;
 
 	const [well, setWell] = useState<HTMLDivElement | null>(null);
 	const wellRef = useCallback(
@@ -155,8 +182,17 @@ export function StateColumn({
 					>
 						{state.name}
 					</div>
-					<div className="shrink-0 font-medium text-muted-foreground tabular-nums">
-						{count}
+					<div
+						className={cn(
+							"shrink-0 font-medium text-muted-foreground tabular-nums",
+							limit !== null && "text-xs",
+							overLimit && "text-destructive",
+						)}
+						title={countTitle}
+					>
+						{/* Without spaces, so it fits the narrow column. */}
+						{limit === null ? count : `${count}/${limit}`}
+						{overLimit && <span className="sr-only">, over the WIP limit</span>}
 					</div>
 				</>
 			) : (
@@ -175,9 +211,33 @@ export function StateColumn({
 								<div className="truncate overflow-hidden font-medium">
 									{state.name}
 								</div>
-								<div className="shrink-0 ps-2 font-medium text-muted-foreground tabular-nums">
-									{count}
+								<div
+									className={cn(
+										"flex shrink-0 items-center gap-1 self-center ps-2 font-medium text-muted-foreground tabular-nums",
+										overLimit && "text-destructive",
+									)}
+									title={countTitle}
+								>
+									{overLimit && (
+										<HugeiconsIcon
+											icon={Alert02Icon}
+											className="size-3.5"
+											aria-hidden
+										/>
+									)}
+									{countText}
+									{overLimit && (
+										<span className="sr-only">, over the WIP limit</span>
+									)}
 								</div>
+								{points !== null && (
+									<div
+										className="shrink-0 self-center ps-2 text-muted-foreground tabular-nums"
+										title={`${points} story points`}
+									>
+										{points} pts
+									</div>
+								)}
 							</div>
 						</div>
 					</div>

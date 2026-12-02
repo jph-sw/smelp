@@ -16,4 +16,6 @@ export type state = {
 	projectId: string;
 	isDefault: boolean;
 	position: number;
+	/** The most cards the board column should hold, or null for no limit. */
+	wipLimit: number | null;
 };

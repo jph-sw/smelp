@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-store";
 import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { IssueItem } from "#/components/kanban/issue-item";
-import { StateColumn } from "#/components/kanban/state-column";
+import { StateColumn, sumPoints } from "#/components/kanban/state-column";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
@@ -286,6 +286,10 @@ function RouteComponent() {
 											: undefined
 									}
 									cardIds={columns[state.id] ?? []}
+									points={sumPoints(
+										columns[state.id] ?? [],
+										(id) => issueById.get(id)?.estimate,
+									)}
 									renderCard={(id, index) => {
 										const issue = issueById.get(id);
 										if (!issue) return null;

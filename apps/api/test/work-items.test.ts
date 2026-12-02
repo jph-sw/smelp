@@ -893,6 +893,38 @@ describe("states", () => {
 		});
 	});
 
+	test("a state's WIP limit can be set and cleared", async () => {
+		const state = first(await statesOf(OTHER_PROJECT));
+		expect(state.wipLimit).toBeNull();
+
+		const limited = await admin.client.state.update({
+			id: state.id,
+			wipLimit: 2,
+		});
+		expect(limited).toMatchObject({ wipLimit: 2, name: state.name });
+
+		// Leaving it out keeps it.
+		const renamed = await admin.client.state.update({
+			id: state.id,
+			color: "#123456",
+		});
+		expect(renamed.wipLimit).toBe(2);
+
+		for (const wipLimit of [0, 1.5, 1000]) {
+			await expectCode(
+				admin.client.state.update({ id: state.id, wipLimit }),
+				"BAD_REQUEST",
+			);
+		}
+
+		const cleared = await admin.client.state.update({
+			id: state.id,
+			wipLimit: null,
+			color: state.color,
+		});
+		expect(cleared.wipLimit).toBeNull();
+	});
+
 	test("reorder must list each state once", async () => {
 		const ids = (await statesOf(OTHER_PROJECT)).map((state) => state.id);
 		await expectCode(

@@ -58,7 +58,7 @@ export type ProjectChange =
 	| "lead"
 	| "defaultAssignee";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";
-export type StateChange = "name" | "color" | "group" | "isDefault";
+export type StateChange = "name" | "color" | "group" | "isDefault" | "wipLimit";
 export type LabelChange = "name" | "color";
 
 export type DomainEvent =
