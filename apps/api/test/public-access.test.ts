@@ -547,7 +547,7 @@ describe("the workspace itself", () => {
 			await open({ ...everythingOpen, [off]: false });
 			for (const [, call] of workspaceReads) {
 				await expectCode(call(visitor), "UNAUTHORIZED");
-				await expectCode(call(outsider.client), "FORBIDDEN");
+				await expectCode(call(outsider.client), "NOT_FOUND");
 			}
 		},
 	);
@@ -591,7 +591,7 @@ describe("a private project in a public workspace", () => {
 				code: "UNAUTHORIZED",
 			});
 			await expect(call(outsider.client), name).rejects.toMatchObject({
-				code: "FORBIDDEN",
+				code: "NOT_FOUND",
 			});
 		}
 	});
@@ -796,8 +796,11 @@ describe("files of a public project", () => {
 	test("only the people on a public board show their picture", async () => {
 		expect((await avatarResponse(noHeaders, member.id)).status).toBe(200);
 		expect((await avatarResponse(noHeaders, outsider.id)).status).toBe(401);
-		expect((await avatarResponse(member.headers, outsider.id)).status).toBe(
+		expect((await avatarResponse(outsider.headers, member.id)).status).toBe(
 			200,
+		);
+		expect((await avatarResponse(member.headers, outsider.id)).status).toBe(
+			404,
 		);
 	});
 });
@@ -828,7 +831,7 @@ describe("who can open things up", () => {
 		for (const user of [member, outsider]) {
 			await expectCode(
 				user.client.workspace.update({ workspaceId, public: true }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 		expect((await owner.client.workspace.find({ workspaceId })).public).toBe(0);

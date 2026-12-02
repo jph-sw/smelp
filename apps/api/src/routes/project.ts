@@ -1,5 +1,4 @@
 import { ORPCError } from "@orpc/server";
-import { Auth } from "@smelp/auth";
 import { DB, DEFAULTS, type tables } from "@smelp/db";
 import { eventBus, type ProjectChange } from "@smelp/events";
 import { SQL } from "bun";
@@ -19,7 +18,6 @@ import { MAX_BACKGROUND_BYTES } from "../lib/project-backgrounds";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
-const auth = new Auth();
 
 export const createProject = base
 	.input(
@@ -237,24 +235,12 @@ export const updateProject = base
 export const deleteProject = base
 	.input(v.object({ projectId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const caller = await requireUser(context.headers);
-
-		const project = (
-			await sql`SELECT * FROM project WHERE id = ${input.projectId}`
-		)[0] as tables["project"];
-
-		if (!project) {
-			throw new ORPCError("NOT_FOUND");
-		}
-
-		const allowed = await auth.userHasPermission(
-			caller.userId,
-			project.spaceId,
+		const { caller, project } = await requireProjectPermission(
+			context.headers,
+			input.projectId,
 			"space:delete",
+			{ allowArchived: true },
 		);
-		if (!allowed) {
-			throw new ORPCError("FORBIDDEN");
-		}
 
 		const { members, files } = await sql.begin("IMMEDIATE", async (tx) => {
 			const members = (await tx`

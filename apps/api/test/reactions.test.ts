@@ -169,7 +169,7 @@ describe("reactions", () => {
 	test("guests may react like they may comment; outsiders may not", async () => {
 		expect(await set(guest, "😄", true)).toEqual({ reacted: true });
 		await expect(set(outsider, "😄", true)).rejects.toMatchObject({
-			code: "FORBIDDEN",
+			code: "NOT_FOUND",
 		});
 	});
 

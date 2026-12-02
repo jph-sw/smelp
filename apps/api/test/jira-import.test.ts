@@ -312,7 +312,7 @@ describe("jira import: who may use it", () => {
 		for (const user of [plain, guest, outsider]) {
 			await expectCode(
 				user.client.jiraImport.preview({ workspaceId: WORKSPACE, csv }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 			await expectCode(
 				user.client.jiraImport.apply({
@@ -320,7 +320,7 @@ describe("jira import: who may use it", () => {
 					csv,
 					mapping: {},
 				}),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 		await expectCode(
@@ -662,11 +662,11 @@ describe("jira import: apply", () => {
 
 		await expectCode(
 			plain.client.issue.find({ issueId: "ZQA-1" }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			plain.client.comments.find({ issueId: "ZQA-1" }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		expect(
 			(await plain.client.projects.find({ workspaceId: WORKSPACE })).map(
@@ -686,7 +686,7 @@ describe("jira import: apply", () => {
 		// Public projects are joined first, like any other.
 		await expectCode(
 			plain.client.issue.find({ issueId: "ZQB-1" }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await plain.client.project.join({ projectId: "ZQB" });
 		expect((await plain.client.issue.find({ issueId: "ZQB-1" })).id).toBe(

@@ -434,7 +434,7 @@ describe("labels on work items", () => {
 		);
 		await expectCode(
 			outsider.client.issue.setLabels({ id: item.id, labelIds: [label.id] }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			member.client.issue.setLabels({ id: "LBA-999", labelIds: [] }),

@@ -121,7 +121,7 @@ describe("board backgrounds", () => {
 		});
 		expect(
 			(await projectBackgroundResponse(outsider.headers, PROJECT)).status,
-		).toBe(403);
+		).toBe(404);
 		expect(
 			(await projectBackgroundResponse(new Headers(), PROJECT)).status,
 		).toBe(401);

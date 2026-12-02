@@ -272,7 +272,7 @@ test("someone outside the workspace can't delete it", async () => {
 
 	await expect(
 		outsider.client.workspace.delete({ workspaceId: seeded.workspaceId }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 	await expectUntouched(seeded);
 });
 

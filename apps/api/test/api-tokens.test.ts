@@ -195,11 +195,11 @@ describe("calling the API with a token", () => {
 		const { client } = await createToken(member);
 		await expectCode(
 			client.issues.find({ projectId: OTHER_PROJECT }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			client.workspace.find({ workspaceId: OTHER_WORKSPACE }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 	});
 

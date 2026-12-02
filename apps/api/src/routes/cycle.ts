@@ -203,16 +203,9 @@ function cycleStatus(
 // Asking about a project the viewer can't read must look like it doesn't exist,
 // so a private project's ids can't be probed.
 async function requireReadableProject(headers: Headers, projectId: string) {
-	try {
-		await requireProjectPermission(headers, projectId, "space:read", {
-			public: true,
-		});
-	} catch (error) {
-		if (error instanceof ORPCError && error.code === "FORBIDDEN") {
-			throw new ORPCError("NOT_FOUND");
-		}
-		throw error;
-	}
+	await requireProjectPermission(headers, projectId, "space:read", {
+		public: true,
+	});
 }
 
 async function requireReadableCycle(headers: Headers, cycleId: string) {

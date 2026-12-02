@@ -118,16 +118,9 @@ async function loadModule(projectId: string, moduleId: string) {
 // Asking about a project or module the viewer can't read looks the same as asking
 // about one that doesn't exist, so private projects don't give themselves away.
 async function requireReadableProject(headers: Headers, projectId: string) {
-	try {
-		await requireProjectPermission(headers, projectId, "space:read", {
-			public: true,
-		});
-	} catch (error) {
-		if (error instanceof ORPCError && error.code === "FORBIDDEN") {
-			throw new ORPCError("NOT_FOUND");
-		}
-		throw error;
-	}
+	await requireProjectPermission(headers, projectId, "space:read", {
+		public: true,
+	});
 }
 
 async function requireModule(headers: Headers, moduleId: string) {

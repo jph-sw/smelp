@@ -165,7 +165,7 @@ describe("users from another workspace are rejected", () => {
 	];
 
 	for (const [name, call] of cases) {
-		test(name, () => expectCode(call(outsider.client), "FORBIDDEN"));
+		test(name, () => expectCode(call(outsider.client), "NOT_FOUND"));
 	}
 
 	test("workspaces.find only returns their own workspaces", async () => {
@@ -225,8 +225,8 @@ describe("workspace members outside a project", () => {
 
 	test("can't read a project's issues until they join", async () => {
 		const c = workspaceMember.client;
-		await expectCode(c.issue.find({ issueId }), "FORBIDDEN");
-		await expectCode(c.issues.find({ projectId: PUBLIC_PROJECT }), "FORBIDDEN");
+		await expectCode(c.issue.find({ issueId }), "NOT_FOUND");
+		await expectCode(c.issues.find({ projectId: PUBLIC_PROJECT }), "NOT_FOUND");
 	});
 
 	test("can't join a private project", () =>

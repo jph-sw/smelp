@@ -199,7 +199,7 @@ describe("connecting a repository", () => {
 				projectId: OTHER_PROJECT,
 				repo: REPO,
 			}),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 		await expectCode(
 			member.client.githubRepo.regenerateSecret({ projectId: PROJECT }),

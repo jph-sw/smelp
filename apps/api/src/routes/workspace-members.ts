@@ -1,9 +1,8 @@
 import { ORPCError } from "@orpc/server";
-import { Auth } from "@smelp/auth";
 import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import * as v from "valibot";
-import { requireUser, requireWorkspacePermission } from "../lib/access";
+import { requireWorkspacePermission } from "../lib/access";
 import {
 	changeRole,
 	LAST_ADMIN_MESSAGE,
@@ -13,7 +12,6 @@ import { displayNameOf } from "../lib/names";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
-const auth = new Auth();
 
 type WorkspaceMember = tables["auth_space_member"] &
 	Pick<tables["auth_user"], "fullName" | "displayName" | "email" | "image">;
@@ -21,24 +19,11 @@ type WorkspaceMember = tables["auth_space_member"] &
 export const findWorkspaceMembers = base
 	.input(v.object({ workspaceId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const caller = await requireUser(context.headers);
-
-		const workspace = (
-			await sql`SELECT * FROM workspace WHERE id = ${input.workspaceId}`
-		)[0] as tables["workspace"];
-
-		if (!workspace) {
-			throw new ORPCError("NOT_FOUND");
-		}
-
-		const allowed = await auth.userHasPermission(
-			caller.userId,
-			workspace.spaceId,
+		const { workspace } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
 			"space:read",
 		);
-		if (!allowed) {
-			throw new ORPCError("FORBIDDEN");
-		}
 
 		const members = (await sql`
 			SELECT

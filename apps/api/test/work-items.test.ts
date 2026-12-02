@@ -184,9 +184,12 @@ describe("editing work items", () => {
 		for (const user of [guest, outsider, wsMember]) {
 			await expectCode(
 				user.client.issue.update({ id, title: "Nope" }),
-				"FORBIDDEN",
+				user === guest ? "FORBIDDEN" : "NOT_FOUND",
 			);
-			await expectCode(user.client.issue.delete({ id }), "FORBIDDEN");
+			await expectCode(
+				user.client.issue.delete({ id }),
+				user === guest ? "FORBIDDEN" : "NOT_FOUND",
+			);
 		}
 	});
 
@@ -567,13 +570,13 @@ describe("comments", () => {
 		for (const user of [outsider, wsMember]) {
 			await expectCode(
 				user.client.comments.create({ issueId, body: "Hi" }),
-				"FORBIDDEN",
+				"NOT_FOUND",
 			);
 		}
 	});
 
 	test("outsiders can't read comments", () =>
-		expectCode(outsider.client.comments.find({ issueId }), "FORBIDDEN"));
+		expectCode(outsider.client.comments.find({ issueId }), "NOT_FOUND"));
 
 	test("authors and project admins can delete, others can't", async () => {
 		const mine = await member.client.comments.create({ issueId, body: "a" });
@@ -585,7 +588,7 @@ describe("comments", () => {
 		);
 		await expectCode(
 			outsider.client.comments.delete({ id: mine.id }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 
 		await member.client.comments.delete({ id: mine.id });
@@ -649,7 +652,7 @@ describe("comments", () => {
 			for (const user of [guest, admin, outsider]) {
 				await expectCode(
 					user.client.comments.update({ commentId: id, body: "Theirs" }),
-					"FORBIDDEN",
+					user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 				);
 			}
 			const comments = await member.client.comments.find({ issueId });
@@ -742,7 +745,7 @@ describe("activity", () => {
 		const { id } = await member.client.issue.create(newIssue());
 		await expectCode(
 			outsider.client.activity.findForIssue({ issueId: id }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		);
 	});
 });
@@ -779,7 +782,7 @@ describe("my work", () => {
 	test("outsiders can't list a workspace's work", () =>
 		expectCode(
 			outsider.client.issues.findMine({ workspaceId: WORKSPACE }),
-			"FORBIDDEN",
+			"NOT_FOUND",
 		));
 });
 
@@ -800,7 +803,7 @@ describe("project settings", () => {
 		for (const user of [member, guest, outsider]) {
 			await expectCode(
 				user.client.project.update({ projectId: PROJECT, name: "Nope" }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 	});
@@ -965,14 +968,17 @@ describe("states", () => {
 			group: "started" as const,
 		};
 		for (const user of [member, guest, outsider]) {
-			await expectCode(user.client.state.create(add), "FORBIDDEN");
+			await expectCode(
+				user.client.state.create(add),
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
+			);
 			await expectCode(
 				user.client.state.update({ id: state.id, name: "Nope" }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 			await expectCode(
 				user.client.state.reorder({ projectId: PROJECT, stateIds: [] }),
-				"FORBIDDEN",
+				user === outsider ? "NOT_FOUND" : "FORBIDDEN",
 			);
 		}
 	});

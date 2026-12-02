@@ -1,10 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { Auth } from "@smelp/auth";
 import { DB, type ProjectMember, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
-import { requireProjectPermission, requireUser } from "../lib/access";
+import { requireProjectPermission } from "../lib/access";
 import {
 	changeRole,
 	LAST_PROJECT_ADMIN_MESSAGE,
@@ -14,7 +13,6 @@ import { displayNameOf } from "../lib/names";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
-const auth = new Auth();
 
 export const findProjectMembers = base
 	.input(v.object({ projectId: v.string() }))
@@ -50,24 +48,13 @@ export const findProjectMembers = base
 export const findAvailableProjectMembers = base
 	.input(v.object({ projectId: v.string() }))
 	.handler(async ({ input, context }) => {
-		const caller = await requireUser(context.headers);
-
-		const project = (
-			await sql`SELECT * FROM project WHERE id = ${input.projectId}`
-		)[0] as tables["project"];
-
-		if (!project) {
-			throw new ORPCError("NOT_FOUND");
-		}
-
-		const allowed = await auth.userHasPermission(
-			caller.userId,
-			project.spaceId,
+		// Only lists people, so an archived project can still answer it.
+		const { project } = await requireProjectPermission(
+			context.headers,
+			input.projectId,
 			"members:invite",
+			{ write: false },
 		);
-		if (!allowed) {
-			throw new ORPCError("FORBIDDEN");
-		}
 
 		const workspace = (
 			await sql`SELECT * FROM workspace WHERE id = ${project.workspaceId}`
