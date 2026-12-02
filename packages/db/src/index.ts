@@ -54,6 +54,11 @@ export function databasePath() {
 // A store, not a flag, so work that outlives its transaction stops counting as inside it.
 const transaction = new AsyncLocalStorage<{ open: boolean }>();
 
+let queriesStarted = 0;
+
+/** How many queries this process has run, so a test can check that a path's count doesn't grow with its input. */
+export const queryCount = () => queriesStarted;
+
 // Queries on a connection that has a transaction open become part of it, so another
 // request's save could be rolled back with someone else's failure. This gives each
 // transaction the connection to itself. Code inside one goes straight through, since
@@ -71,7 +76,10 @@ function queued(connection: SQL, onClose?: () => void): SQL {
 	const queuedQuery = (query: PromiseLike<unknown>) => {
 		let started: Promise<unknown> | undefined;
 		const start = () => {
-			started ??= run(() => query);
+			if (!started) {
+				queriesStarted += 1;
+				started = run(() => query);
+			}
 			return started;
 		};
 		const proxy: PromiseLike<unknown> = new Proxy(query, {

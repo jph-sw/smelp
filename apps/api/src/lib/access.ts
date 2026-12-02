@@ -313,10 +313,44 @@ export async function requireIssueRead(headers: Headers, issueId: string) {
 
 /** Whether the viewer could read the project, for filtering lists that point into it. */
 export async function canReadProject(viewer: Viewer, projectId: string) {
-	const found = await findProject(projectId);
-	if (!found) return false;
-	const access = await projectAccess(viewer, found.project, found.workspace);
-	return allows(access, "space:read", { public: true });
+	return (await readableProjectIds(viewer, [projectId])).has(projectId);
+}
+
+/** Which of the projects the viewer could read, in the same few queries however many are asked about. */
+export async function readableProjectIds(
+	viewer: Viewer,
+	projectIds: string[],
+): Promise<Set<string>> {
+	if (projectIds.length === 0) return new Set();
+	const userId = viewer.kind === "user" ? viewer.userId : null;
+	const rows = (await sql`
+		SELECT project.id, project.access, workspace.public, member.role
+		FROM project
+		JOIN workspace ON workspace.id = project.workspaceId
+		LEFT JOIN auth_space_member member
+			ON member.spaceId = project.spaceId AND member.userId = ${userId}
+		WHERE project.id IN ${sql([...new Set(projectIds)])}
+	`) as (Pick<tables["project"], "id" | "access"> &
+		Pick<tables["workspace"], "public"> & {
+			role: tables["auth_space_member"]["role"] | null;
+		})[];
+	if (userId !== null && (await auth.isInstanceAdmin(userId))) {
+		return new Set(rows.map((row) => row.id));
+	}
+	const instancePublic = await isInstancePublic();
+	const readable = rows.filter((row) => {
+		const access: Access =
+			row.role !== null
+				? { kind: "member", role: row.role }
+				: {
+						kind:
+							row.access === "public" && row.public === 1 && instancePublic
+								? "public"
+								: "none",
+					};
+		return allows(access, "space:read", { public: true });
+	});
+	return new Set(readable.map((row) => row.id));
 }
 
 // The same three switches as projectAccess, asked about a person: a visitor sees a
