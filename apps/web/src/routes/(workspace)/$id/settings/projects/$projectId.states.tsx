@@ -100,7 +100,12 @@ function DeleteStateButton({
 	others: tables["state"][];
 	onDelete: (moveToStateId: string) => void;
 }) {
-	const [target, setTarget] = useState(others[0]?.id ?? "");
+	const [chosen, setChosen] = useState("");
+	// The list can change while this row stays mounted, so fall back to the
+	// first remaining state whenever the chosen one is gone.
+	const target = others.some((other) => other.id === chosen)
+		? chosen
+		: (others[0]?.id ?? "");
 	const items = others.map((other) => ({
 		label: other.name,
 		value: other.id,
@@ -138,7 +143,7 @@ function DeleteStateButton({
 				<Select
 					items={items}
 					value={target}
-					onValueChange={(next) => next && setTarget(next)}
+					onValueChange={(next) => next && setChosen(next)}
 				>
 					<SelectTrigger aria-label="Move work items to" className="w-full">
 						<SelectValue />
