@@ -80,6 +80,12 @@ async function feedTypes(user: User, workspaceId = WORKSPACE) {
 	return events;
 }
 
+// Events logged in the same millisecond have no set order, so a test looks up
+// its own event by type instead of taking the first one.
+async function newest(user: User, type: string) {
+	return (await feedTypes(user)).find((event) => event.type === type);
+}
+
 async function issueIn(projectId: string, title: string) {
 	const states = await owner.client.states.find({ projectId });
 	const [state] = states;
@@ -345,9 +351,8 @@ describe("private projects", () => {
 			role: "member",
 		});
 		await settle();
-		const events = await feedTypes(privateMember);
-		expect(events[0]?.type).toBe("project.member_added");
-		expect(events[0]?.details.userName).toBe(member.displayName);
+		const added = await newest(privateMember, "project.member_added");
+		expect(added?.details.userName).toBe(member.displayName);
 		// The member added can now see it.
 		await sql`DELETE FROM auth_space_member WHERE spaceId = ${PRIVATE_PROJECT} AND userId = ${member.id}`;
 	});
@@ -363,10 +368,9 @@ describe("private projects", () => {
 		});
 		await settle();
 
-		const events = await feedTypes(privateMember);
-		expect(events[0]?.type).toBe("project.member_role_changed");
-		expect(events[0]?.project?.id).toBe(PRIVATE_PROJECT);
-		expect(events[0]?.details).toMatchObject({
+		const changed = await newest(privateMember, "project.member_role_changed");
+		expect(changed?.project?.id).toBe(PRIVATE_PROJECT);
+		expect(changed?.details).toMatchObject({
 			userName: privateMember.displayName,
 			from: "member",
 			to: "admin",
@@ -527,9 +531,8 @@ describe("guests", () => {
 		});
 		await settle();
 
-		const memberEvents = await feedTypes(member);
-		expect(memberEvents[0]?.type).toBe("workspace.member_role_changed");
-		expect(memberEvents[0]?.details).toMatchObject({
+		const changed = await newest(member, "workspace.member_role_changed");
+		expect(changed?.details).toMatchObject({
 			userName: extra.displayName,
 			from: "member",
 			to: "admin",
@@ -565,13 +568,12 @@ describe("invites", () => {
 		});
 		await settle();
 
-		const forAdmin = await feedTypes(owner);
-		expect(forAdmin[0]?.type).toBe("workspace.member_invited");
-		expect(forAdmin[0]?.details.email).toBe("newcomer@feed.test");
+		const forAdmin = await newest(owner, "workspace.member_invited");
+		expect(forAdmin?.details.email).toBe("newcomer@feed.test");
 
-		const forMember = await feedTypes(member);
-		expect(forMember[0]?.type).toBe("workspace.member_invited");
-		expect(forMember[0]?.details.email).toBeNull();
+		const forMember = await newest(member, "workspace.member_invited");
+		expect(forMember).toBeDefined();
+		expect(forMember?.details.email).toBeNull();
 
 		expect(JSON.stringify([forAdmin, forMember])).not.toContain(invite.token);
 	});
