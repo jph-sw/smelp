@@ -30,6 +30,7 @@ import { Route as workspaceIdBrowseIssueIdRouteImport } from './routes/(workspac
 import { Route as workspaceIdProjectsIndexRouteImport } from './routes/(workspace)/$id/projects/index'
 import { Route as workspaceIdSettingsWorkspaceRouteRouteImport } from './routes/(workspace)/$id/settings/workspace/route'
 import { Route as workspaceIdProjectsProjectIdIndexRouteImport } from './routes/(workspace)/$id/projects/$projectId/index'
+import { Route as workspaceIdProjectsProjectIdInsightsRouteImport } from './routes/(workspace)/$id/projects/$projectId/insights'
 import { Route as workspaceIdSettingsProjectsProjectIdRouteRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.route'
 import { Route as workspaceIdSettingsWorkspaceIndexRouteImport } from './routes/(workspace)/$id/settings/workspace/index'
 import { Route as workspaceIdSettingsWorkspaceActivityRouteImport } from './routes/(workspace)/$id/settings/workspace/activity'
@@ -155,6 +156,12 @@ const workspaceIdProjectsProjectIdIndexRoute =
     path: '/$projectId/',
     getParentRoute: () => workspaceIdProjectsRouteRoute,
   } as any)
+const workspaceIdProjectsProjectIdInsightsRoute =
+  workspaceIdProjectsProjectIdInsightsRouteImport.update({
+    id: '/$projectId/insights',
+    path: '/$projectId/insights',
+    getParentRoute: () => workspaceIdProjectsRouteRoute,
+  } as any)
 const workspaceIdSettingsProjectsProjectIdRouteRoute =
   workspaceIdSettingsProjectsProjectIdRouteRouteImport.update({
     id: '/settings/projects/$projectId',
@@ -261,6 +268,7 @@ export interface FileRoutesByFullPath {
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
   '/$id/projects/': typeof workspaceIdProjectsIndexRoute
   '/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren
+  '/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
   '/$id/settings/workspace/activity': typeof workspaceIdSettingsWorkspaceActivityRoute
   '/$id/settings/workspace/import': typeof workspaceIdSettingsWorkspaceImportRoute
   '/$id/settings/workspace/members': typeof workspaceIdSettingsWorkspaceMembersRoute
@@ -292,6 +300,7 @@ export interface FileRoutesByTo {
   '/$id': typeof workspaceIdIndexRoute
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
   '/$id/projects': typeof workspaceIdProjectsIndexRoute
+  '/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
   '/$id/settings/workspace/activity': typeof workspaceIdSettingsWorkspaceActivityRoute
   '/$id/settings/workspace/import': typeof workspaceIdSettingsWorkspaceImportRoute
   '/$id/settings/workspace/members': typeof workspaceIdSettingsWorkspaceMembersRoute
@@ -330,6 +339,7 @@ export interface FileRoutesById {
   '/(workspace)/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
   '/(workspace)/$id/projects/': typeof workspaceIdProjectsIndexRoute
   '/(workspace)/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren
+  '/(workspace)/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
   '/(workspace)/$id/settings/workspace/activity': typeof workspaceIdSettingsWorkspaceActivityRoute
   '/(workspace)/$id/settings/workspace/import': typeof workspaceIdSettingsWorkspaceImportRoute
   '/(workspace)/$id/settings/workspace/members': typeof workspaceIdSettingsWorkspaceMembersRoute
@@ -368,6 +378,7 @@ export interface FileRouteTypes {
     | '/$id/browse/$issueId'
     | '/$id/projects/'
     | '/$id/settings/projects/$projectId'
+    | '/$id/projects/$projectId/insights'
     | '/$id/settings/workspace/activity'
     | '/$id/settings/workspace/import'
     | '/$id/settings/workspace/members'
@@ -399,6 +410,7 @@ export interface FileRouteTypes {
     | '/$id'
     | '/$id/browse/$issueId'
     | '/$id/projects'
+    | '/$id/projects/$projectId/insights'
     | '/$id/settings/workspace/activity'
     | '/$id/settings/workspace/import'
     | '/$id/settings/workspace/members'
@@ -436,6 +448,7 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/browse/$issueId'
     | '/(workspace)/$id/projects/'
     | '/(workspace)/$id/settings/projects/$projectId'
+    | '/(workspace)/$id/projects/$projectId/insights'
     | '/(workspace)/$id/settings/workspace/activity'
     | '/(workspace)/$id/settings/workspace/import'
     | '/(workspace)/$id/settings/workspace/members'
@@ -615,6 +628,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof workspaceIdProjectsProjectIdIndexRouteImport
       parentRoute: typeof workspaceIdProjectsRouteRoute
     }
+    '/(workspace)/$id/projects/$projectId/insights': {
+      id: '/(workspace)/$id/projects/$projectId/insights'
+      path: '/$projectId/insights'
+      fullPath: '/$id/projects/$projectId/insights'
+      preLoaderRoute: typeof workspaceIdProjectsProjectIdInsightsRouteImport
+      parentRoute: typeof workspaceIdProjectsRouteRoute
+    }
     '/(workspace)/$id/settings/projects/$projectId': {
       id: '/(workspace)/$id/settings/projects/$projectId'
       path: '/settings/projects/$projectId'
@@ -718,6 +738,7 @@ declare module '@tanstack/react-router' {
 
 interface workspaceIdProjectsRouteRouteChildren {
   workspaceIdProjectsIndexRoute: typeof workspaceIdProjectsIndexRoute
+  workspaceIdProjectsProjectIdInsightsRoute: typeof workspaceIdProjectsProjectIdInsightsRoute
   workspaceIdProjectsProjectIdIndexRoute: typeof workspaceIdProjectsProjectIdIndexRoute
   workspaceIdProjectsProjectIdCyclesCycleIdRoute: typeof workspaceIdProjectsProjectIdCyclesCycleIdRoute
   workspaceIdProjectsProjectIdModulesModuleIdRoute: typeof workspaceIdProjectsProjectIdModulesModuleIdRoute
@@ -728,6 +749,8 @@ interface workspaceIdProjectsRouteRouteChildren {
 const workspaceIdProjectsRouteRouteChildren: workspaceIdProjectsRouteRouteChildren =
   {
     workspaceIdProjectsIndexRoute: workspaceIdProjectsIndexRoute,
+    workspaceIdProjectsProjectIdInsightsRoute:
+      workspaceIdProjectsProjectIdInsightsRoute,
     workspaceIdProjectsProjectIdIndexRoute:
       workspaceIdProjectsProjectIdIndexRoute,
     workspaceIdProjectsProjectIdCyclesCycleIdRoute:
