@@ -82,18 +82,39 @@ const expectBadRequest = (call: Promise<unknown>) =>
 	expect(call).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
 describe("backlog order", () => {
-	let a: string;
-	let b: string;
-	let c: string;
+	let backlogCount = 0;
+
+	// A project of its own holding A, B and C, in that order.
+	async function backlog() {
+		backlogCount += 1;
+		const projectId = `BL${String.fromCharCode(64 + backlogCount)}`;
+		await owner.client.project.create({
+			id: projectId,
+			name: `Backlog ${projectId}`,
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		states[projectId] = (await owner.client.states.find({ projectId })).map(
+			(state) => state.id,
+		);
+		return {
+			a: await create("A", projectId),
+			b: await create("B", projectId),
+			c: await create("C", projectId),
+			stateIds: states[projectId] ?? [],
+			order: () => order(projectId),
+		};
+	}
 
 	test("new items go to the bottom, in the order they were made", async () => {
-		a = await create("A");
-		b = await create("B");
-		c = await create("C");
+		const { order } = await backlog();
 		expect(await order()).toEqual(["A", "B", "C"]);
 	});
 
 	test("moving an item after another puts it between that one and the next", async () => {
+		const { a, c, order } = await backlog();
 		const before = await owner.client.issue.find({ issueId: c });
 		const moved = await owner.client.issue.update({ id: c, after: a });
 		expect(await order()).toEqual(["A", "C", "B"]);
@@ -102,31 +123,33 @@ describe("backlog order", () => {
 	});
 
 	test("editing either neighbour keeps the order", async () => {
+		const { a, b, c, stateIds, order } = await backlog();
+		await owner.client.issue.update({ id: c, after: a });
 		await owner.client.issue.update({ id: a, title: "A edited" });
-		await owner.client.issue.update({
-			id: b,
-			state: states[PROJECT]?.[1] ?? "",
-		});
+		await owner.client.issue.update({ id: b, state: stateIds[1] ?? "" });
 		expect(await order()).toEqual(["A edited", "C", "B"]);
 	});
 
 	test("before the first item puts it on top", async () => {
+		const { a, b, order } = await backlog();
 		await owner.client.issue.update({ id: b, before: a });
-		expect(await order()).toEqual(["B", "A edited", "C"]);
+		expect(await order()).toEqual(["B", "A", "C"]);
 	});
 
 	test("a move together with another change does both", async () => {
+		const { b, c, stateIds, order } = await backlog();
 		await owner.client.issue.update({
 			id: b,
 			after: c,
-			state: states[PROJECT]?.[2] ?? "",
+			state: stateIds[2] ?? "",
 		});
-		expect(await order()).toEqual(["A edited", "C", "B"]);
+		expect(await order()).toEqual(["A", "C", "B"]);
 		const moved = await owner.client.issue.find({ issueId: b });
-		expect(moved.state).toBe(states[PROJECT]?.[2] ?? "");
+		expect(moved.state).toBe(stateIds[2] ?? "");
 	});
 
 	test("an item moves only next to another item of its project", async () => {
+		const { a, b, c, order } = await backlog();
 		const elsewhere = await create("Elsewhere", OTHER_PROJECT);
 		await expectBadRequest(owner.client.issue.update({ id: a, after: a }));
 		await expectBadRequest(
@@ -142,7 +165,7 @@ describe("backlog order", () => {
 				title: "Not saved",
 			}),
 		);
-		expect(await order()).toEqual(["A edited", "C", "B"]);
+		expect(await order()).toEqual(["A", "B", "C"]);
 	});
 });
 
