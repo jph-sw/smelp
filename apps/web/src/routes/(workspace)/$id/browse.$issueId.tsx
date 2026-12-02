@@ -52,6 +52,7 @@ import {
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
+import { applyPatch, type Patch, revertPatch } from "#/lib/optimistic";
 import { recordRecentIssue } from "#/lib/recent-issues";
 import { cn } from "#/lib/utils";
 import { useWorkspaceViewer } from "#/lib/workspace-viewer";
@@ -230,12 +231,27 @@ function RouteComponent() {
 			updateIssue({ id: issue.id, ...changes }),
 		// Shown at once, so a saved description doesn't flash its old text before
 		// the refetch below.
-		onMutate: (changes) =>
+		onMutate: async (changes) => {
+			const { queryKey } = issueQueryOptions({ issueId: issue.id });
+			await queryClient.cancelQueries({ queryKey });
+			let patch: Patch | undefined;
+			queryClient.setQueryData(queryKey, (current) => {
+				if (!current) return current;
+				const patched = applyPatch(current, changes);
+				patch = patched.patch;
+				return patched.item;
+			});
+			return { patch };
+		},
+		onError: (e, _changes, context) => {
+			toastError(e, "Couldn't save your change.");
+			const patch = context?.patch;
+			if (!patch) return;
 			queryClient.setQueryData(
 				issueQueryOptions({ issueId: issue.id }).queryKey,
-				(current) => current && { ...current, ...changes },
-			),
-		onError: (e) => toastError(e, "Couldn't save your change."),
+				(current) => current && revertPatch(current, patch),
+			);
+		},
 		onSettled: () =>
 			Promise.all([
 				...[

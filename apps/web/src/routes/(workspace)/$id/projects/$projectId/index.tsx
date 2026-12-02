@@ -36,14 +36,15 @@ import {
 import { statesQueryOptions } from "#/lib/data/state";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
+import { type Patch, revertPatchIn } from "#/lib/optimistic";
 import {
 	byRank,
 	type Columns,
 	columnsOf,
 	moveCard,
+	moveProvisionally,
 	type Placement,
 	placementIn,
-	provisionalRank,
 } from "#/lib/rank";
 
 export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
@@ -104,35 +105,32 @@ function RouteComponent() {
 	const queryClient = useQueryClient();
 	const issuesQueryKey = issuesQueryOptions({ projectId }).queryKey;
 
+	const moveKey = ["move-issue", projectId];
 	const { mutate: moveIssue } = useMutation({
+		mutationKey: moveKey,
 		mutationFn: updateIssue,
 		onMutate: async ({ id, state, before, after }) => {
 			await queryClient.cancelQueries({ queryKey: issuesQueryKey });
 
-			const previousIssues = queryClient.getQueryData(issuesQueryKey);
 			const placement: Placement | undefined = before
 				? { before }
 				: after
 					? { after }
 					: undefined;
 
+			let patch: Patch | undefined;
 			queryClient.setQueryData(issuesQueryKey, (current) => {
 				if (!current) return current;
-				const rank = placement && provisionalRank(current, id, placement);
-				return current
-					.map((issue) =>
-						issue.id === id
-							? {
-									...issue,
-									...(state && { state, updatedAt: Date.now() }),
-									...(rank && { rank }),
-								}
-							: issue,
-					)
-					.sort(byRank);
+				const moved = moveProvisionally(current, id, {
+					state,
+					placement,
+					now: Date.now(),
+				});
+				patch = moved.patch;
+				return moved.items;
 			});
 
-			return { previousIssues };
+			return { patch };
 		},
 		onSuccess: (saved) => {
 			queryClient.setQueryData(issuesQueryKey, (current) =>
@@ -143,18 +141,29 @@ function RouteComponent() {
 					.sort(byRank),
 			);
 		},
-		// Progress of cycles and modules follows the state of their items.
 		onSettled: () =>
 			Promise.all([
+				// Progress of cycles and modules follows the state of their items.
 				invalidateCycles(queryClient, projectId),
 				...moduleQueryKeys(projectId).map((queryKey) =>
 					queryClient.invalidateQueries({ queryKey }),
 				),
+				// A failed move's undo keeps fields a later move changed, and that
+				// one may have failed too, so the saved order gets the last word.
+				// Not while other moves are in flight: a list read before they're
+				// saved would put their cards back.
+				queryClient.isMutating({ mutationKey: moveKey }) === 1 &&
+					queryClient.invalidateQueries({ queryKey: issuesQueryKey }),
 			]),
-		onError: (error, _variables, context) => {
+		onError: (error, { id }, context) => {
 			toastError(error, "Couldn't move the work item. Please try again.");
-			if (context?.previousIssues) {
-				queryClient.setQueryData(issuesQueryKey, context.previousIssues);
+			const patch = context?.patch;
+			if (patch) {
+				queryClient.setQueryData(
+					issuesQueryKey,
+					(current) =>
+						current && revertPatchIn(current, id, patch).sort(byRank),
+				);
 			}
 		},
 	});

@@ -73,6 +73,7 @@ import {
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { nextCycle } from "#/lib/next-cycle";
+import { applyPatchTo, type Patch, revertPatchIn } from "#/lib/optimistic";
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/projects/$projectId/cycles/$cycleId",
@@ -223,13 +224,24 @@ function RouteComponent() {
 		onMutate: async ({ id, state }) => {
 			const { queryKey } = issuesQueryOptions({ projectId });
 			await queryClient.cancelQueries({ queryKey });
-			queryClient.setQueryData(queryKey, (current) =>
-				current?.map((issue) =>
-					issue.id === id ? { ...issue, state } : issue,
-				),
+			let patch: Patch | undefined;
+			queryClient.setQueryData(queryKey, (current) => {
+				if (!current) return current;
+				const patched = applyPatchTo(current, id, { state });
+				patch = patched.patch;
+				return patched.items;
+			});
+			return { patch };
+		},
+		onError: (e, { id }, context) => {
+			toastError(e, "Couldn't change the state.");
+			const patch = context?.patch;
+			if (!patch) return;
+			queryClient.setQueryData(
+				issuesQueryOptions({ projectId }).queryKey,
+				(current) => current && revertPatchIn(current, id, patch),
 			);
 		},
-		onError: (e) => toastError(e, "Couldn't change the state."),
 		onSettled: () =>
 			Promise.all([
 				invalidateCycles(queryClient, projectId),
