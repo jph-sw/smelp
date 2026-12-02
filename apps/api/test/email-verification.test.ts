@@ -274,8 +274,12 @@ describe("public sign-up with email on", () => {
 			success: true,
 			sent: true,
 		});
-		for (let i = 0; i < 150 && received.length < 2; i += 1) await Bun.sleep(20);
-		const second = tokenIn(received[1] as Message);
+		// Mail from an earlier test can still arrive, so count only this user's.
+		const mailsTo = () =>
+			received.filter((m) => m.to.some((t) => t.includes(user.email)));
+		for (let i = 0; i < 150 && mailsTo().length < 2; i += 1)
+			await Bun.sleep(20);
+		const second = tokenIn(mailsTo()[1] as Message);
 		expect(second).not.toBe(first);
 
 		await expectCode(

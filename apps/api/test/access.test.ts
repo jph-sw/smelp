@@ -254,7 +254,10 @@ describe("workspace members outside a project", () => {
 	});
 
 	test("can join a public project, then read it", async () => {
-		const c = workspaceMember.client;
+		// A member of their own, so the others here stay outside the project.
+		const joiner = await createUser("joiner");
+		await addMember(WORKSPACE, joiner.id, "member");
+		const c = joiner.client;
 		await c.project.join({ projectId: PUBLIC_PROJECT });
 		expect((await c.issue.find({ issueId })).id).toBe(issueId);
 		const projects = await c.projects.find({ workspaceId: WORKSPACE });

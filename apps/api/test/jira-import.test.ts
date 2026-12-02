@@ -189,7 +189,8 @@ function jiraCsv(rows: Row[], options: { bom?: boolean; eol?: string } = {}) {
 }
 
 // ZQA / ZQB: the main export. Projects, sub-tasks, links, comments, users.
-function mainExport() {
+// Another prefix gives the same export under keys nothing else imports.
+function mainExport(prefix = "ZQ") {
 	return jiraCsv([
 		{
 			summary: "Set up login, with SSO",
@@ -263,7 +264,7 @@ function mainExport() {
 			projectName: "Zephyr Beta",
 			assignee: ["Nobody Known", "acc-nobody"],
 		},
-	]);
+	]).replace(/\bZQ([ABC])\b/g, `${prefix}$1`);
 }
 
 let admin: User;
@@ -303,7 +304,8 @@ beforeAll(async () => {
 
 describe("jira import: who may use it", () => {
 	test("only workspace admins", async () => {
-		const csv = mainExport();
+		const before = await count("project");
+		const csv = mainExport("ZY");
 		await expectCode(
 			clientFor().jiraImport.preview({ workspaceId: WORKSPACE, csv }),
 			"UNAUTHORIZED",
@@ -329,7 +331,7 @@ describe("jira import: who may use it", () => {
 			}),
 			"NOT_FOUND",
 		);
-		expect(await count("project", "id LIKE 'ZQ%'")).toBe(0);
+		expect(await count("project")).toBe(before);
 	});
 });
 
@@ -338,7 +340,7 @@ describe("jira import: dry run", () => {
 		const before = await count("issue");
 		const plan = await admin.client.jiraImport.preview({
 			workspaceId: WORKSPACE,
-			csv: mainExport(),
+			csv: mainExport("ZY"),
 		});
 
 		expect(plan.errors).toEqual([]);
@@ -348,9 +350,9 @@ describe("jira import: dry run", () => {
 			subItems: 1,
 			comments: 3,
 		});
-		const alpha = plan.projects.find((p) => p.jiraKey === "ZQA");
+		const alpha = plan.projects.find((p) => p.jiraKey === "ZYA");
 		expect(alpha).toMatchObject({
-			id: "ZQA",
+			id: "ZYA",
 			name: "Zephyr Alpha",
 			include: true,
 			idProblem: null,
@@ -360,7 +362,7 @@ describe("jira import: dry run", () => {
 			comments: 3,
 			access: "private",
 		});
-		// ZQA-1/2 blocks, ZQA-3/2 duplicate, ZQA-1/ZQB-1 relates.
+		// ZYA-1/2 blocks, ZYA-3/2 duplicate, ZYA-1/ZYB-1 relates.
 		expect(plan.totals.relations).toBe(3);
 		expect(alpha?.states).toEqual([
 			"Backlog",
@@ -403,19 +405,19 @@ describe("jira import: dry run", () => {
 		expect(plan.candidates.map((c) => c.id)).toContain(plain.id);
 
 		expect(await count("issue")).toBe(before);
-		expect(await count("project", "id LIKE 'ZQ%'")).toBe(0);
+		expect(await count("project", "id LIKE 'ZY%'")).toBe(0);
 	});
 
 	test("reads LF files without a BOM the same way", async () => {
 		const plan = await admin.client.jiraImport.preview({
 			workspaceId: WORKSPACE,
 			csv: jiraCsv(
-				[{ summary: "Only", key: "ZQL-1", projectName: "Unix export" }],
+				[{ summary: "Only", key: "XLF-1", projectName: "Unix export" }],
 				{ bom: false, eol: "\n" },
 			),
 		});
 		expect(plan.totals.workItems).toBe(1);
-		expect(plan.projects[0]?.jiraKey).toBe("ZQL");
+		expect(plan.projects[0]?.jiraKey).toBe("XLF");
 	});
 
 	test("matches users by email when the export has one", async () => {
@@ -475,10 +477,11 @@ describe("jira import: dry run", () => {
 });
 
 describe("jira import: apply", () => {
-	let ids: string[];
+	let result: Awaited<ReturnType<typeof admin.client.jiraImport.apply>>;
 
-	test("creates the projects, items, comments and relations", async () => {
-		const result = await admin.client.jiraImport.apply({
+	// Every test here reads what this one import made.
+	beforeAll(async () => {
+		result = await admin.client.jiraImport.apply({
 			workspaceId: WORKSPACE,
 			csv: mainExport(),
 			mapping: {
@@ -486,8 +489,10 @@ describe("jira import: apply", () => {
 				jiraBaseUrl: "https://example.atlassian.net/jira/software",
 			},
 		});
-		ids = result.projects.map((p) => p.id);
-		expect(ids).toEqual(["ZQA", "ZQB"]);
+	});
+
+	test("creates the projects, items, comments and relations", async () => {
+		expect(result.projects.map((p) => p.id)).toEqual(["ZQA", "ZQB"]);
 		expect(result.totals.workItems).toBe(6);
 
 		const project = (await sql`SELECT * FROM project WHERE id = 'ZQA'`)[0] as {
@@ -1060,17 +1065,25 @@ describe("jira import: mapping", () => {
 	});
 
 	test("a free suggestion is offered when the key is taken or unusable", async () => {
+		await admin.client.project.create({
+			id: "XQT",
+			name: "Taken key",
+			description: "",
+			access: "public",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
 		const plan = await admin.client.jiraImport.preview({
 			workspaceId: WORKSPACE,
 			csv: jiraCsv([
-				{ summary: "a", key: "ZQT-1", projectName: "Clash" },
+				{ summary: "a", key: "XQT-1", projectName: "Clash" },
 				{ summary: "b", key: "LONGKEY-1", projectName: "Long key" },
 				{ summary: "c", key: "MY_KEY-1", projectName: "Underscore" },
 			]),
 		});
 		const by = Object.fromEntries(plan.projects.map((p) => [p.jiraKey, p.id]));
-		expect(by.ZQT).not.toBe("ZQT");
-		expect(by.ZQT).toMatch(/^ZQT\d$|^ZQ\d\d$/);
+		expect(by.XQT).not.toBe("XQT");
+		expect(by.XQT).toMatch(/^XQT\d$|^XQ\d\d$/);
 		expect(by.LONGKEY).toMatch(/^[A-Z][A-Z0-9]{1,4}$/);
 		expect(by.MY_KEY).toMatch(/^[A-Z][A-Z0-9]{1,4}$/);
 		expect(plan.errors).toEqual([]);

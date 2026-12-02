@@ -65,6 +65,49 @@ let secret: string;
 let issueId: string;
 let otherIssueId: string;
 
+// A project of its own with a repository connected, for tests that change or
+// remove the connection.
+async function connectedProject(projectId: string) {
+	await admin.client.project.create({
+		id: projectId,
+		name: `GitHub ${projectId}`,
+		description: "",
+		access: "private",
+		icon: "AppWindowIcon",
+		workspaceId: WORKSPACE,
+	});
+	await addMember(projectId, member.id, "member");
+	const state = (await admin.client.states.find({ projectId }))[0]?.id ?? "";
+	const item = await admin.client.issue.create({
+		title: "Linked from GitHub",
+		description: "",
+		state,
+		workspaceId: WORKSPACE,
+		projectId,
+	});
+	const connection = await admin.client.githubRepo.connect({
+		projectId,
+		repo: REPO,
+	});
+	return {
+		itemId: item.id,
+		connectionId: connection.webhookPath.split("/").at(-1) ?? "",
+		secret: connection.secret,
+	};
+}
+
+// A new item in the connected project, so each test sees only its own links.
+async function newItem() {
+	const item = await admin.client.issue.create({
+		title: "Linked from GitHub",
+		description: "",
+		state: stateId,
+		workspaceId: WORKSPACE,
+		projectId: PROJECT,
+	});
+	return item.id;
+}
+
 const repository = { full_name: REPO, html_url: REPO_URL, private: false };
 const sender = { login: "octocat", id: 1 };
 
@@ -78,7 +121,8 @@ async function deliver(
 	{
 		signature,
 		id = connectionId,
-	}: { signature?: string | null; id?: string } = {},
+		key = secret,
+	}: { signature?: string | null; id?: string; key?: string } = {},
 ) {
 	const body = JSON.stringify(payload);
 	const headers = new Headers({
@@ -86,7 +130,7 @@ async function deliver(
 		"x-github-event": event,
 		"x-github-delivery": crypto.randomUUID(),
 	});
-	const signed = signature === undefined ? sign(body) : signature;
+	const signed = signature === undefined ? sign(body, key) : signature;
 	if (signed !== null) headers.set("x-hub-signature-256", signed);
 	return githubWebhookResponse(
 		new Request(`http://localhost/api/github/webhook/${id}`, {
@@ -106,6 +150,7 @@ const pullRequest = (
 		state: "open" | "closed";
 		merged: boolean;
 		number: number;
+		key: string;
 	}> = {},
 ) => {
 	const { action = "opened", number = 3, merged = false } = overrides;
@@ -115,7 +160,10 @@ const pullRequest = (
 		pull_request: {
 			number,
 			title: overrides.title ?? "Fix the board",
-			body: overrides.body === undefined ? "Closes GHB-1" : overrides.body,
+			body:
+				overrides.body === undefined
+					? `Closes ${overrides.key ?? "GHB-1"}`
+					: overrides.body,
 			html_url: `${REPO_URL}/pull/${number}`,
 			state: overrides.state ?? "open",
 			merged,
@@ -241,8 +289,9 @@ describe("webhook deliveries", () => {
 	});
 
 	test("refuses a bad or missing signature", async () => {
+		const item = await newItem();
 		const create = {
-			ref: "GHB-1-unsigned",
+			ref: `${item}-unsigned`,
 			ref_type: "branch",
 			repository,
 			sender,
@@ -257,7 +306,7 @@ describe("webhook deliveries", () => {
 		expect(
 			(await deliver("create", create, { signature: "sha256=zz" })).status,
 		).toBe(401);
-		expect(await refs()).toEqual([]);
+		expect(await refs(item)).toEqual([]);
 	});
 
 	test("unsigned deliveries don't use up the connection's rate limit", async () => {
@@ -278,20 +327,22 @@ describe("webhook deliveries", () => {
 	});
 
 	test("links a new branch named after the item", async () => {
+		const item = await newItem();
+		const branch = `${item.toLowerCase()}-foo`;
 		const response = await deliver("create", {
-			ref: "ghb-1-foo",
+			ref: branch,
 			ref_type: "branch",
 			master_branch: "main",
 			repository,
 			sender,
 		});
 		expect(response.status).toBe(200);
-		expect(await refs()).toEqual([
+		expect(await refs(item)).toEqual([
 			expect.objectContaining({
 				kind: "branch",
 				repo: REPO,
-				ref: "ghb-1-foo",
-				url: `${REPO_URL}/tree/ghb-1-foo`,
+				ref: branch,
+				url: `${REPO_URL}/tree/${branch}`,
 				state: null,
 				author: "octocat",
 			}),
@@ -299,9 +350,10 @@ describe("webhook deliveries", () => {
 	});
 
 	test("links each commit of a push and the pushed branch", async () => {
+		const item = await newItem();
 		const sha = "a".repeat(40);
 		const response = await deliver("push", {
-			ref: "refs/heads/GHB-1-foo",
+			ref: `refs/heads/${item}-foo`,
 			before: "0".repeat(40),
 			after: sha,
 			deleted: false,
@@ -311,7 +363,7 @@ describe("webhook deliveries", () => {
 			commits: [
 				{
 					id: sha,
-					message: "GHB-1 fix\n\nLonger explanation.",
+					message: `${item} fix\n\nLonger explanation.`,
 					url: `${REPO_URL}/commit/${sha}`,
 					author: {
 						name: "Octo Cat",
@@ -328,28 +380,35 @@ describe("webhook deliveries", () => {
 			],
 		});
 		expect(response.status).toBe(200);
-		const linked = await refs();
+		const linked = await refs(item);
 		expect(linked.map(({ kind, ref }) => [kind, ref])).toEqual([
-			["branch", "GHB-1-foo"],
-			["branch", "ghb-1-foo"],
+			["branch", `${item}-foo`],
 			["commit", sha],
 		]);
 		expect(linked.find((ref) => ref.kind === "commit")).toMatchObject({
-			title: "GHB-1 fix",
+			title: `${item} fix`,
 			author: "octocat",
 			url: `${REPO_URL}/commit/${sha}`,
 		});
 	});
 
 	test("links a pull request once however often it is delivered or edited", async () => {
-		expect((await deliver("pull_request", pullRequest())).status).toBe(200);
-		await deliver("pull_request", pullRequest());
+		const item = await newItem();
+		const opened = pullRequest({ key: item });
+		expect((await deliver("pull_request", opened)).status).toBe(200);
+		await deliver("pull_request", opened);
 		await deliver(
 			"pull_request",
-			pullRequest({ action: "edited", title: "Fix the board for good" }),
+			pullRequest({
+				key: item,
+				action: "edited",
+				title: "Fix the board for good",
+			}),
 		);
 
-		const pulls = (await refs()).filter((ref) => ref.kind === "pull_request");
+		const pulls = (await refs(item)).filter(
+			(ref) => ref.kind === "pull_request",
+		);
 		expect(pulls).toEqual([
 			expect.objectContaining({
 				ref: "3",
@@ -361,7 +420,7 @@ describe("webhook deliveries", () => {
 		]);
 
 		await eventBus.drain();
-		const activity = await githubActivity(issueId);
+		const activity = await githubActivity(item);
 		expect(activity).toEqual([
 			expect.objectContaining({
 				action: "issue.pull_request_linked",
@@ -372,7 +431,11 @@ describe("webhook deliveries", () => {
 	});
 
 	test("marks a merged pull request and logs the merge once", async () => {
+		const item = await newItem();
+		await deliver("pull_request", pullRequest({ key: item, number: 5 }));
 		const merged = pullRequest({
+			key: item,
+			number: 5,
 			action: "closed",
 			state: "closed",
 			merged: true,
@@ -380,13 +443,15 @@ describe("webhook deliveries", () => {
 		expect((await deliver("pull_request", merged)).status).toBe(200);
 		await deliver("pull_request", merged);
 
-		const pulls = (await refs()).filter((ref) => ref.kind === "pull_request");
+		const pulls = (await refs(item)).filter(
+			(ref) => ref.kind === "pull_request",
+		);
 		expect(pulls).toEqual([
-			expect.objectContaining({ ref: "3", state: "merged" }),
+			expect.objectContaining({ ref: "5", state: "merged" }),
 		]);
 
 		await eventBus.drain();
-		const actions = (await githubActivity(issueId)).map((e) => e.action);
+		const actions = (await githubActivity(item)).map((e) => e.action);
 		expect(actions).toEqual([
 			"issue.pull_request_linked",
 			"issue.pull_request_merged",
@@ -394,29 +459,30 @@ describe("webhook deliveries", () => {
 	});
 
 	test("a pull request closed without merging is closed", async () => {
+		const item = await newItem();
 		await deliver(
 			"pull_request",
-			pullRequest({ number: 4, body: "GHB-1", action: "opened" }),
+			pullRequest({ number: 4, body: item, action: "opened" }),
 		);
 		await deliver(
 			"pull_request",
 			pullRequest({
 				number: 4,
-				body: "GHB-1",
+				body: item,
 				action: "closed",
 				state: "closed",
 			}),
 		);
-		const pull = (await refs()).find(
+		const pull = (await refs(item)).find(
 			(ref) => ref.kind === "pull_request" && ref.ref === "4",
 		);
 		expect(pull?.state).toBe("closed");
 	});
 
 	test("ignores another repository, other projects' keys and items that don't exist", async () => {
-		const before = await refs();
+		const item = await newItem();
 		const response = await deliver("create", {
-			ref: "GHB-1-elsewhere",
+			ref: `${item}-elsewhere`,
 			ref_type: "branch",
 			repository: {
 				full_name: "someone/else",
@@ -425,21 +491,22 @@ describe("webhook deliveries", () => {
 			sender,
 		});
 		expect(response.status).toBe(200);
-		expect(await refs()).toEqual(before);
+		expect(await refs(item)).toEqual([]);
 
 		await deliver(
 			"pull_request",
 			pullRequest({
 				number: 9,
-				title: `${otherIssueId} and GHB-999 and XGHB-1 and GHB-10`,
+				title: `${otherIssueId} and GHB-999999 and X${item} and ${item}a`,
 				body: null,
 			}),
 		);
-		expect(await refs()).toEqual(before);
+		expect(await refs(item)).toEqual([]);
 		expect(await refs(otherIssueId, admin.client)).toEqual([]);
 	});
 
 	test("links a pull request that names 70,000 keys", async () => {
+		const item = await newItem();
 		const keys = Array.from({ length: 70_000 }, (_, i) => `GHB-${i + 1}`);
 		const response = await deliver(
 			"pull_request",
@@ -447,16 +514,16 @@ describe("webhook deliveries", () => {
 		);
 		expect(response.status).toBe(200);
 		expect(
-			(await refs()).some(
+			(await refs(item)).some(
 				(ref) => ref.kind === "pull_request" && ref.ref === "40",
 			),
 		).toBe(true);
 	});
 
 	test("an archived project links nothing until it is unarchived", async () => {
-		const before = await refs();
+		const item = await newItem();
 		const branch = {
-			ref: "GHB-1-archived",
+			ref: `${item}-archived`,
 			ref_type: "branch",
 			repository,
 			sender,
@@ -464,12 +531,14 @@ describe("webhook deliveries", () => {
 		await admin.client.project.archive({ projectId: PROJECT });
 		try {
 			expect((await deliver("create", branch)).status).toBe(200);
-			expect(await refs()).toEqual(before);
+			expect(await refs(item)).toEqual([]);
 		} finally {
 			await admin.client.project.unarchive({ projectId: PROJECT });
 		}
 		await deliver("create", branch);
-		expect((await refs()).map((ref) => ref.ref)).toContain("GHB-1-archived");
+		expect((await refs(item)).map((ref) => ref.ref)).toContain(
+			`${item}-archived`,
+		);
 	});
 
 	test("an unknown connection is not found", async () => {
@@ -509,16 +578,15 @@ describe("item keys in text", () => {
 
 describe("regenerating and disconnecting", () => {
 	test("a regenerated secret replaces the old one", async () => {
-		const old = secret;
+		const { connectionId: id, secret: old } = await connectedProject("GHR");
 		const regenerated = await admin.client.githubRepo.regenerateSecret({
-			projectId: PROJECT,
+			projectId: "GHR",
 		});
 		expect(regenerated.secret).not.toBe(old);
+		expect((await deliver("ping", {}, { id, key: old })).status).toBe(401);
 		expect(
-			(await deliver("ping", {}, { signature: sign("{}", old) })).status,
-		).toBe(401);
-		secret = regenerated.secret;
-		expect((await deliver("ping", {})).status).toBe(200);
+			(await deliver("ping", {}, { id, key: regenerated.secret })).status,
+		).toBe(200);
 	});
 });
 
@@ -535,29 +603,39 @@ describe("on a public project", () => {
 	});
 
 	test("anyone who can read the item sees its development list", async () => {
-		await expectCode(refs(issueId, visitor), "UNAUTHORIZED");
+		const {
+			itemId,
+			connectionId: id,
+			secret: key,
+		} = await connectedProject("GHP");
+		await deliver("pull_request", pullRequest({ key: itemId }), { id, key });
+		await expectCode(refs(itemId, visitor), "UNAUTHORIZED");
 
 		await instanceAdmin.client.instance.update({ publicAccess: true });
 		await admin.client.workspace.update({
 			workspaceId: WORKSPACE,
 			public: true,
 		});
-		await admin.client.project.update({ projectId: PROJECT, access: "public" });
+		await admin.client.project.update({ projectId: "GHP", access: "public" });
 
-		const linked = await refs(issueId, visitor);
+		const linked = await refs(itemId, visitor);
 		expect(linked.map((ref) => ref.kind)).toContain("pull_request");
 		await expectCode(
-			visitor.githubRepo.find({ projectId: PROJECT }),
+			visitor.githubRepo.find({ projectId: "GHP" }),
 			"UNAUTHORIZED",
 		);
 	});
 
 	test("disconnecting stops deliveries and keeps what was linked", async () => {
-		await admin.client.githubRepo.disconnect({ projectId: PROJECT });
-		expect(
-			await admin.client.githubRepo.find({ projectId: PROJECT }),
-		).toBeNull();
-		expect((await deliver("ping", {})).status).toBe(404);
-		expect((await refs()).length).toBeGreaterThan(0);
+		const {
+			itemId,
+			connectionId: id,
+			secret: key,
+		} = await connectedProject("GHD");
+		await deliver("pull_request", pullRequest({ key: itemId }), { id, key });
+		await admin.client.githubRepo.disconnect({ projectId: "GHD" });
+		expect(await admin.client.githubRepo.find({ projectId: "GHD" })).toBeNull();
+		expect((await deliver("ping", {}, { id, key })).status).toBe(404);
+		expect((await refs(itemId)).length).toBeGreaterThan(0);
 	});
 });
