@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -57,21 +58,20 @@ let other: User;
 let guest: User;
 let outsider: User;
 let issueId: string;
-let commentId: string;
+
+// Each test reacts to a comment of its own.
+async function newComment() {
+	return (await member.client.comments.create({ issueId, body: "Hi" })).id;
+}
 
 async function reactionsOn(id: string, as: User = member) {
 	const comments = (await as.client.comments.find({ issueId })).items;
 	return first(comments.filter((comment) => comment.id === id)).reactions;
 }
 
-const set = (
-	user: User,
-	emoji: string,
-	reacted: boolean,
-	id: string = commentId,
-) =>
+const set = (user: User, commentId: string, emoji: string, reacted: boolean) =>
 	user.client.comments.setReaction({
-		commentId: id,
+		commentId,
 		emoji: emoji as "👍",
 		reacted,
 	});
@@ -108,35 +108,39 @@ beforeAll(async () => {
 		projectId: PROJECT,
 	});
 	issueId = issue.id;
-	commentId = (await member.client.comments.create({ issueId, body: "Hi" })).id;
 });
 
 describe("reactions", () => {
 	test("setting adds then removes a reaction", async () => {
-		expect(await set(member, "👍", true)).toEqual({ reacted: true });
+		const commentId = await newComment();
+		expect(await set(member, commentId, "👍", true)).toEqual({ reacted: true });
 		expect(await reactionsOn(commentId)).toEqual([
 			{ emoji: "👍", count: 1, reacted: true, users: [member.name] },
 		]);
 
-		expect(await set(member, "👍", false)).toEqual({ reacted: false });
+		expect(await set(member, commentId, "👍", false)).toEqual({
+			reacted: false,
+		});
 		expect(await reactionsOn(commentId)).toEqual([]);
 	});
 
 	test("setting the same state twice is a no-op", async () => {
-		await set(member, "👍", true);
-		await set(member, "👍", true);
+		const commentId = await newComment();
+		await set(member, commentId, "👍", true);
+		await set(member, commentId, "👍", true);
 		expect(await reactionsOn(commentId)).toEqual([
 			{ emoji: "👍", count: 1, reacted: true, users: [member.name] },
 		]);
-		await set(member, "👍", false);
-		await set(member, "👍", false);
+		await set(member, commentId, "👍", false);
+		await set(member, commentId, "👍", false);
 		expect(await reactionsOn(commentId)).toEqual([]);
 	});
 
 	test("counts per emoji, who reacted, and highlighting is per viewer", async () => {
-		await set(member, "🎉", true);
-		await set(other, "🎉", true);
-		await set(other, "👀", true);
+		const commentId = await newComment();
+		await set(member, commentId, "🎉", true);
+		await set(other, commentId, "🎉", true);
+		await set(other, commentId, "👀", true);
 
 		expect(await reactionsOn(commentId, member)).toEqual([
 			{
@@ -154,6 +158,8 @@ describe("reactions", () => {
 	});
 
 	test("the database allows one row per person per emoji", async () => {
+		const commentId = await newComment();
+		await set(member, commentId, "🎉", true);
 		const row = { commentId, userId: member.id, emoji: "🎉", createdAt: 1 };
 		await expect(
 			(async () => sql`INSERT INTO comment_reaction ${sql(row)}`)(),
@@ -161,46 +167,58 @@ describe("reactions", () => {
 	});
 
 	test("only the fixed set of emoji is accepted", async () => {
+		const commentId = await newComment();
 		for (const emoji of ["🦄", "", "thumbsup", "👍👍", "\u2764"]) {
-			await expect(set(member, emoji, true)).rejects.toBeDefined();
+			await expect(set(member, commentId, emoji, true)).rejects.toBeDefined();
 		}
 	});
 
 	test("guests may react like they may comment; outsiders may not", async () => {
-		expect(await set(guest, "😄", true)).toEqual({ reacted: true });
-		await expect(set(outsider, "😄", true)).rejects.toMatchObject({
+		const commentId = await newComment();
+		expect(await set(guest, commentId, "😄", true)).toEqual({ reacted: true });
+		await expect(set(outsider, commentId, "😄", true)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
 
 	test("unknown comments are not found", async () => {
-		await expect(set(member, "👍", true, "nope")).rejects.toMatchObject({
+		await expect(set(member, "nope", "👍", true)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
 
 	test("reacting leaves no activity-feed entry", async () => {
+		const commentId = await newComment();
+		await eventBus.drain();
 		const count = async () =>
 			first(
 				(await sql`SELECT COUNT(*) AS n FROM activity_logs`) as { n: number }[],
 			).n;
 		const before = await count();
-		await set(other, "😕", true);
-		await set(other, "😕", false);
+		await set(other, commentId, "😕", true);
+		await set(other, commentId, "😕", false);
+		await eventBus.drain();
 		expect(await count()).toBe(before);
 	});
 
 	test("archived projects refuse reactions, but still show them", async () => {
+		const commentId = await newComment();
+		await set(other, commentId, "🎉", true);
 		await admin.client.project.archive({ projectId: PROJECT });
-		await expect(set(member, "👍", true)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "This project is archived",
-		});
-		expect((await reactionsOn(commentId)).length).toBeGreaterThan(0);
-		await admin.client.project.unarchive({ projectId: PROJECT });
+		try {
+			await expect(set(member, commentId, "👍", true)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: "This project is archived",
+			});
+			expect((await reactionsOn(commentId)).length).toBeGreaterThan(0);
+		} finally {
+			await admin.client.project.unarchive({ projectId: PROJECT });
+		}
 	});
 
 	test("deleting a comment removes its reactions", async () => {
+		const commentId = await newComment();
+		await set(other, commentId, "🎉", true);
 		await member.client.comments.delete({ id: commentId });
 		const rows = (await sql`
 			SELECT COUNT(*) AS n FROM comment_reaction WHERE commentId = ${commentId}
