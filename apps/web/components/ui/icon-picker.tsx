@@ -1,21 +1,46 @@
 // inspiration took from https://github.com/R4ULtv/ui/blob/master/registry/icon-picker/icon-picker-tanstack.tsx
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { createParts } from "@ui-sdk/react/primitive";
 import * as React from "react";
 import { Input } from "#/components/ui/input";
 import { useDebounce } from "#/hooks/use-debounce";
 import { useIconCollection } from "#/lib/icon-collection";
+import { iconGrid } from "#/lib/icon-grid";
 import { cn } from "#/lib/utils";
+
+const Grid = createParts(iconGrid, { root: "div", row: "div", cell: "button" });
+
+// Touch screens get fewer, bigger cells, so each icon is a 44px target.
+const coarseQuery = "(pointer: coarse)";
+function subscribeCoarse(onChange: () => void) {
+	const mql = window.matchMedia(coarseQuery);
+	mql.addEventListener("change", onChange);
+	return () => mql.removeEventListener("change", onChange);
+}
+function useCoarsePointer() {
+	return React.useSyncExternalStore(
+		subscribeCoarse,
+		() => window.matchMedia(coarseQuery).matches,
+		() => false,
+	);
+}
 
 const IconItem = React.memo(
 	({
 		iconName,
 		icon,
+		gridId,
+		row,
+		col,
 		setSelectedIcon,
 		selectedIcon,
 	}: {
 		iconName: string;
 		icon: IconSvgElement | undefined;
+		gridId: string;
+		row: number;
+		col: number;
 		setSelectedIcon?: (iconName: string) => void;
 		selectedIcon?: string | null;
 	}) => {
@@ -23,9 +48,13 @@ const IconItem = React.memo(
 			setSelectedIcon?.(iconName);
 		}, [iconName, setSelectedIcon]);
 		return (
-			<button
+			<Grid.Cell
+				id={`${gridId}-${row}-${col}`}
+				row={row}
+				col={col}
+				data-compact
 				className={cn(
-					"flex items-center justify-center size-7 rounded-md cursor-pointer text-popover-foreground/70 hover:bg-muted hover:text-popover-foreground transition-colors",
+					"flex items-center justify-center size-full rounded-md cursor-pointer text-popover-foreground/70 hover:bg-muted hover:text-popover-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
 					selectedIcon === iconName &&
 						"bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground",
 				)}
@@ -33,10 +62,10 @@ const IconItem = React.memo(
 				title={iconName}
 				type="button"
 				aria-label={`Select ${iconName} icon`}
-				aria-pressed={selectedIcon === iconName}
+				aria-selected={selectedIcon === iconName}
 			>
 				<HugeiconsIcon icon={icon as never} size={24} />
-			</button>
+			</Grid.Cell>
 		);
 	},
 );
@@ -80,20 +109,28 @@ const IconPicker = React.memo(
 		);
 
 		const parentRef = React.useRef<HTMLDivElement>(null);
-		const ITEMS_PER_ROW = 9;
+		const gridId = React.useId();
+		const coarse = useCoarsePointer();
+		const ITEMS_PER_ROW = coarse ? 6 : 9;
+		const ROW_SIZE = coarse ? 44 : 28;
 		const totalRows = Math.ceil(filteredIcons.length / ITEMS_PER_ROW);
 
 		const rowVirtualizerForGrid = useVirtualizer({
 			count: totalRows,
 			getScrollElement: () => parentRef.current,
-			estimateSize: () => 28,
+			estimateSize: () => ROW_SIZE,
 			overscan: 10,
 		});
+		// The virtualizer keeps its measured rows, so a new row size needs a re-measure.
+		// biome-ignore lint/correctness/useExhaustiveDependencies: ROW_SIZE is the trigger.
+		React.useEffect(() => {
+			rowVirtualizerForGrid.measure();
+		}, [ROW_SIZE, rowVirtualizerForGrid]);
 
 		return (
 			<div
 				className={cn(
-					"max-w-72 bg-popover rounded-lg border shadow-md",
+					"max-w-72 pointer-coarse:w-72 bg-popover rounded-lg border shadow-md",
 					className,
 				)}
 				{...props}
@@ -119,7 +156,14 @@ const IconPicker = React.memo(
 						</p>
 					)}
 					<div ref={parentRef} className="overflow-auto h-full w-full">
-						<div
+						<Grid.Root
+							count={filteredIcons.length}
+							cols={ITEMS_PER_ROW}
+							pageSize={Math.floor(320 / ROW_SIZE)}
+							onReveal={(row) => rowVirtualizerForGrid.scrollToIndex(row)}
+							aria-label="Icons"
+							aria-rowcount={totalRows}
+							aria-colcount={ITEMS_PER_ROW}
 							className="relative w-full"
 							style={{ height: `${rowVirtualizerForGrid.getTotalSize()}px` }}
 						>
@@ -138,28 +182,35 @@ const IconPicker = React.memo(
 										);
 
 										return (
-											<div
+											<Grid.Row
 												key={virtualRow.index}
-												className="grid grid-cols-9 absolute top-0 left-0 w-full"
+												aria-rowindex={virtualRow.index + 1}
+												className={cn(
+													"grid absolute top-0 left-0 w-full",
+													coarse ? "grid-cols-6" : "grid-cols-9",
+												)}
 												style={{
 													height: `${virtualRow.size}px`,
 													transform: `translateY(${virtualRow.start}px)`,
 												}}
 											>
-												{rowIcons.map((iconName) => (
+												{rowIcons.map((iconName, col) => (
 													<IconItem
 														key={iconName}
 														iconName={iconName}
+														gridId={gridId}
+														row={virtualRow.index}
+														col={col}
 														icon={allIcons?.[iconName]}
 														setSelectedIcon={setSelectedIcon}
 														selectedIcon={selectedIcon}
 													/>
 												))}
-											</div>
+											</Grid.Row>
 										);
 									},
 								)}
-						</div>
+						</Grid.Root>
 					</div>
 				</div>
 			</div>
