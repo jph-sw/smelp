@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { tables } from "@smelp/db";
+import { useState } from "react";
 import { cleanup, render, screen, userEvent } from "#/test/dom";
 import { StateColumn } from "./state-column";
 
@@ -42,5 +43,36 @@ describe("StateColumn add button", () => {
 		expect(addButton()).toBeNull();
 		rerender(<StateColumn state={state} />);
 		expect(addButton()).toBeNull();
+	});
+});
+
+function Card({ id }: { id: string }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<button type="button" aria-expanded={open} onClick={() => setOpen(true)}>
+			{id}
+		</button>
+	);
+}
+
+describe("StateColumn cards", () => {
+	afterEach(cleanup);
+
+	test("a short column's card keeps its own state when the card above leaves", async () => {
+		const renderCard = (id: string) => <Card id={id} />;
+		const { rerender } = render(
+			<StateColumn
+				state={state}
+				cardIds={["A-1", "A-2"]}
+				renderCard={renderCard}
+			/>,
+		);
+		await userEvent.setup().click(screen.getByRole("button", { name: "A-1" }));
+		rerender(
+			<StateColumn state={state} cardIds={["A-2"]} renderCard={renderCard} />,
+		);
+		expect(
+			screen.getByRole("button", { name: "A-2" }).getAttribute("aria-expanded"),
+		).toBe("false");
 	});
 });

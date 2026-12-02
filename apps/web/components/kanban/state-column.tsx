@@ -7,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
 import {
+	Fragment,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -216,7 +217,11 @@ export function StateColumn({
 							</div>
 						) : (
 							<div className="relative space-y-2">
-								{renderCard && cardIds.map(renderCard)}
+								{/* Keyed by id, so a card that leaves takes its state (an open menu) with it. */}
+								{renderCard &&
+									cardIds.map((id, index) => (
+										<Fragment key={id}>{renderCard(id, index)}</Fragment>
+									))}
 							</div>
 						)}
 					</div>
