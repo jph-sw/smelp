@@ -36,7 +36,7 @@ test("a failing listener is logged and doesn't stop the others", async () => {
 
 	try {
 		eventBus.emit(event);
-		await Bun.sleep(0);
+		await eventBus.drain();
 
 		expect(seen).toEqual(["on", "any"]);
 		expect(error).toHaveBeenCalledTimes(2);
@@ -60,4 +60,29 @@ test("off removes a listener", () => {
 	eventBus.emit(event);
 
 	expect(seen).toEqual([]);
+});
+
+test("drain waits for slow listeners and the events they emit", async () => {
+	const seen: string[] = [];
+	const slow = async () => {
+		await Bun.sleep(20);
+		seen.push("slow");
+		eventBus.emit({ ...event, type: "workspace.deleted" });
+	};
+	const follow = async () => {
+		await Bun.sleep(20);
+		seen.push("follow");
+	};
+	eventBus.on("workspace.created", slow);
+	eventBus.on("workspace.deleted", follow);
+
+	try {
+		eventBus.emit(event);
+		await eventBus.drain();
+
+		expect(seen).toEqual(["slow", "follow"]);
+	} finally {
+		eventBus.off("workspace.created", slow);
+		eventBus.off("workspace.deleted", follow);
+	}
 });

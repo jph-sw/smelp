@@ -12,6 +12,7 @@ class EventBus {
 	private emitter = new EventEmitter();
 	// The guarded wrapper each handler was registered as, so off() can find it.
 	private wrapped = new Map<Handler<never>, (event: DomainEvent) => void>();
+	private pending = new Set<Promise<void>>();
 
 	constructor() {
 		this.emitter.setMaxListeners(50);
@@ -41,15 +42,22 @@ class EventBus {
 		this.emitter.emit("*", event);
 	}
 
+	// Resolves once every listener has finished, including listeners of events
+	// those listeners emit. Tests await it instead of sleeping.
+	async drain() {
+		while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+	}
+
 	// A listener that throws or rejects is logged, so it can't stop the other
 	// listeners or take the process down with an unhandled rejection.
 	private guard<E extends DomainEvent>(handler: Handler<E>) {
 		// Registered under its own event type, so the event is always an E.
 		const listener = (event: DomainEvent) => {
 			try {
-				Promise.resolve(handler(event as E)).catch((error) =>
-					this.report(event, error),
-				);
+				const run = Promise.resolve(handler(event as E))
+					.catch((error) => this.report(event, error))
+					.finally(() => this.pending.delete(run));
+				this.pending.add(run);
 			} catch (error) {
 				this.report(event, error);
 			}
