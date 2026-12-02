@@ -23,11 +23,26 @@ if (!from) {
 }
 
 const repo = path.resolve(import.meta.dir, "..");
-const port = Number(process.env.UPGRADE_TEST_PORT ?? 3310);
+// Each run gets its own work directory, and its container, volume and images are
+// named after it, so two runs on one Docker host don't collide. Image names must be
+// lowercase.
+const work = mkdtempSync(path.join(tmpdir(), "smelp-upgrade-test-"));
+const name = path.basename(work).toLowerCase();
+const port = Number(process.env.UPGRADE_TEST_PORT ?? freePort());
 const base = `http://localhost:${port}`;
-const name = "smelp-upgrade-test";
-const work = mkdtempSync(path.join(tmpdir(), `${name}-`));
 const cleanups: (() => Promise<unknown>)[] = [];
+
+// A port nothing listens on right now, chosen by the OS.
+function freePort() {
+	const server = Bun.listen({
+		hostname: "127.0.0.1",
+		port: 0,
+		socket: { data() {} },
+	});
+	const { port } = server;
+	server.stop(true);
+	return port;
+}
 
 const step = (message: string) => console.log(`• ${message}`);
 function check(condition: unknown, message: string): asserts condition {
@@ -184,7 +199,6 @@ const issueTitle = "Survives the upgrade";
 const commentBody = "So does this comment";
 
 try {
-	await $`docker volume rm --force ${name}`.quiet().nothrow();
 	const before = await start(from, "from");
 	cleanups.push(() => before.stop().catch(() => {}));
 
