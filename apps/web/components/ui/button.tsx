@@ -1,4 +1,5 @@
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
+import { renderElement } from "@ui-sdk/react/primitive";
 import type * as React from "react";
 
 type Variant =
@@ -22,7 +23,7 @@ type Size =
 const VARIANT: Record<Variant, string | undefined> = {
 	default: "solid",
 	outline: undefined,
-	secondary: undefined,
+	secondary: "secondary",
 	ghost: "ghost",
 	destructive: "destructive",
 	link: "link",
@@ -37,12 +38,34 @@ function buttonData({ variant, size }: ButtonVariantProps) {
 	};
 }
 
+type ButtonProps = React.ComponentProps<typeof ButtonPrimitive> &
+	ButtonVariantProps;
+
+// A trigger rendered through <Button> passes its own data-slot, which the
+// button part would replace with "button". Props on the render element win
+// over the part's, so the trigger's slot goes back on through it.
+function keepSlot(
+	render: ButtonProps["render"],
+	slot: string,
+): ButtonProps["render"] {
+	return (props, state) =>
+		renderElement("button", { ...props, "data-slot": slot }, render, state);
+}
+
 function Button({
 	variant = "default",
 	size = "default",
+	render,
 	...props
-}: React.ComponentProps<typeof ButtonPrimitive> & ButtonVariantProps) {
-	return <ButtonPrimitive {...buttonData({ variant, size })} {...props} />;
+}: ButtonProps) {
+	const slot = (props as { "data-slot"?: string })["data-slot"];
+	return (
+		<ButtonPrimitive
+			{...buttonData({ variant, size })}
+			{...props}
+			render={slot ? keepSlot(render, slot) : render}
+		/>
+	);
 }
 
 export { Button, type ButtonVariantProps, buttonData };

@@ -185,45 +185,87 @@
   a[data-slot] {
     text-decoration: none;
   }
-  [data-slot="button"][data-variant="ghost"],
-  [data-slot="button"][data-variant="link"] {
-    border-color: transparent;
-    background: transparent;
-  }
-  [data-slot="button"][data-variant="link"] {
-    height: auto;
-    padding-inline: 0;
-    text-underline-offset: 4px;
-    &:hover {
-      background: transparent;
-      text-decoration: underline;
-    }
-  }
-  [data-slot="button"][data-size="sm"] {
-    height: calc(var(--ui-spacing) * 7);
-    padding-inline: calc(var(--ui-spacing) * 2);
-  }
-  [data-slot="button"][data-size="lg"] {
-    height: calc(var(--ui-spacing) * 9);
-  }
-  [data-slot="button"]:is(
-      [data-size="icon"],
-      [data-size="icon-sm"],
-      [data-size="icon-lg"]
+  /* Buttons, and the triggers and closes that render as one, share these
+     rules. The slots are the ones web.css gives its button look. */
+  :is(
+      [data-slot="button"],
+      [data-slot="dialog-trigger"],
+      [data-slot="dialog-close"],
+      [data-slot="alert-dialog-trigger"],
+      [data-slot="alert-dialog-close"],
+      [data-slot="drawer-trigger"],
+      [data-slot="drawer-close"],
+      [data-slot="tooltip-trigger"],
+      [data-slot="popover-trigger"],
+      [data-slot="popover-close"],
+      [data-slot="menu-trigger"]
     ) {
-    aspect-ratio: 1;
-    padding-inline: 0;
-  }
-  [data-slot="button"][data-size="icon-sm"] {
-    height: calc(var(--ui-spacing) * 7);
-  }
-  [data-slot="button"][data-size="icon-lg"] {
-    height: calc(var(--ui-spacing) * 9);
-  }
-  [data-slot="button"] svg:not([class*="size-"]) {
-    width: 1rem;
-    height: 1rem;
-    flex-shrink: 0;
+    &:is([data-variant="ghost"], [data-variant="link"]) {
+      border-color: transparent;
+      background: transparent;
+    }
+    &[data-variant="secondary"] {
+      border-color: transparent;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      &:hover:not([data-disabled]) {
+        background: color-mix(in oklab, var(--secondary) 92%, var(--foreground));
+      }
+    }
+    &[data-variant="link"] {
+      height: auto;
+      padding-inline: 0;
+      text-underline-offset: 4px;
+      &:hover {
+        background: transparent;
+        text-decoration: underline;
+      }
+    }
+    &[data-size="xs"] {
+      height: calc(var(--ui-spacing) * 6);
+      gap: var(--ui-spacing);
+      padding-inline: calc(var(--ui-spacing) * 2);
+      font-size: 0.75rem;
+    }
+    &[data-size="sm"] {
+      height: calc(var(--ui-spacing) * 7);
+      padding-inline: calc(var(--ui-spacing) * 2);
+    }
+    &[data-size="lg"] {
+      height: calc(var(--ui-spacing) * 9);
+    }
+    /* Square. A width, not aspect-ratio, since web.css sets one on labelled
+       icon buttons. */
+    &:is(
+        [data-size="icon"],
+        [data-size="icon-xs"],
+        [data-size="icon-sm"],
+        [data-size="icon-lg"]
+      ) {
+      width: calc(var(--ui-spacing) * 8);
+      padding-inline: 0;
+    }
+    &[data-size="icon-xs"] {
+      width: calc(var(--ui-spacing) * 6);
+      height: calc(var(--ui-spacing) * 6);
+    }
+    &[data-size="icon-sm"] {
+      width: calc(var(--ui-spacing) * 7);
+      height: calc(var(--ui-spacing) * 7);
+    }
+    &[data-size="icon-lg"] {
+      width: calc(var(--ui-spacing) * 9);
+      height: calc(var(--ui-spacing) * 9);
+    }
+    & svg:not([class*="size-"]) {
+      width: 1rem;
+      height: 1rem;
+      flex-shrink: 0;
+    }
+    &:is([data-size="xs"], [data-size="icon-xs"]) svg:not([class*="size-"]) {
+      width: 0.875rem;
+      height: 0.875rem;
+    }
   }
 }
 
