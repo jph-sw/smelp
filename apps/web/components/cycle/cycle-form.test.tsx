@@ -26,9 +26,9 @@ describe("CycleForm", () => {
 
 	test("submits a cycle up to 366 days within 1970–2100", () => {
 		const { onSubmit, name, start, end, submit } = renderForm();
-		fireEvent.change(name, { target: { value: "Leap year" } });
-		fireEvent.change(start, { target: { value: "2024-01-01" } });
-		fireEvent.change(end, { target: { value: "2024-12-31" } });
+		fireEvent.input(name, { target: { value: "Leap year" } });
+		fireEvent.input(start, { target: { value: "2024-01-01" } });
+		fireEvent.input(end, { target: { value: "2024-12-31" } });
 
 		expect(submit.hasAttribute("disabled")).toBe(false);
 		expect(screen.queryByRole("alert")).toBeNull();
@@ -52,9 +52,9 @@ describe("CycleForm", () => {
 
 	test("blocks and explains cycles longer than 366 days", () => {
 		const { onSubmit, name, start, end, submit } = renderForm();
-		fireEvent.change(name, { target: { value: "Too long" } });
-		fireEvent.change(start, { target: { value: "2026-01-01" } });
-		fireEvent.change(end, { target: { value: "2027-01-02" } });
+		fireEvent.input(name, { target: { value: "Too long" } });
+		fireEvent.input(start, { target: { value: "2026-01-01" } });
+		fireEvent.input(end, { target: { value: "2027-01-02" } });
 
 		expect(submit.hasAttribute("disabled")).toBe(true);
 		expect(end.getAttribute("aria-invalid")).toBe("true");
@@ -65,16 +65,16 @@ describe("CycleForm", () => {
 		fireEvent.submit(submit.closest("form") as HTMLFormElement);
 		expect(onSubmit.mock.calls).toEqual([]);
 
-		fireEvent.change(end, { target: { value: "2027-01-01" } });
+		fireEvent.input(end, { target: { value: "2027-01-01" } });
 		expect(submit.hasAttribute("disabled")).toBe(false);
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
 	test("blocks and explains out-of-range years", () => {
 		const { onSubmit, name, start, end, submit } = renderForm();
-		fireEvent.change(name, { target: { value: "Millennia" } });
-		fireEvent.change(start, { target: { value: "0001-01-01" } });
-		fireEvent.change(end, { target: { value: "9999-12-31" } });
+		fireEvent.input(name, { target: { value: "Millennia" } });
+		fireEvent.input(start, { target: { value: "0001-01-01" } });
+		fireEvent.input(end, { target: { value: "9999-12-31" } });
 
 		expect(submit.hasAttribute("disabled")).toBe(true);
 		expect(start.getAttribute("aria-invalid")).toBe("true");
@@ -89,9 +89,9 @@ describe("CycleForm", () => {
 
 	test("blocks and explains when end is before start", () => {
 		const { onSubmit, name, start, end, submit } = renderForm();
-		fireEvent.change(name, { target: { value: "Backwards" } });
-		fireEvent.change(start, { target: { value: "2026-05-10" } });
-		fireEvent.change(end, { target: { value: "2026-05-01" } });
+		fireEvent.input(name, { target: { value: "Backwards" } });
+		fireEvent.input(start, { target: { value: "2026-05-10" } });
+		fireEvent.input(end, { target: { value: "2026-05-01" } });
 
 		expect(submit.hasAttribute("disabled")).toBe(true);
 		expect(end.getAttribute("aria-invalid")).toBe("true");

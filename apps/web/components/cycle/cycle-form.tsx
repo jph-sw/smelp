@@ -88,7 +88,7 @@ export function CycleForm({
 					value={name}
 					maxLength={64}
 					placeholder="Sprint 12"
-					onChange={(event) => setName(event.target.value)}
+					onValueChange={(value) => setName(value)}
 				/>
 			</label>
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -100,7 +100,7 @@ export function CycleForm({
 						min={MIN_DAY}
 						max={MAX_DAY}
 						aria-invalid={startOutOfRange || undefined}
-						onChange={(event) => setStartDate(event.target.value)}
+						onValueChange={(value) => setStartDate(value)}
 					/>
 				</label>
 				<label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -111,7 +111,7 @@ export function CycleForm({
 						min={endMin}
 						max={endMax}
 						aria-invalid={endInvalid || undefined}
-						onChange={(event) => setEndDate(event.target.value)}
+						onValueChange={(value) => setEndDate(value)}
 					/>
 				</label>
 			</div>
@@ -121,7 +121,7 @@ export function CycleForm({
 					value={goal}
 					maxLength={500}
 					placeholder="Why this cycle is worth doing"
-					onChange={(event) => setGoal(event.target.value)}
+					onValueChange={(value) => setGoal(value)}
 				/>
 			</label>
 			{dateError && (

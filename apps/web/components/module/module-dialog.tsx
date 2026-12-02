@@ -130,7 +130,7 @@ export function ModuleDialog({
 							required
 							maxLength={80}
 							value={name}
-							onChange={(event) => setName(event.target.value)}
+							onValueChange={(value) => setName(value)}
 						/>
 					</div>
 					<div className="flex flex-col gap-1.5">
@@ -139,7 +139,7 @@ export function ModuleDialog({
 							id="module-description"
 							maxLength={2000}
 							value={description}
-							onChange={(event) => setDescription(event.target.value)}
+							onValueChange={(value) => setDescription(value)}
 						/>
 					</div>
 					<div className="flex flex-col gap-1.5">
@@ -167,7 +167,7 @@ export function ModuleDialog({
 							id="module-target-date"
 							type="date"
 							value={targetDate}
-							onChange={(event) => setTargetDate(event.target.value)}
+							onValueChange={(value) => setTargetDate(value)}
 						/>
 					</div>
 					<DialogFooter>
