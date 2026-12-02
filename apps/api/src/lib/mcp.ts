@@ -8,9 +8,13 @@ import { router } from "../router";
 import { requireUser } from "./access";
 import { appUrl } from "./app-url";
 import { CORS_HEADERS, protectedResourceMetadataUrl } from "./oauth";
+import { RateLimiter } from "./rate-limit";
 import { version } from "./version";
 
 const { logger } = new Utils();
+
+// Generous for an agent working through a task, which makes calls back to back.
+const requestsByIp = new RateLimiter(300, 60 * 1000);
 
 const apiFor = (headers: Headers, ip: string) =>
 	createRouterClient(router, { context: { headers, ip } });
@@ -44,11 +48,24 @@ export async function mcpResponse(
 	if (request.method === "OPTIONS") {
 		return new Response(null, { status: 204, headers: CORS_HEADERS });
 	}
-	const response = await authorizedResponse(request, ip);
+	const response = await limitedResponse(request, ip);
 	for (const [name, value] of Object.entries(CORS_HEADERS)) {
 		response.headers.set(name, value);
 	}
 	return response;
+}
+
+async function limitedResponse(request: Request, ip: string) {
+	const { allowed, retryAfterSeconds } = requestsByIp.consume(ip);
+	if (allowed) return authorizedResponse(request, ip);
+	return Response.json(
+		{
+			jsonrpc: "2.0",
+			error: { code: -32000, message: "Too many requests" },
+			id: null,
+		},
+		{ status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
+	);
 }
 
 async function authorizedResponse(

@@ -18,8 +18,12 @@ import {
 	isMailEnabled,
 	sendInviteEmail,
 } from "../lib/mail";
-import { RateLimiter } from "../lib/rate-limit";
-import { createSecretToken, hashSecretToken } from "../lib/tokens";
+import { enforceRateLimit, RateLimiter } from "../lib/rate-limit";
+import {
+	createSecretToken,
+	hashSecretToken,
+	SecretTokenInput,
+} from "../lib/tokens";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -27,6 +31,10 @@ const auth = new Auth();
 
 // Invites reach any address, so this stops an account from being used to send spam.
 const inviteEmailsByUser = new RateLimiter(30, 60 * 60 * 1000);
+
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+const previewsByIp = new RateLimiter(60, FIFTEEN_MINUTES);
+const acceptsByIp = new RateLimiter(20, FIFTEEN_MINUTES);
 
 export const createInvite = base
 	.input(
@@ -156,8 +164,9 @@ export const cancelInvite = base
 // Public: whoever holds the link needs to see what they're joining before they
 // have an account. The token is the access control, and it only reveals these two.
 export const previewInvite = base
-	.input(v.object({ token: v.string() }))
-	.handler(async ({ input }) => {
+	.input(v.object({ token: SecretTokenInput }))
+	.handler(async ({ input, context }) => {
+		enforceRateLimit(previewsByIp, context.ip);
 		const invite = await findUsableInvite(input.token);
 		if (!invite) throw invalidInviteLink();
 
@@ -170,9 +179,10 @@ export const previewInvite = base
 	});
 
 export const acceptInvite = base
-	.input(v.object({ token: v.string() }))
+	.input(v.object({ token: SecretTokenInput }))
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
+		enforceRateLimit(acceptsByIp, context.ip);
 
 		const invite = await findUsableInvite(input.token);
 		if (!invite) throw invalidInviteLink();

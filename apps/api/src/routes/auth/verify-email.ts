@@ -8,6 +8,7 @@ import {
 } from "../../lib/email-verification";
 import { isMailEnabled } from "../../lib/mail";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
+import { SecretTokenInput } from "../../lib/tokens";
 import { base } from "../../orpc";
 
 const sql = new DB().sqlite;
@@ -23,7 +24,7 @@ const resendsByEmail = new RateLimiter(5, ONE_HOUR);
 
 // Public: holding the link is the proof.
 export const verifyEmail = base
-	.input(v.object({ token: v.pipe(v.string(), v.maxLength(200)) }))
+	.input(v.object({ token: SecretTokenInput }))
 	.handler(async ({ input, context }) => {
 		enforceRateLimit(verifiesByIp, context.ip);
 
