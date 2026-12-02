@@ -643,6 +643,9 @@ describe("someone signed in who isn't a member", () => {
 	});
 
 	test("reads a public project in their own workspace before joining it", async () => {
+		expect(await colleague.client.projects.find({ workspaceId })).toMatchObject(
+			[{ id: OPEN_PROJECT, isMember: false, canRead: true }],
+		);
 		const issues = await colleague.client.issues.find({
 			projectId: OPEN_PROJECT,
 		});
@@ -653,6 +656,11 @@ describe("someone signed in who isn't a member", () => {
 		await expectCode(
 			colleague.client.comments.create({ issueId, body: "Not yet" }),
 			"FORBIDDEN",
+		);
+
+		await open({ ...everythingOpen, workspace: false });
+		expect(await colleague.client.projects.find({ workspaceId })).toMatchObject(
+			[{ id: OPEN_PROJECT, isMember: false, canRead: false }],
 		);
 	});
 });

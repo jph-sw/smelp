@@ -69,6 +69,29 @@ export function projectPermissions(
 	};
 }
 
+// Actions available on a project card in the workspace projects list.
+export function projectCardAccess(
+	viewer: WorkspaceViewer,
+	project: Pick<tables["project"], "access"> & {
+		isMember: boolean;
+		isArchived: boolean;
+		canRead: boolean;
+	},
+) {
+	const canManage = viewer.mode === "instanceAdmin" || project.isMember;
+	return {
+		canOpen: project.canRead,
+		canManage,
+		// Only non-guest workspace members can join public, unarchived projects they aren't in.
+		canJoin:
+			!canManage &&
+			!project.isArchived &&
+			project.access === "public" &&
+			viewer.mode === "member" &&
+			viewer.role !== "guest",
+	};
+}
+
 export function useWorkspaceViewer() {
 	return useRouteContext({
 		from: "/(workspace)/$id",

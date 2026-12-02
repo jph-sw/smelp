@@ -40,7 +40,10 @@ function DialogState() {
 
 const dialogState = () => screen.getByRole("status", { name: "Create dialog" });
 
-async function renderSidebar(viewer: WorkspaceViewer) {
+async function renderSidebar(
+	viewer: WorkspaceViewer,
+	sidebarProjects = projects,
+) {
 	const root = createRootRoute();
 	const group = createRoute({ getParentRoute: () => root, id: "(workspace)" });
 	const workspaceRoute = createRoute({
@@ -49,7 +52,7 @@ async function renderSidebar(viewer: WorkspaceViewer) {
 		beforeLoad: () => ({ viewer }),
 		component: () => (
 			<SidebarProvider>
-				<AppSidebar workspace={workspace} projects={projects} />
+				<AppSidebar workspace={workspace} projects={sidebarProjects} />
 				<input aria-label="Title" />
 				<textarea aria-label="Notes" />
 				<RichTextEditor value="" aria-label="Description" />
@@ -111,5 +114,18 @@ describe("AppSidebar create shortcut", () => {
 				.getByRole("button", { name: /New work item/ })
 				.getAttribute("aria-keyshortcuts"),
 		).toBe("C");
+	});
+
+	test("instance admins see non-member projects and can create items", async () => {
+		const nonMemberProjects = [
+			{ id: "ADM", name: "Admin View", isMember: false, isArchived: false },
+		] as (tables["project"] & { isMember: boolean; isArchived: boolean })[];
+		const user = await renderSidebar(
+			{ mode: "instanceAdmin", user: member.user },
+			nonMemberProjects,
+		);
+		expect(screen.getByRole("link", { name: "Admin View" })).toBeTruthy();
+		await user.keyboard("c");
+		expect(dialogState().textContent).toBe("Creating in Admin View");
 	});
 });

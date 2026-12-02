@@ -50,9 +50,12 @@ function RouteComponent() {
 		mutationFn: updateInstance,
 		onError: (e) => toastError(e),
 		onSettled: () =>
-			queryClient.invalidateQueries({
-				queryKey: instanceStatusQueryOptions.queryKey,
-			}),
+			Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: instanceStatusQueryOptions.queryKey,
+				}),
+				queryClient.invalidateQueries({ queryKey: ["projects"] }),
+			]),
 	});
 
 	const { mutate: verifyByHand, isPending: isVerifying } = useMutation({

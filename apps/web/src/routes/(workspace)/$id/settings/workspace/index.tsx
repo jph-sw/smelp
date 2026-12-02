@@ -194,6 +194,10 @@ function PublicWorkspaceCard({
 					queryKey: workspaceQueryOptions({ workspaceId: workspace.id })
 						.queryKey,
 				}),
+				queryClient.invalidateQueries({
+					queryKey: projectsQueryOptions({ workspaceId: workspace.id })
+						.queryKey,
+				}),
 				queryClient.invalidateQueries({ queryKey: ["public-workspaces"] }),
 			]),
 	});

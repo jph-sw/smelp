@@ -200,6 +200,7 @@ describe("workspace guests", () => {
 			workspaceId: WORKSPACE,
 		});
 		expect(projects.map((project) => project.id)).toEqual([PUBLIC_PROJECT]);
+		expect(first(projects).canRead).toBe(false);
 	});
 
 	test("can't create projects or join their way to write access", async () => {
@@ -219,6 +220,7 @@ describe("workspace members outside a project", () => {
 		});
 		expect(projects.map((project) => project.id)).toEqual([PUBLIC_PROJECT]);
 		expect(first(projects).isMember).toBe(false);
+		expect(first(projects).canRead).toBe(false);
 	});
 
 	test("can't read a project's issues until they join", async () => {
@@ -237,6 +239,12 @@ describe("workspace members outside a project", () => {
 		const c = workspaceMember.client;
 		await c.project.join({ projectId: PUBLIC_PROJECT });
 		expect((await c.issue.find({ issueId })).id).toBe(issueId);
+		const projects = await c.projects.find({ workspaceId: WORKSPACE });
+		expect(first(projects)).toMatchObject({
+			id: PUBLIC_PROJECT,
+			isMember: true,
+			canRead: true,
+		});
 	});
 });
 
@@ -276,7 +284,7 @@ describe("project members", () => {
 });
 
 describe("instance admins", () => {
-	test("can see private projects", async () => {
+	test("can see and read private projects without membership", async () => {
 		const projects = await instanceAdmin.client.projects.find({
 			workspaceId: WORKSPACE,
 		});
@@ -284,6 +292,10 @@ describe("instance admins", () => {
 			PRIVATE_PROJECT,
 			PUBLIC_PROJECT,
 		]);
+		for (const project of projects) {
+			expect(project.isMember).toBe(false);
+			expect(project.canRead).toBe(true);
+		}
 	});
 });
 
