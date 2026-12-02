@@ -36,8 +36,11 @@ function renderDialog() {
 	return userEvent.setup();
 }
 
-const open = (params: CreateIssueDialogParams = project) =>
-	act(async () => openCreateIssueDialog(params));
+// The form is lazy, so the dialog shows once it has loaded.
+const open = async (params: CreateIssueDialogParams = project) => {
+	await act(async () => openCreateIssueDialog(params));
+	await screen.findByLabelText("Title");
+};
 const title = () => screen.getByLabelText<HTMLInputElement>("Title");
 const description = () => screen.getByRole("textbox", { name: "Description" });
 // Browsers give Escape keyCode 27, which ProseMirror's keydown handler checks.
@@ -60,6 +63,12 @@ describe("CreateIssueDialog destination", () => {
 		cleanup();
 		act(() => closeCreateIssueDialog());
 		clearCreateIssueDrafts();
+	});
+
+	test("the first open puts focus in the title", async () => {
+		renderDialog();
+		await open();
+		await waitFor(() => expect(document.activeElement === title()).toBe(true));
 	});
 
 	test("without a destination it names just the project", async () => {
