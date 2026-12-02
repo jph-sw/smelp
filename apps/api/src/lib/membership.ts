@@ -81,6 +81,13 @@ export async function removeFromProject(
 			UPDATE module SET leadId = NULL
 			WHERE projectId = ${project.id} AND leadId = ${member.userId}
 		`;
+		await tx`
+			UPDATE project SET
+				leadUserId = CASE WHEN leadUserId = ${member.userId} THEN NULL ELSE leadUserId END,
+				defaultAssigneeUserId = CASE WHEN defaultAssigneeUserId = ${member.userId}
+					THEN NULL ELSE defaultAssigneeUserId END
+			WHERE id = ${project.id}
+		`;
 
 		const [successor] = await adminsOf(tx, project.spaceId);
 		if (successor) {
@@ -163,6 +170,14 @@ export async function removeFromWorkspace(
 			UPDATE module SET leadId = NULL
 			WHERE leadId = ${member.userId}
 				AND projectId IN (SELECT id FROM project WHERE workspaceId = ${workspace.id})
+		`;
+		await tx`
+			UPDATE project SET
+				leadUserId = CASE WHEN leadUserId = ${member.userId} THEN NULL ELSE leadUserId END,
+				defaultAssigneeUserId = CASE WHEN defaultAssigneeUserId = ${member.userId}
+					THEN NULL ELSE defaultAssigneeUserId END
+			WHERE workspaceId = ${workspace.id}
+				AND ${member.userId} IN (leadUserId, defaultAssigneeUserId)
 		`;
 
 		// Links they created shouldn't keep letting people in after they're gone.

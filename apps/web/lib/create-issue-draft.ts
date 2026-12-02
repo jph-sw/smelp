@@ -6,7 +6,9 @@ export type CreateIssueDraft = {
 	description: string;
 	type: IssueType;
 	priority: IssuePriority;
-	assignee: string | null;
+	// Undefined until someone picks, which leaves it to the project's default
+	// assignee. Null is a choice of nobody.
+	assignee: string | null | undefined;
 };
 
 type DraftScope = { projectId: string; parentId?: string };
@@ -16,7 +18,7 @@ export const EMPTY_CREATE_ISSUE_DRAFT: CreateIssueDraft = {
 	description: "",
 	type: "task",
 	priority: "none",
-	assignee: null,
+	assignee: undefined,
 };
 
 const drafts = new Map<string, CreateIssueDraft>();

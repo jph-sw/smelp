@@ -54,7 +54,9 @@ export type ProjectChange =
 	| "description"
 	| "icon"
 	| "access"
-	| "boardOpensOnCurrentCycle";
+	| "boardOpensOnCurrentCycle"
+	| "lead"
+	| "defaultAssignee";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";
 export type StateChange = "name" | "color" | "group" | "isDefault";
 export type LabelChange = "name" | "color";

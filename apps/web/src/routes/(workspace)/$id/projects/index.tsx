@@ -123,6 +123,7 @@ type Project = tables["project"] & {
 	isMember: boolean;
 	isArchived: boolean;
 	canRead: boolean;
+	leadName: string | null;
 };
 
 function ProjectCard({
@@ -185,6 +186,11 @@ function ProjectCard({
 				>
 					{project.description || `Created ${formatDate(project.createdAt)}`}
 				</p>
+				{project.leadName && (
+					<p className="truncate text-muted-foreground">
+						Lead: {project.leadName}
+					</p>
+				)}
 				<div className="mt-auto flex items-center justify-between pt-3">
 					<span className="text-muted-foreground capitalize">
 						{project.isArchived ? "Archived" : project.access}

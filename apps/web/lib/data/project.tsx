@@ -36,6 +36,8 @@ export const updateProject = (input: {
 	icon?: string;
 	access?: "public" | "private";
 	boardOpensOnCurrentCycle?: boolean;
+	leadUserId?: string | null;
+	defaultAssigneeUserId?: string | null;
 }) => orpc.project.update(input);
 
 export const archiveProject = ({ projectId }: { projectId: string }) =>

@@ -21,6 +21,9 @@ import { base } from "../orpc";
 
 const sql = new DB().sqlite;
 
+// An empty id would be stored as-is and skip the membership check.
+const NonEmpty = v.pipe(v.string(), v.minLength(1));
+
 export const createProject = base
 	.input(
 		v.object({
@@ -178,6 +181,8 @@ export const updateProject = base
 			icon: v.optional(v.string()),
 			access: v.optional(v.picklist(["public", "private"])),
 			boardOpensOnCurrentCycle: v.optional(v.boolean()),
+			leadUserId: v.optional(v.nullable(NonEmpty)),
+			defaultAssigneeUserId: v.optional(v.nullable(NonEmpty)),
 		}),
 	)
 	.handler(async ({ input, context }) => {
@@ -199,21 +204,51 @@ export const updateProject = base
 						? 1
 						: 0,
 		};
-		const changes = (Object.keys(next) as ProjectChange[]).filter(
+		const lead =
+			input.leadUserId === undefined ? project.leadUserId : input.leadUserId;
+		const defaultAssignee =
+			input.defaultAssigneeUserId === undefined
+				? project.defaultAssigneeUserId
+				: input.defaultAssigneeUserId;
+		const changes = (Object.keys(next) as (keyof typeof next)[]).filter(
 			(key) => next[key] !== project[key],
-		);
+		) as ProjectChange[];
+		const setLead = lead !== project.leadUserId ? 1 : 0;
+		const setDefaultAssignee =
+			defaultAssignee !== project.defaultAssigneeUserId ? 1 : 0;
+		if (setLead) changes.push("lead");
+		if (setDefaultAssignee) changes.push("defaultAssignee");
 		if (changes.length === 0) return project;
 
-		await sql`
+		// Only a changed person is checked, so an unrelated edit still works, and the
+		// check is part of the write, so they can't leave the project in between.
+		const written = await sql`
 			UPDATE project SET
 				name = ${next.name},
 				description = ${next.description},
 				icon = ${next.icon},
 				access = ${next.access},
 				boardOpensOnCurrentCycle = ${next.boardOpensOnCurrentCycle},
+				leadUserId = CASE WHEN ${setLead} = 1 THEN ${lead} ELSE leadUserId END,
+				defaultAssigneeUserId = CASE WHEN ${setDefaultAssignee} = 1
+					THEN ${defaultAssignee} ELSE defaultAssigneeUserId END,
 				updatedAt = ${Date.now()}
 			WHERE id = ${project.id}
+				AND (${setLead} = 0 OR ${lead} IS NULL OR EXISTS (
+					SELECT 1 FROM auth_space_member
+					WHERE spaceId = ${project.spaceId} AND userId = ${lead}
+				))
+				AND (${setDefaultAssignee} = 0 OR ${defaultAssignee} IS NULL OR EXISTS (
+					SELECT 1 FROM auth_space_member
+					WHERE spaceId = ${project.spaceId} AND userId = ${defaultAssignee}
+				))
+			RETURNING id
 		`;
+		if (written.length === 0) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "The lead and the default assignee must be project members.",
+			});
+		}
 
 		eventBus.emit({
 			type: "project.updated",

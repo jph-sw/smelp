@@ -11,6 +11,7 @@ import {
 } from "#/lib/create-issue-draft";
 import { invalidateCycles } from "#/lib/data/cycle";
 import { moduleQueryKeys } from "#/lib/data/module";
+import { projectQueryOptions } from "#/lib/data/project";
 import { projectMembersQueryOptions } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
@@ -39,7 +40,7 @@ const CreateIssueSchema = v.object({
 	description: v.string(),
 	type: v.picklist(ISSUE_TYPES),
 	priority: v.picklist(ISSUE_PRIORITIES),
-	assignee: v.nullable(v.string()),
+	assignee: v.undefinedable(v.nullable(v.string())),
 });
 
 export function CreateIssueForm({
@@ -59,6 +60,14 @@ export function CreateIssueForm({
 	const { data: members } = useQuery(
 		projectMembersQueryOptions({ projectId: params.projectId }),
 	);
+	const { data: project } = useQuery(
+		projectQueryOptions({ projectId: params.projectId }),
+	);
+	const defaultAssignee = members?.some(
+		(member) => member.userId === project?.defaultAssigneeUserId,
+	)
+		? (project?.defaultAssigneeUserId ?? null)
+		: null;
 	const { destination } = params;
 	const stateId =
 		destination?.kind === "state"
@@ -112,7 +121,7 @@ export function CreateIssueForm({
 					state: stateId,
 					type: value.type,
 					priority: value.priority,
-					assignee: value.assignee ?? undefined,
+					assignee: value.assignee,
 					parentId: params.parentId,
 					cycleId: destination?.kind === "cycle" ? destination.id : undefined,
 					moduleId: destination?.kind === "module" ? destination.id : undefined,
@@ -222,7 +231,11 @@ export function CreateIssueForm({
 								Assignee
 							</div>
 							<AssigneeSelect
-								value={field.state.value}
+								value={
+									field.state.value === undefined
+										? defaultAssignee
+										: field.state.value
+								}
 								members={members ?? []}
 								className="w-full"
 								offerSelf

@@ -8,6 +8,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import * as v from "valibot";
 import { DynamicIcon } from "#/components/dynamic-icon";
+import { AssigneeSelect } from "#/components/issue/assignee-select";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import {
 	AlertDialog,
@@ -154,6 +155,76 @@ function ProjectDetailsForm({
 				</form.AppForm>
 			</fieldset>
 		</form>
+	);
+}
+
+function ProjectPeopleCard({
+	project,
+	disabled,
+}: {
+	project: tables["project"];
+	disabled: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const { members } = useProjectAccess(project.id);
+	const { mutate, isPending } = useMutation({
+		mutationFn: (
+			change: Pick<
+				Parameters<typeof updateProject>[0],
+				"leadUserId" | "defaultAssigneeUserId"
+			>,
+		) => updateProject({ projectId: project.id, ...change }),
+		onSuccess: () =>
+			Promise.all([
+				queryClient.invalidateQueries({ queryKey: ["project", project.id] }),
+				queryClient.invalidateQueries({
+					queryKey: ["projects", project.workspaceId],
+				}),
+			]),
+		onError: (error) => toastError(error),
+	});
+
+	return (
+		<Card>
+			<CardContent className="flex flex-col gap-6">
+				<div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div>
+						<h3 className="text-sm font-semibold">Project lead</h3>
+						<p className="text-card-foreground/70">
+							Who's responsible for the project. Shown on the projects page.
+						</p>
+					</div>
+					<AssigneeSelect
+						value={project.leadUserId}
+						members={members}
+						label="Project lead"
+						noneLabel="No lead"
+						className="w-full sm:w-56"
+						disabled={disabled || isPending}
+						onChange={(leadUserId) => mutate({ leadUserId })}
+					/>
+				</div>
+				<div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<div>
+						<h3 className="text-sm font-semibold">Default assignee</h3>
+						<p className="text-card-foreground/70">
+							New work items go to this person unless someone else is chosen.
+						</p>
+					</div>
+					<AssigneeSelect
+						value={project.defaultAssigneeUserId}
+						members={members}
+						label="Default assignee"
+						noneLabel="Nobody"
+						className="w-full sm:w-56"
+						disabled={disabled || isPending}
+						onChange={(defaultAssigneeUserId) =>
+							mutate({ defaultAssigneeUserId })
+						}
+					/>
+				</div>
+			</CardContent>
+		</Card>
 	);
 }
 
@@ -382,6 +453,7 @@ function RouteComponent() {
 				project={project}
 				disabled={isArchived}
 			/>
+			<ProjectPeopleCard project={project} disabled={isArchived} />
 			<BoardDefaultCycleCard
 				project={project}
 				disabled={isArchived || !canManage}
