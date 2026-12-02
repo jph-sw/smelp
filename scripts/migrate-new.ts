@@ -1,3 +1,5 @@
+import path from "node:path";
+
 const name = process.argv[2];
 
 if (!name) {
@@ -12,7 +14,7 @@ const slug = name
 	.replace(/^_+|_+$/g, "");
 
 const filename = `${Date.now()}_${slug}.sql`;
-const filepath = `./migrations/${filename}`;
+const filepath = path.join(import.meta.dir, "../migrations", filename);
 
 await Bun.write(filepath, "");
 
