@@ -153,7 +153,7 @@ claude mcp add --transport http smelp https://smelp.example.com/mcp
 
 The first time the agent connects, it opens a browser. Sign in to smelp if you aren't already, and allow the agent to work as you. It signs in with OAuth 2.1, so no token goes into a config file. Other clients that support MCP sign-in need only the URL too.
 
-Set `APP_URL` to your public address, like `https://smelp.example.com`. Agents learn where to sign in from it, and the links to work items they get use it. Without it, smelp behind a proxy that handles HTTPS would send agents to a plain `http://` address.
+Set `APP_URL` to your public address, like `https://smelp.example.com`. Agents learn where to sign in from it, and the links to work items they get use it. Without it, smelp uses the address each request came in on, taking the scheme from `X-Forwarded-Proto` when `TRUST_PROXY=true`, so a proxy that handles HTTPS needs to set that header, as the nginx config above does.
 
 Each agent you allow shows up in the API tokens list on your account page, marked "Signed in through OAuth". Revoking it signs the agent out right away. Its access lasts an hour at a time and renews by itself while the grant stands.
 

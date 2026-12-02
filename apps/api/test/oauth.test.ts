@@ -288,6 +288,120 @@ describe("discovery", () => {
 		);
 		expect(metadata.headers.get("access-control-allow-origin")).toBe("*");
 	});
+
+	test("browser clients can preflight /mcp and read where to sign in", async () => {
+		const preflight = await serve(ENDPOINT, {
+			method: "OPTIONS",
+			headers: {
+				origin: "https://agent.example.test",
+				"access-control-request-method": "POST",
+				"access-control-request-headers": "authorization, content-type",
+			},
+		});
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+		expect(preflight.headers.get("access-control-allow-methods")).toContain(
+			"POST",
+		);
+		expect(preflight.headers.get("access-control-allow-headers")).toContain(
+			"Authorization",
+		);
+
+		const unauthorized = await serve(ENDPOINT, {
+			method: "POST",
+			headers: { origin: "https://agent.example.test" },
+		});
+		expect(unauthorized.status).toBe(401);
+		expect(unauthorized.headers.get("access-control-allow-origin")).toBe("*");
+		expect(unauthorized.headers.get("access-control-expose-headers")).toContain(
+			"WWW-Authenticate",
+		);
+
+		const notAllowed = await serve(ENDPOINT, {
+			method: "GET",
+			headers: { authorization: "Bearer smelp_not-a-real-token" },
+		});
+		expect(notAllowed.headers.get("access-control-allow-origin")).toBe("*");
+	});
+});
+
+describe("behind a proxy that handles HTTPS", () => {
+	const saved = { ...process.env };
+	const restore = () => {
+		for (const name of ["APP_URL", "TRUST_PROXY"]) {
+			if (saved[name] === undefined) delete process.env[name];
+			else process.env[name] = saved[name];
+		}
+	};
+	afterAll(restore);
+
+	const discover = async (headers: Record<string, string>) => {
+		const response = await serve(ENDPOINT, { method: "POST", headers });
+		const metadata = async (path: string) =>
+			(await (await serve(`${BASE}${path}`, { headers })).json()) as Record<
+				string,
+				unknown
+			>;
+		const resource = await metadata(
+			"/.well-known/oauth-protected-resource/mcp",
+		);
+		const server = await metadata("/.well-known/oauth-authorization-server");
+		return {
+			challenge: response.headers.get("www-authenticate"),
+			resource: resource.resource,
+			issuer: server.issuer,
+		};
+	};
+
+	test("a trusted X-Forwarded-Proto makes every address https", async () => {
+		delete process.env.APP_URL;
+		process.env.TRUST_PROXY = "true";
+		try {
+			expect(await discover({ "x-forwarded-proto": "https" })).toEqual({
+				challenge:
+					'Bearer resource_metadata="https://smelp.test/.well-known/oauth-protected-resource/mcp"',
+				resource: "https://smelp.test/mcp",
+				issuer: "https://smelp.test",
+			});
+		} finally {
+			restore();
+		}
+	});
+
+	test("X-Forwarded-Proto is ignored without TRUST_PROXY", async () => {
+		delete process.env.APP_URL;
+		delete process.env.TRUST_PROXY;
+		try {
+			const found = await discover({ "x-forwarded-proto": "https" });
+			expect(found.resource).toBe(ENDPOINT);
+			expect(found.issuer).toBe(BASE);
+		} finally {
+			restore();
+		}
+	});
+
+	test("an empty APP_URL counts as unset", async () => {
+		process.env.APP_URL = "";
+		process.env.TRUST_PROXY = "true";
+		try {
+			const found = await discover({ "x-forwarded-proto": "https" });
+			expect(found.resource).toBe("https://smelp.test/mcp");
+		} finally {
+			restore();
+		}
+	});
+
+	test("APP_URL still wins over the proxy", async () => {
+		process.env.APP_URL = "https://smelp.example.test/";
+		process.env.TRUST_PROXY = "true";
+		try {
+			const found = await discover({ "x-forwarded-proto": "http" });
+			expect(found.resource).toBe("https://smelp.example.test/mcp");
+			expect(found.issuer).toBe("https://smelp.example.test");
+		} finally {
+			restore();
+		}
+	});
 });
 
 describe("registering", () => {

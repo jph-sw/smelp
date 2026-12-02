@@ -7,7 +7,7 @@ import { z } from "zod";
 import { router } from "../router";
 import { requireUser } from "./access";
 import { appUrl } from "./app-url";
-import { protectedResourceMetadataUrl } from "./oauth";
+import { CORS_HEADERS, protectedResourceMetadataUrl } from "./oauth";
 import { version } from "./version";
 
 const { logger } = new Utils();
@@ -34,12 +34,28 @@ const unauthorized = (base: string, tokenSent: boolean) =>
 		},
 	);
 
-// Only a bearer token is accepted, so a browser's cookie can never make these calls.
+// Only a bearer token is accepted, so a browser's cookie can never make these
+// calls, and any site may make them. A preflight carries no token, so it is
+// answered before the token check.
 export async function mcpResponse(
 	request: Request,
 	ip: string,
 ): Promise<Response> {
-	const base = appUrl(new URL(request.url).origin);
+	if (request.method === "OPTIONS") {
+		return new Response(null, { status: 204, headers: CORS_HEADERS });
+	}
+	const response = await authorizedResponse(request, ip);
+	for (const [name, value] of Object.entries(CORS_HEADERS)) {
+		response.headers.set(name, value);
+	}
+	return response;
+}
+
+async function authorizedResponse(
+	request: Request,
+	ip: string,
+): Promise<Response> {
+	const base = appUrl(request);
 	const authorization = request.headers.get("authorization");
 	if (authorization === null) return unauthorized(base, false);
 	const headers = new Headers({ authorization });
