@@ -378,11 +378,16 @@ function RouteComponent() {
 						/>
 					</div>
 					<IssueRelations
+						key={`${issue.id}-relations`}
 						issueId={issue.id}
 						workspaceId={workspaceId}
 						canWrite={canWrite}
 					/>
-					<IssueLinks issueId={issue.id} canWrite={canWrite} />
+					<IssueLinks
+						key={`${issue.id}-links`}
+						issueId={issue.id}
+						canWrite={canWrite}
+					/>
 					<IssueAttachments
 						issueId={issue.id}
 						userId={user?.id}
