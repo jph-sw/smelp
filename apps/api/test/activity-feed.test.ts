@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -51,7 +52,7 @@ const expectCode = (call: Promise<unknown>, code: string) =>
 	expect(call).rejects.toMatchObject({ code });
 
 // Events are written by a subscriber after the call returns.
-const settle = () => Bun.sleep(30);
+const settle = () => eventBus.drain();
 
 const WORKSPACE = "feed_corp";
 const OTHER_WORKSPACE = "other_feed";

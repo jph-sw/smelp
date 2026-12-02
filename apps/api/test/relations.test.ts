@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -374,7 +375,7 @@ describe("issue relations", () => {
 		const [relation] = await relationsOf(owner, a);
 		if (!relation) throw new Error("Expected a relation");
 		await owner.client.issueRelations.remove({ issueId: a, id: relation.id });
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const rows = (await sql`
 			SELECT action, oldValue, newValue, metadata FROM activity_logs
@@ -462,7 +463,7 @@ describe("issue relations", () => {
 			relatedId: secret,
 			kind: "relates",
 		});
-		await Bun.sleep(30);
+		await eventBus.drain();
 
 		const entry = (user: User) =>
 			user.client.activity

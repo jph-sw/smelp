@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -49,12 +50,10 @@ const expectCode = (call: Promise<unknown>, code: string) =>
 
 // Events are written by a subscriber after the call returns, so wait for the row.
 async function waitFor<T>(read: () => Promise<T | undefined>): Promise<T> {
-	for (let i = 0; i < 200; i++) {
-		const value = await read();
-		if (value !== undefined) return value;
-		await Bun.sleep(10);
-	}
-	throw new Error("Timed out waiting for the activity log");
+	await eventBus.drain();
+	const value = await read();
+	if (value === undefined) throw new Error("The activity log has no such row");
+	return value;
 }
 
 // ---- Fixtures: shaped like Jira Cloud's "Export Excel CSV (all fields)" ----------

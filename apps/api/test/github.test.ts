@@ -8,6 +8,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 const { githubWebhookResponse } = await import("../src/lib/github-webhook");
 const { issueKeys } = await import("../src/lib/github");
 
@@ -359,7 +360,7 @@ describe("webhook deliveries", () => {
 			}),
 		]);
 
-		await Bun.sleep(50);
+		await eventBus.drain();
 		const activity = await githubActivity(issueId);
 		expect(activity).toEqual([
 			expect.objectContaining({
@@ -384,7 +385,7 @@ describe("webhook deliveries", () => {
 			expect.objectContaining({ ref: "3", state: "merged" }),
 		]);
 
-		await Bun.sleep(50);
+		await eventBus.drain();
 		const actions = (await githubActivity(issueId)).map((e) => e.action);
 		expect(actions).toEqual([
 			"issue.pull_request_linked",

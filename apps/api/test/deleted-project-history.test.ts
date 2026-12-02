@@ -10,6 +10,7 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { Migrator } = await import("@smelp/migrate");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -50,15 +51,14 @@ function day(offset: number) {
 
 // Events are written by a subscriber after the call returns.
 async function waitForLog(entityId: string, action: string) {
-	for (let attempt = 0; attempt < 200; attempt++) {
-		const [row] = await sql`
-			SELECT COUNT(*) AS count FROM activity_logs
-			WHERE entityId = ${entityId} AND action = ${action}
-		`;
-		if (row.count > 0) return;
-		await Bun.sleep(10);
+	await eventBus.drain();
+	const [row] = await sql`
+		SELECT COUNT(*) AS count FROM activity_logs
+		WHERE entityId = ${entityId} AND action = ${action}
+	`;
+	if (row.count === 0) {
+		throw new Error(`The ${action} event for ${entityId} never arrived`);
 	}
-	throw new Error(`The ${action} event for ${entityId} never arrived`);
 }
 
 async function createProjectWithItem(

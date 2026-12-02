@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -345,8 +346,7 @@ describe("links", () => {
 		});
 		await member.client.links.delete({ id: link.id });
 
-		// Events are logged asynchronously.
-		await Bun.sleep(50);
+		await eventBus.drain();
 		const activity = await member.client.activity.findForIssue({
 			issueId: issue.id,
 		});

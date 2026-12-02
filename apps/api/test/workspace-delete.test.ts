@@ -8,6 +8,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB, Utils } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 const { attachmentsPath, uploadAttachment } = await import(
 	"../src/lib/attachments"
 );
@@ -164,8 +165,8 @@ test("deleting a workspace removes it and its projects without logging an error"
 			workspaceId: seeded.workspaceId,
 		}),
 	).toEqual({ success: true });
-	// Listeners write after the call returns, so give them a moment to fail.
-	await Bun.sleep(100);
+	// Listeners write after the call returns, so let them finish (or fail).
+	await eventBus.drain();
 
 	expect(error).not.toHaveBeenCalled();
 	expect(fatal).not.toHaveBeenCalled();
