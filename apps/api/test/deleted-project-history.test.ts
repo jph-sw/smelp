@@ -223,8 +223,8 @@ describe("the migration for events left by earlier deletes", () => {
 				path.join(import.meta.dir, "../../../migrations", MIGRATION),
 				"utf8",
 			);
-			// setup.ts already ran it, and the migrator skips a file it has seen.
-			writeFileSync(path.join(folder, MIGRATION), `${text}\n-- again\n`);
+			// setup.ts already ran it, and the migrator skips a name it has seen.
+			writeFileSync(path.join(folder, `1_again_${MIGRATION}`), text);
 			await new Migrator(folder).up();
 		} finally {
 			rmSync(folder, { recursive: true });

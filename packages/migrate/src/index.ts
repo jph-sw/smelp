@@ -18,6 +18,9 @@ export class Migrator {
 	// Runs through bun:sqlite because SQL.file() can stop after a file's first
 	// statement and still report success. A failure rolls the whole file back and
 	// stops the boot, so a half-applied migration is never recorded as done.
+	// BEGIN IMMEDIATE takes the write lock up front, so a lock held by another
+	// process (a backup, a second instance) is waited out by busy_timeout instead
+	// of failing at once.
 	private async apply(
 		file: BunFile,
 		schemaMigration: tables["schema_migrations"],
@@ -29,7 +32,8 @@ export class Migrator {
 			// Off already by default. Stated so a migration that rebuilds a table can
 			// DROP it without cascading into the tables that reference it.
 			db.run("PRAGMA foreign_keys = OFF");
-			db.run("BEGIN");
+			db.run("PRAGMA busy_timeout = 10000");
+			db.run("BEGIN IMMEDIATE");
 			db.run(contents);
 			db.query(
 				"INSERT INTO schema_migrations (id, name, checksum, applied_at, execution_ms) VALUES (?, ?, ?, ?, ?)",
@@ -69,16 +73,27 @@ export class Migrator {
 
 		if (files.length <= 0) throw Error("No migrations present");
 
-		for (let i = 0; i < files.length; i++) {
-			const fileName = files[i] ?? "";
+		const applied = new Map<string, Set<string>>();
+		for (const row of await this.executed()) {
+			const checksums = applied.get(row.name) ?? new Set();
+			checksums.add(row.checksum);
+			applied.set(row.name, checksums);
+		}
+
+		for (const fileName of files) {
 			const file = Bun.file(path.join(this.migrations_folder, fileName));
-
-			const rows = await this.executed();
-
 			const checksum = await this.utils.checksumFile(file);
 
-			if (rows.some((item) => item.checksum === checksum)) {
-				this.utils.logger.debug(`${file.name} has already been exectuted`);
+			// Matched by name: an edited file must not look like a new migration and run
+			// again on a database that already has it.
+			const recorded = applied.get(fileName);
+			if (recorded) {
+				if (!recorded.has(checksum)) {
+					throw new Error(
+						`Migration ${fileName} was edited after it was applied (recorded checksum ${[...recorded].join(", ")}, file now ${checksum}). Restore the file and put the change in a new migration from \`bun run migrate:new\`.`,
+					);
+				}
+				this.utils.logger.debug(`${fileName} has already been executed`);
 				continue;
 			}
 
@@ -93,6 +108,7 @@ export class Migrator {
 			};
 
 			await this.apply(file, schemaMigration);
+			applied.set(fileName, new Set([checksum]));
 		}
 	}
 

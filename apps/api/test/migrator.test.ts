@@ -79,6 +79,58 @@ describe("Migrator", () => {
 		expect(await tableExists("only_once")).toBe(true);
 	});
 
+	test("an edited migration that was already applied fails instead of running again", async () => {
+		const name = "4_edited.sql";
+		const folder = folderWith(name, "CREATE TABLE edited_once (id TEXT);");
+		await new Migrator(folder).up();
+
+		writeFileSync(
+			path.join(folder, name),
+			"CREATE TABLE edited_once (id TEXT, extra TEXT);",
+		);
+
+		await expect(new Migrator(folder).up()).rejects.toThrow(
+			`Migration ${name} was edited after it was applied`,
+		);
+		const columns = (await sql`PRAGMA table_info(edited_once)`) as {
+			name: string;
+		}[];
+		expect(columns.map((column) => column.name)).toEqual(["id"]);
+		expect(
+			(await sql`SELECT name FROM schema_migrations WHERE name = ${name}`)
+				.length,
+		).toBe(1);
+	});
+
+	test("waits for another process's write lock instead of failing", async () => {
+		const name = "5_after_lock.sql";
+		const folder = folderWith(name, "CREATE TABLE after_lock (id TEXT);");
+
+		// Another process, because waiting on a lock blocks this thread.
+		const holder = Bun.spawn(
+			[
+				process.execPath,
+				"-e",
+				`const db = new (require("bun:sqlite").Database)(process.env.DATABASE_PATH);
+				db.run("BEGIN IMMEDIATE");
+				console.log("locked");
+				Bun.sleepSync(500);
+				db.run("COMMIT");`,
+			],
+			{ stdout: "pipe", env: process.env },
+		);
+		const reader = holder.stdout.getReader();
+		const { value } = await reader.read();
+		expect(new TextDecoder().decode(value)).toContain("locked");
+		reader.releaseLock();
+
+		await new Migrator(folder).up();
+
+		expect(await holder.exited).toBe(0);
+		expect(await tableExists("after_lock")).toBe(true);
+		expect(await isRecorded(name)).toBe(true);
+	});
+
 	test("a missing folder fails with the path it looked for", async () => {
 		const folder = path.join(tmpdir(), "smelp-migrations-missing");
 

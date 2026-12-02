@@ -74,10 +74,10 @@ async function runMigrationAgain() {
 			path.join(import.meta.dir, "../../../migrations", MIGRATION),
 			"utf8",
 		);
-		// setup.ts already ran it, and the migrator skips a file it has seen.
+		// setup.ts already ran it, and the migrator skips a name it has seen.
 		writeFileSync(
-			path.join(folder, MIGRATION),
-			`${text}\n-- again ${crypto.randomUUID()}\n`,
+			path.join(folder, `1_again_${crypto.randomUUID()}_${MIGRATION}`),
+			text,
 		);
 		await new Migrator(folder).up();
 	} finally {
