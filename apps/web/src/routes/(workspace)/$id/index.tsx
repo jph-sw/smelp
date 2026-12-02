@@ -1,9 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { DynamicIcon } from "#/components/dynamic-icon";
-import { StateDot } from "#/components/issue/state-dot";
+import { MyWork, prefetchMyWork } from "#/components/my-work";
 import { usePageTitle } from "#/hooks/use-page-title";
-import { myIssuesQueryOptions } from "#/lib/data/issue";
 import { projectsQueryOptions } from "#/lib/data/project";
 import { workspaceQueryOptions } from "#/lib/data/workspace";
 import { useWorkspaceViewer } from "#/lib/workspace-viewer";
@@ -12,9 +11,7 @@ export const Route = createFileRoute("/(workspace)/$id/")({
 	component: RouteComponent,
 	loader: async ({ context: { queryClient, viewer }, params: { id } }) => {
 		if (viewer.mode === "public") return;
-		await queryClient.ensureQueryData(
-			myIssuesQueryOptions({ workspaceId: id }),
-		);
+		await prefetchMyWork(queryClient, id);
 	},
 });
 
@@ -89,41 +86,5 @@ function RouteComponent() {
 				</div>
 			)}
 		</div>
-	);
-}
-
-function MyWork({ workspaceId }: { workspaceId: string }) {
-	const { data: myIssues } = useSuspenseQuery(
-		myIssuesQueryOptions({ workspaceId }),
-	);
-
-	return (
-		<section className="space-y-1" aria-label="My work">
-			<h2 className="text-xs font-medium text-muted-foreground">My work</h2>
-			{myIssues.length === 0 ? (
-				<p className="p-2 text-sm text-muted-foreground">
-					Nothing open is assigned to you.
-				</p>
-			) : (
-				myIssues.map((issue) => (
-					<Link
-						key={issue.id}
-						to="/$id/browse/$issueId"
-						params={{ id: workspaceId, issueId: issue.id }}
-						className="flex items-center gap-3 rounded-md p-2 transition-colors duration-150 hover:bg-muted"
-					>
-						<StateDot color={issue.stateColor} title={issue.stateName} />
-						<span className="min-w-0 flex-1">
-							<span className="block truncate text-sm font-medium">
-								{issue.title}
-							</span>
-							<span className="block truncate text-xs text-muted-foreground">
-								{issue.id} in {issue.projectName}, {issue.stateName}
-							</span>
-						</span>
-					</Link>
-				))
-			)}
-		</section>
 	);
 }

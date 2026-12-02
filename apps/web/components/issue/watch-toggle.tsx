@@ -12,7 +12,10 @@ export function WatchToggle({ issueId }: { issueId: string }) {
 
 	const { mutate, isPending } = useMutation({
 		mutationFn: (watching: boolean) => setWatching({ issueId, watching }),
-		onSuccess: (result) => queryClient.setQueryData(options.queryKey, result),
+		onSuccess: (result) => {
+			queryClient.setQueryData(options.queryKey, result);
+			queryClient.invalidateQueries({ queryKey: ["my-issues"] });
+		},
 		onError: (e) => toastError(e, "Couldn't change whether you watch this."),
 	});
 

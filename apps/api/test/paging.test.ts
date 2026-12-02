@@ -32,6 +32,10 @@ function clientFor(token: string) {
 }
 
 const key = (n: number) => `${PROJECT}-${n}`;
+// Forty different days, so many items share a day and the id breaks ties.
+const dueDateOf = (i: number) =>
+	new Date(Date.UTC(2026, 0, 1 + (i % 40))).toISOString().slice(0, 10);
+const DUE_BY = "2026-01-31";
 
 // Records how many rows each page held, which is what bounds a response.
 const counted =
@@ -86,6 +90,7 @@ beforeAll(async () => {
 		// Several items share each time, so the id has to break ties.
 		createdAt: now,
 		updatedAt: now - Math.floor(i / 7),
+		dueDate: dueDateOf(i),
 	}));
 	for (let i = 0; i < rows.length; i += 200) {
 		await sql`INSERT INTO issue ${sql(rows.slice(i, i + 200))}`;
@@ -174,6 +179,32 @@ describe("My work", () => {
 				return age !== 0 ? age : a < b ? 1 : -1;
 			}),
 		);
+	});
+});
+
+describe("My work due soon", () => {
+	test("pages through every open item of yours due by a day, soonest first", async () => {
+		const sizes: number[] = [];
+		const items = await allPages(
+			counted(owner.client.issues.findMyDue, sizes),
+			{ workspaceId, dueBy: DUE_BY },
+		);
+
+		const expected = Array.from({ length: MY_COUNT }, (_, i) => i)
+			.filter((i) => dueDateOf(i) <= DUE_BY)
+			.map((i) => ({ id: key(i + 1), dueDate: dueDateOf(i) }))
+			.sort((a, b) =>
+				a.dueDate !== b.dueDate
+					? a.dueDate < b.dueDate
+						? -1
+						: 1
+					: a.id < b.id
+						? -1
+						: 1,
+			)
+			.map(({ id }) => id);
+		expect(sizes).toEqual([200, expected.length - 200]);
+		expect(items.map((item) => item.id)).toEqual(expected);
 	});
 });
 

@@ -12,14 +12,35 @@ export const issuesQueryOptions = ({ projectId }: { projectId: string }) =>
 		queryFn: () => allPages(orpc.issues.find, { projectId }),
 	});
 
+export type MyIssueList = "assigned" | "created" | "watching";
+
+// Every key starts with "my-issues", so invalidating that prefix refreshes all
+// of the My work lists.
 export const myIssuesQueryOptions = ({
 	workspaceId,
+	list = "assigned",
 }: {
 	workspaceId: string;
+	list?: MyIssueList;
 }) =>
 	queryOptions({
-		queryKey: ["my-issues", workspaceId],
-		queryFn: () => allPages(orpc.issues.findMine, { workspaceId }),
+		queryKey:
+			list === "assigned"
+				? ["my-issues", workspaceId]
+				: ["my-issues", workspaceId, list],
+		queryFn: () => allPages(orpc.issues.findMine, { workspaceId, list }),
+	});
+
+export const myDueIssuesQueryOptions = ({
+	workspaceId,
+	dueBy,
+}: {
+	workspaceId: string;
+	dueBy: string;
+}) =>
+	queryOptions({
+		queryKey: ["my-issues", workspaceId, "due", dueBy],
+		queryFn: () => allPages(orpc.issues.findMyDue, { workspaceId, dueBy }),
 	});
 
 export const searchIssuesQueryOptions = ({
