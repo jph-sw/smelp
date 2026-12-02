@@ -215,13 +215,15 @@ test("lists the tools an agent works with", async () => {
 });
 
 test("finds workspaces, projects and states", async () => {
-	expect(await value(agent, "list_workspaces")).toEqual([
-		{ id: workspaceId, name: "MCP tests" },
-	]);
-	const projects = await value(agent, "list_projects");
-	expect(projects.map((project: { key: string }) => project.key)).toEqual([
-		PROJECT,
-	]);
+	// Other tests here may have made Ada more workspaces, but never the hidden one.
+	const workspaces = await value(agent, "list_workspaces");
+	expect(workspaces).toContainEqual({ id: workspaceId, name: "MCP tests" });
+	expect(JSON.stringify(workspaces)).not.toContain("MCP hidden");
+	const projects = (await value(agent, "list_projects")).map(
+		(project: { key: string }) => project.key,
+	);
+	expect(projects).toContain(PROJECT);
+	expect(projects).not.toContain(HIDDEN_PROJECT);
 	const states = await value(agent, "list_states", { project: PROJECT });
 	expect(states.map((state: { name: string }) => state.name)).toEqual([
 		"Backlog",
@@ -747,6 +749,11 @@ describe("reading a project's backlog and members", () => {
 			key: keys[2],
 			before: keys[0],
 		});
+		await value(leadAgent, "update_work_item", {
+			key: keys[1],
+			assignee: "Grace",
+			state: "Todo",
+		});
 	});
 
 	test("lists members with the names assignee takes", async () => {
@@ -875,16 +882,17 @@ describe("planning cycles and modules", () => {
 			.slice(0, 10);
 	let planner: User;
 	let plannerAgent: Client;
+	let planningWorkspace: string;
 
 	type CycleListing = {
 		name: string;
 		status: string;
 		progress: { total: number; points: { total: number } };
 	};
-	const currentCycle = async () =>
+	const currentCycle = async (project: string) =>
 		(
 			(await value(plannerAgent, "list_cycles", {
-				project: CYCLES,
+				project,
 			})) as CycleListing[]
 		).find((cycle) => cycle.status === "current");
 
@@ -894,6 +902,7 @@ describe("planning cycles and modules", () => {
 		const workspace = await value(plannerAgent, "create_workspace", {
 			name: "Planning",
 		});
+		planningWorkspace = workspace.id;
 		for (const key of [CYCLES, "MNC"]) {
 			await value(plannerAgent, "create_project", {
 				workspace: workspace.id,
@@ -950,9 +959,22 @@ describe("planning cycles and modules", () => {
 	});
 
 	test("files an item into the current cycle and counts it there", async () => {
-		const before = await currentCycle();
+		// A project of its own, so the other tests' items don't count here.
+		const project = "MCF";
+		await value(plannerAgent, "create_project", {
+			workspace: planningWorkspace,
+			key: project,
+			name: "Planning MCF",
+		});
+		for (const cycle of [
+			{ name: "Sprint 2", startDate: day(-7), endDate: day(6) },
+			{ name: "Sprint 3", startDate: day(7), endDate: day(20) },
+		]) {
+			await planner.client.cycles.create({ projectId: project, ...cycle });
+		}
+		const before = await currentCycle(project);
 		const created = await value(plannerAgent, "create_work_item", {
-			project: CYCLES,
+			project,
 			title: "Sprint work",
 			cycle: " Current ",
 			estimate: 3,
@@ -962,14 +984,14 @@ describe("planning cycles and modules", () => {
 			(await value(plannerAgent, "get_work_item", { key: created.key })).cycle,
 		).toBe("Sprint 2");
 
-		const after = await currentCycle();
+		const after = await currentCycle(project);
 		expect(after?.progress.total).toBe((before?.progress.total ?? 0) + 1);
 		expect(after?.progress.points.total).toBe(
 			(before?.progress.points.total ?? 0) + 3,
 		);
 		expect(
 			await value(plannerAgent, "list_cycle_work_items", {
-				project: CYCLES,
+				project,
 				cycle: "current",
 			}),
 		).toEqual([
@@ -983,7 +1005,7 @@ describe("planning cycles and modules", () => {
 		]);
 		expect(
 			await value(plannerAgent, "list_cycle_work_items", {
-				project: CYCLES,
+				project,
 				cycle: "Sprint 3",
 			}),
 		).toEqual([]);
@@ -1238,14 +1260,19 @@ describe("errors come back as tool errors", () => {
 	});
 
 	test("an unknown label names the project's labels", async () => {
+		await ada.client.labels.create({
+			projectId: PROJECT,
+			name: "Triage",
+			color: "#336699",
+		});
 		const refused = await call(agent, "create_work_item", {
 			project: PROJECT,
 			title: "Half-labelled ghost",
-			labels: ["Backend", "nope"],
+			labels: ["Triage", "nope"],
 		});
 		expect(refused.isError).toBe(true);
 		expect(refused.text).toContain('No label "nope"');
-		expect(refused.text).toContain("Backend");
+		expect(refused.text).toContain("Triage");
 		expect(
 			await value(agent, "search_work_items", { query: "Half-labelled ghost" }),
 		).toEqual([]);
