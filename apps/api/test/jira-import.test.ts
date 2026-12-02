@@ -1119,6 +1119,34 @@ describe("jira import: mapping", () => {
 		expect(parents.find((p) => p.id === "ZQP-4")?.parentId).toBeNull();
 		expect(parents).toHaveLength(5);
 	});
+
+	test("a sub-item can come long before its parent in the export", async () => {
+		// More rows than one insert takes, so the parent goes in a later statement.
+		const csv = jiraCsv([
+			{
+				summary: "Early child",
+				key: "ZQL-1",
+				id: "1",
+				parent: ["250", "ZQL-250"],
+				projectName: "Late parents",
+			},
+			...Array.from({ length: 249 }, (_, i) => ({
+				summary: `Filler ${i + 2}`,
+				key: `ZQL-${i + 2}`,
+				id: String(i + 2),
+			})),
+		]);
+
+		await admin.client.jiraImport.apply({
+			workspaceId: WORKSPACE,
+			csv,
+			mapping: {},
+		});
+
+		expect((await admin.client.issue.find({ issueId: "ZQL-1" })).parentId).toBe(
+			"ZQL-250",
+		);
+	});
 });
 
 describe("jira import: awkward exports", () => {

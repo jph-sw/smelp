@@ -26,6 +26,9 @@ export class Migrator {
 		const db = new Database(databasePath());
 
 		try {
+			// Off already by default. Stated so a migration that rebuilds a table can
+			// DROP it without cascading into the tables that reference it.
+			db.run("PRAGMA foreign_keys = OFF");
 			db.run("BEGIN");
 			db.run(contents);
 			db.query(
