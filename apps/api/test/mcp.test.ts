@@ -200,10 +200,12 @@ test("lists the tools an agent works with", async () => {
 		"list_cycle_work_items",
 		"list_cycles",
 		"list_labels",
+		"list_members",
 		"list_modules",
 		"list_my_work_items",
 		"list_projects",
 		"list_states",
+		"list_work_items",
 		"list_workspaces",
 		"search_work_items",
 		"update_work_item",
@@ -691,6 +693,177 @@ describe("working on an item", () => {
 			project: "PRJB",
 		});
 		expect(results.map((item: { key: string }) => item.key)).toEqual(bKeys);
+	});
+});
+
+describe("reading a project's backlog and members", () => {
+	const BACKLOG = "MLW";
+	let lead: User;
+	let leadAgent: Client;
+	let keys: [string, string, string];
+
+	type Listing = {
+		total: number;
+		nextOffset: number | null;
+		items: { key: string; [field: string]: unknown }[];
+	};
+	const list = (args: Record<string, unknown> = {}) =>
+		value(leadAgent, "list_work_items", {
+			project: BACKLOG,
+			...args,
+		}) as Promise<Listing>;
+	const listedKeys = async (args: Record<string, unknown> = {}) =>
+		(await list(args)).items.map((item) => item.key);
+
+	beforeAll(async () => {
+		lead = await createUser("Lead");
+		leadAgent = await connect(lead.token);
+		const workspace = await value(leadAgent, "create_workspace", {
+			name: "Backlog",
+		});
+		await value(leadAgent, "create_project", {
+			workspace: workspace.id,
+			key: BACKLOG,
+			name: "Backlog",
+		});
+		for (const spaceId of [workspace.id, BACKLOG]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: grace.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+		const create = async (title: string): Promise<string> =>
+			(await value(leadAgent, "create_work_item", { project: BACKLOG, title }))
+				.key;
+		keys = [
+			await create("First"),
+			await create("Second"),
+			await create("Third"),
+		];
+		await value(leadAgent, "update_work_item", {
+			key: keys[2],
+			before: keys[0],
+		});
+	});
+
+	test("lists members with the names assignee takes", async () => {
+		const members = await value(leadAgent, "list_members", {
+			project: BACKLOG,
+		});
+		expect(members).toEqual([
+			{
+				name: "Grace",
+				fullName: "Grace Person",
+				email: expect.stringContaining("@example.test"),
+				role: "member",
+			},
+			{
+				name: "Lead",
+				fullName: "Lead Person",
+				email: expect.stringContaining("@example.test"),
+				role: "admin",
+			},
+		]);
+
+		const assigned = await value(leadAgent, "update_work_item", {
+			key: keys[1],
+			assignee: members[0].name,
+			state: "Todo",
+		});
+		expect(assigned.assignee).toBe("Grace");
+	});
+
+	test("lists every item in backlog order, and filters by state and assignee", async () => {
+		const all = await list();
+		expect(all.total).toBe(3);
+		expect(all.nextOffset).toBeNull();
+		expect(all.items.map((item) => item.key)).toEqual([
+			keys[2],
+			keys[0],
+			keys[1],
+		]);
+		expect(all.items[2]).toEqual({
+			key: keys[1],
+			title: "Second",
+			type: "task",
+			priority: "none",
+			state: "Todo",
+			assignee: "Grace",
+			estimate: null,
+			dueDate: null,
+			parent: null,
+		});
+
+		expect(await listedKeys({ assignee: "grace" })).toEqual([keys[1]]);
+		expect(await listedKeys({ assignee: null })).toEqual([keys[2], keys[0]]);
+		expect(await listedKeys({ state: "todo" })).toEqual([keys[1]]);
+		expect(await listedKeys({ state: "Backlog", assignee: "Grace" })).toEqual(
+			[],
+		);
+	});
+
+	test("pages through the matches", async () => {
+		const first = await list({ limit: 2 });
+		expect(first.total).toBe(3);
+		expect(first.nextOffset).toBe(2);
+		expect(first.items.map((item) => item.key)).toEqual([keys[2], keys[0]]);
+		const last = await list({ limit: 2, offset: first.nextOffset });
+		expect(last.nextOffset).toBeNull();
+		expect(last.items.map((item) => item.key)).toEqual([keys[1]]);
+	});
+
+	test("filters by cycle and module by name", async () => {
+		await lead.client.cycles.create({
+			projectId: BACKLOG,
+			name: "Sprint A",
+			startDate: new Date().toISOString().slice(0, 10),
+			endDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+				.toISOString()
+				.slice(0, 10),
+		});
+		await lead.client.modules.create({ projectId: BACKLOG, name: "Search" });
+		await value(leadAgent, "update_work_item", {
+			key: keys[0],
+			cycle: "Sprint A",
+		});
+		await value(leadAgent, "update_work_item", {
+			key: keys[1],
+			module: "Search",
+		});
+
+		expect(await listedKeys({ cycle: "current" })).toEqual([keys[0]]);
+		expect(await listedKeys({ module: "search" })).toEqual([keys[1]]);
+		expect(await listedKeys({ cycle: "Sprint A", module: "Search" })).toEqual(
+			[],
+		);
+	});
+
+	test("an unknown filter value names the valid ones", async () => {
+		const state = await call(leadAgent, "list_work_items", {
+			project: BACKLOG,
+			state: "Doing",
+		});
+		expect(state.isError).toBe(true);
+		expect(state.text).toContain(
+			"Valid states: Backlog, Todo, In Progress, Done",
+		);
+
+		const assignee = await call(leadAgent, "list_work_items", {
+			project: BACKLOG,
+			assignee: "Nobody",
+		});
+		expect(assignee.isError).toBe(true);
+		expect(assignee.text).toContain("Members: Grace, Lead");
+	});
+
+	test("a project the caller can't see is refused", async () => {
+		for (const tool of ["list_work_items", "list_members"]) {
+			const result = await call(leadAgent, tool, { project: HIDDEN_PROJECT });
+			expect(result.isError).toBe(true);
+		}
 	});
 });
 
