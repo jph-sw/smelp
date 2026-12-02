@@ -17,19 +17,27 @@ const utils = new Utils();
 const auth = new Auth();
 
 // Workspace ids are slugs of the name and live at the top level of the URL, so
-// they can't take a path the app or its backend already uses.
-const RESERVED_WORKSPACE_IDS = new Set([
-	"account",
-	"api",
-	"ceo",
-	"create_workspace",
-	"invite",
-	"invites",
-	"rpc",
-	"signin",
-	"signup",
-	"verify-email",
-]);
+// they can't take a path the app or its backend already uses. Paths are listed
+// as they appear in URLs and slugged, since a slug turns "-" into "_".
+export const RESERVED_WORKSPACE_IDS = new Set(
+	[
+		"account",
+		"api",
+		"assets",
+		"ceo",
+		"create-workspace",
+		"forgot-password",
+		"invite",
+		"invites",
+		"mcp",
+		"oauth",
+		"reset-password",
+		"rpc",
+		"signin",
+		"signup",
+		"verify-email",
+	].map((path) => utils.toSlug(path)),
+);
 
 export const findWorkspace = base
 	.input(v.object({ workspaceId: v.string() }))
