@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { handler } = await import("../src/router");
+const { mcpResponse } = await import("../src/lib/mcp");
+const { oauthRoutes } = await import("../src/lib/oauth");
+const { createWebAppHandler } = await import("../src/lib/web-app");
+const { withSecurityHeaders } = await import("../src/lib/security-headers");
 
 const original = process.env.SECURE_COOKIES;
 afterEach(() => {
@@ -51,5 +58,66 @@ describe("/rpc response headers", () => {
 				"strict-transport-security",
 			),
 		).toBe(false);
+	});
+});
+
+describe("responses outside /rpc", () => {
+	const dist = mkdtempSync(path.join(tmpdir(), "smelp-headers-"));
+	writeFileSync(path.join(dist, "index.html"), "<!doctype html>");
+	afterAll(() => rmSync(dist, { recursive: true, force: true }));
+
+	const token = oauthRoutes["/oauth/token"];
+	if (!token) throw new Error("Expected the token route");
+	const routes = {
+		"/mcp": withSecurityHeaders(() =>
+			mcpResponse(
+				new Request("http://localhost/mcp", { method: "POST" }),
+				"198.18.11.2",
+			),
+		),
+		"/oauth/token": withSecurityHeaders(() =>
+			token(
+				new Request("http://localhost/oauth/token", {
+					method: "POST",
+					headers: { "content-type": "application/x-www-form-urlencoded" },
+					body: "grant_type=authorization_code&code=wrong",
+				}),
+				"198.18.11.3",
+			),
+		),
+		"/": async () => {
+			const webApp = await createWebAppHandler(dist);
+			if (!webApp) throw new Error("Expected the web app");
+			return withSecurityHeaders(webApp)(new Request("http://localhost/"));
+		},
+	};
+
+	test("forbid sniffing and send HSTS with secure cookies", async () => {
+		process.env.SECURE_COOKIES = "true";
+		for (const respond of Object.values(routes)) {
+			const response = await respond();
+			expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+			expect(response.headers.get("strict-transport-security")).toBe(
+				"max-age=31536000",
+			);
+		}
+	});
+
+	test("leave out HSTS without secure cookies", async () => {
+		process.env.SECURE_COOKIES = "false";
+		for (const respond of Object.values(routes)) {
+			const response = await respond();
+			expect(response.headers.has("strict-transport-security")).toBe(false);
+		}
+	});
+
+	test("forbid caching unless the route chose its own", async () => {
+		expect((await routes["/mcp"]()).headers.get("cache-control")).toBe(
+			"no-store",
+		);
+		expect((await routes["/oauth/token"]()).headers.get("cache-control")).toBe(
+			"no-store",
+		);
+		expect((await routes["/"]()).headers.get("cache-control")).toBe("no-cache");
 	});
 });

@@ -21,6 +21,10 @@ import { mcpResponse } from "./lib/mcp";
 import { oauthRoutes } from "./lib/oauth";
 import { logOidcStatus } from "./lib/oidc";
 import { projectBackgroundResponse } from "./lib/project-backgrounds";
+import {
+	setSecurityHeaders,
+	withSecurityHeaders,
+} from "./lib/security-headers";
 import { version } from "./lib/version";
 import { createWebAppHandler } from "./lib/web-app";
 import { handler } from "./router";
@@ -79,17 +83,34 @@ if (!webApp && process.env.NODE_ENV === "production") {
 	utils.logger.warn("The web app isn't built, so only the API is being served");
 }
 
+// Every response gets nosniff and HSTS, and no-store unless it chose its own caching.
+function secureRoutes<R extends string>(
+	routes: {
+		[P in R]: (request: Bun.BunRequest<P>) => Response | Promise<Response>;
+	},
+) {
+	const secured = { ...routes };
+	for (const path in secured) {
+		secured[path] = withSecurityHeaders(routes[path]);
+	}
+	return secured;
+}
+
+const notFound = () => new Response("Not found", { status: 404 });
+
 const server = Bun.serve({
 	// Bigger bodies are refused by Bun itself. Its 128 MB default is raised when the
 	// file limit is set higher.
 	maxRequestBodySize: Math.max(maxRequestBytes(), 128 * 1024 * 1024),
-	fetch: webApp ?? (() => new Response("Not found", { status: 404 })),
+	fetch: withSecurityHeaders(webApp ?? notFound),
 	// For failures outside the API's own handling, like avatars and static files.
 	error(error) {
 		utils.logger.error("Request failed", error);
-		return new Response("Something went wrong", { status: 500 });
+		const response = new Response("Something went wrong", { status: 500 });
+		setSecurityHeaders(response.headers);
+		return response;
 	},
-	routes: {
+	routes: secureRoutes({
 		"/rpc": rpcRouteHandler,
 		"/rpc/*": rpcRouteHandler,
 		"/mcp": (request) => mcpResponse(request, clientIp(request)),
@@ -113,7 +134,7 @@ const server = Bun.serve({
 			githubWebhookResponse(request, request.params.connectionId),
 		"/api/project-backgrounds/:projectId": (request) =>
 			projectBackgroundResponse(request.headers, request.params.projectId),
-	},
+	}),
 });
 
 utils.logger.info(`𖹭 smelp ${version} running at ${server.url}`);
