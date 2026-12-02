@@ -22,7 +22,7 @@ import {
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
-import { FieldGroup } from "#/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "#/components/ui/field";
 import IconPicker from "#/components/ui/icon-picker";
 import {
 	Popover,
@@ -181,13 +181,10 @@ function BoardDefaultCycleCard({
 	return (
 		<Card>
 			<CardContent>
-				<div className="flex w-full items-center justify-between gap-4">
+				<Field className="w-full flex-row items-center justify-between gap-4">
 					<div>
-						<h3
-							id="board-default-cycle-label"
-							className="text-sm font-semibold"
-						>
-							Open the board on the current cycle
+						<h3 className="text-sm font-semibold">
+							<FieldLabel>Open the board on the current cycle</FieldLabel>
 						</h3>
 						<p className="text-card-foreground/70">
 							A board opened with no cycle chosen shows the running cycle. "All
@@ -195,12 +192,11 @@ function BoardDefaultCycleCard({
 						</p>
 					</div>
 					<Switch
-						aria-labelledby="board-default-cycle-label"
 						checked={project.boardOpensOnCurrentCycle === 1}
 						disabled={disabled || isPending}
 						onCheckedChange={(on) => mutate(on)}
 					/>
-				</div>
+				</Field>
 			</CardContent>
 		</Card>
 	);

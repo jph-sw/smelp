@@ -9,6 +9,7 @@ import { CopyLink } from "#/components/copy-link";
 import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
+import { Field, FieldLabel } from "#/components/ui/field";
 import { Switch } from "#/components/ui/switch";
 import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
@@ -107,41 +108,43 @@ function RouteComponent() {
 				</Link>
 			</div>
 			<Card>
-				<CardContent className="flex items-center justify-between gap-4">
-					<div>
-						<h2 id="signup-label" className="text-sm font-semibold">
-							Public sign-up
-						</h2>
-						<p className="text-card-foreground/70">
-							When this is off, people can only join with an invite link from a
-							workspace admin.
-						</p>
-					</div>
-					<Switch
-						aria-labelledby="signup-label"
-						checked={status.signupOpen}
-						disabled={isPending}
-						onCheckedChange={(signupOpen) => update({ signupOpen })}
-					/>
+				<CardContent>
+					<Field className="flex-row items-center justify-between gap-4">
+						<div>
+							<h2 className="text-sm font-semibold">
+								<FieldLabel>Public sign-up</FieldLabel>
+							</h2>
+							<p className="text-card-foreground/70">
+								When this is off, people can only join with an invite link from
+								a workspace admin.
+							</p>
+						</div>
+						<Switch
+							checked={status.signupOpen}
+							disabled={isPending}
+							onCheckedChange={(signupOpen) => update({ signupOpen })}
+						/>
+					</Field>
 				</CardContent>
 			</Card>
 			<Card>
-				<CardContent className="flex items-center justify-between gap-4">
-					<div>
-						<h2 id="public-access-label" className="text-sm font-semibold">
-							Public instance
-						</h2>
-						<p className="text-card-foreground/70">
-							Visitors can read the public projects of workspaces marked public,
-							without an account. They can't change anything.
-						</p>
-					</div>
-					<Switch
-						aria-labelledby="public-access-label"
-						checked={status.publicAccess}
-						disabled={isPending}
-						onCheckedChange={(publicAccess) => update({ publicAccess })}
-					/>
+				<CardContent>
+					<Field className="flex-row items-center justify-between gap-4">
+						<div>
+							<h2 className="text-sm font-semibold">
+								<FieldLabel>Public instance</FieldLabel>
+							</h2>
+							<p className="text-card-foreground/70">
+								Visitors can read the public projects of workspaces marked
+								public, without an account. They can't change anything.
+							</p>
+						</div>
+						<Switch
+							checked={status.publicAccess}
+							disabled={isPending}
+							onCheckedChange={(publicAccess) => update({ publicAccess })}
+						/>
+					</Field>
 				</CardContent>
 			</Card>
 			<Card>
@@ -219,7 +222,7 @@ function RouteComponent() {
 									size="sm"
 									className="shrink-0"
 									disabled={isVerifying}
-									aria-label={`Mark the email of ${user.displayName} as verified`}
+									aria-label={`Mark verified for ${user.displayName}`}
 									onClick={() => verifyByHand({ userId: user.id })}
 								>
 									Mark verified
@@ -231,7 +234,7 @@ function RouteComponent() {
 							size="sm"
 							className="shrink-0"
 							disabled={isCreatingReset}
-							aria-label={`Create a password reset link for ${user.displayName}`}
+							aria-label={`Reset password for ${user.displayName}`}
 							onClick={() =>
 								createReset({
 									userId: user.id,
