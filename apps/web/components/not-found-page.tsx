@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "#/components/ui/button";
 import { usePageTitle } from "#/hooks/use-page-title";
 
+// Renders inside a layout's own `main`, like the workspace sidebar's.
 export function NotFoundPage() {
 	usePageTitle("Page not found");
 
@@ -13,5 +14,14 @@ export function NotFoundPage() {
 			</p>
 			<Button render={<Link to="/" />}>Go home</Button>
 		</div>
+	);
+}
+
+// The root route's not-found has no layout around it, so it brings its own `main`.
+export function RootNotFoundPage() {
+	return (
+		<main className="flex min-h-dvh w-full flex-col">
+			<NotFoundPage />
+		</main>
 	);
 }
