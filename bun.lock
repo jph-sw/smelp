@@ -34,6 +34,24 @@
         "typescript": "^5",
       },
     },
+    "apps/cli": {
+      "name": "@smelp/cli",
+      "bin": {
+        "smelp": "./src/index.ts",
+      },
+      "dependencies": {
+        "@orpc/client": "^1.15.0",
+        "@smelp/web": "*",
+      },
+      "devDependencies": {
+        "@orpc/server": "^1.15.0",
+        "@smelp/api": "*",
+        "@types/bun": "1.4.1",
+      },
+      "peerDependencies": {
+        "typescript": "^5",
+      },
+    },
     "apps/web": {
       "name": "@smelp/web",
       "dependencies": {
@@ -357,6 +375,8 @@
     "@smelp/api": ["@smelp/api@workspace:apps/api"],
 
     "@smelp/auth": ["@smelp/auth@workspace:packages/auth"],
+
+    "@smelp/cli": ["@smelp/cli@workspace:apps/cli"],
 
     "@smelp/db": ["@smelp/db@workspace:packages/db"],
 

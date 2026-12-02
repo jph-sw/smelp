@@ -2,6 +2,9 @@
 	"name": "@smelp/web",
 	"private": true,
 	"type": "module",
+	"exports": {
+		"./lib/issue-branch": "./lib/issue-branch.ts"
+	},
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",

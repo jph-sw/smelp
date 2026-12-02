@@ -8,6 +8,7 @@ WORKDIR /app
 FROM base AS manifests
 COPY package.json bun.lock ./
 COPY apps/api/package.json apps/api/
+COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY packages/auth/package.json packages/auth/
 COPY packages/db/package.json packages/db/

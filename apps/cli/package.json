@@ -1,0 +1,23 @@
+{
+	"name": "@smelp/cli",
+	"private": true,
+	"type": "module",
+	"bin": {
+		"smelp": "./src/index.ts"
+	},
+	"scripts": {
+		"build": "bun build ./src/index.ts --compile --minify --outfile dist/smelp"
+	},
+	"dependencies": {
+		"@orpc/client": "^1.15.0",
+		"@smelp/web": "*"
+	},
+	"devDependencies": {
+		"@orpc/server": "^1.15.0",
+		"@smelp/api": "*",
+		"@types/bun": "1.4.1"
+	},
+	"peerDependencies": {
+		"typescript": "^5"
+	}
+}
