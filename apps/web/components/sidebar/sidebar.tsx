@@ -23,7 +23,11 @@ export function AppSidebar({
 	projects,
 }: {
 	workspace: tables["workspace"];
-	projects: (tables["project"] & { isMember: boolean; isArchived: boolean })[];
+	projects: (tables["project"] & {
+		isMember: boolean;
+		isArchived: boolean;
+		role: tables["auth_space_member"]["role"] | null;
+	})[];
 }) {
 	const matchRoute = useMatchRoute();
 	const params = useParams({ strict: false });
@@ -46,13 +50,19 @@ export function AppSidebar({
 		matchRoute({ to: "/$id/projects/$projectId", fuzzy: true })
 			? currentProjectId
 			: undefined;
-	const isOnArchivedProject = projects.some(
-		(project) => project.id === currentProjectId && project.isArchived,
+	// Project guests read and comment but can't add work items.
+	const isGuestIn = (project: (typeof projects)[number]) =>
+		!isInstanceAdmin && project.role === "guest";
+	const creatableProjects = myProjects.filter((project) => !isGuestIn(project));
+	const isOnReadOnlyProject = projects.some(
+		(project) =>
+			project.id === currentProjectId &&
+			(project.isArchived || isGuestIn(project)),
 	);
-	const targetProject = isOnArchivedProject
+	const targetProject = isOnReadOnlyProject
 		? undefined
-		: (myProjects.find((project) => project.id === currentProjectId) ??
-			myProjects[0]);
+		: (creatableProjects.find((project) => project.id === currentProjectId) ??
+			creatableProjects[0]);
 	const createWorkItem = () =>
 		targetProject &&
 		openCreateIssueDialog({
@@ -62,7 +72,8 @@ export function AppSidebar({
 		});
 	// Registered here rather than in the Sidebar's children: on mobile those sit
 	// in a Drawer that unmounts them while it's closed.
-	useShortcut(isPublic ? null : "c", createWorkItem, {
+	const offersCreate = !isPublic && creatableProjects.length > 0;
+	useShortcut(offersCreate ? "c" : null, createWorkItem, {
 		description: "Create a work item",
 		when: () => !!targetProject,
 	});
@@ -77,7 +88,7 @@ export function AppSidebar({
 				<SidebarGroup>
 					<SidebarGroupContent>
 						<SidebarMenu>
-							{!isPublic && (
+							{offersCreate && (
 								<SidebarMenuItem>
 									<Button
 										variant="outline"

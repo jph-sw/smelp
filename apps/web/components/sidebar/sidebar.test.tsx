@@ -23,9 +23,19 @@ import { AppSidebar } from "./sidebar";
 afterEach(cleanup);
 
 const workspace = { id: "team", name: "Team" } as tables["workspace"];
+type SidebarProject = tables["project"] & {
+	isMember: boolean;
+	isArchived: boolean;
+	role: tables["auth_space_member"]["role"] | null;
+};
+
 const projects = [
-	{ id: "WEB", name: "Web", isMember: true, isArchived: false },
-] as (tables["project"] & { isMember: boolean; isArchived: boolean })[];
+	{ id: "WEB", name: "Web", isMember: true, isArchived: false, role: "member" },
+] as SidebarProject[];
+
+const guestProjects = [
+	{ id: "WEB", name: "Web", isMember: true, isArchived: false, role: "guest" },
+] as SidebarProject[];
 
 function DialogState() {
 	const { isOpen, params } = useCreateIssueDialogStore();
@@ -118,8 +128,14 @@ describe("AppSidebar create shortcut", () => {
 
 	test("instance admins see non-member projects and can create items", async () => {
 		const nonMemberProjects = [
-			{ id: "ADM", name: "Admin View", isMember: false, isArchived: false },
-		] as (tables["project"] & { isMember: boolean; isArchived: boolean })[];
+			{
+				id: "ADM",
+				name: "Admin View",
+				isMember: false,
+				isArchived: false,
+				role: null,
+			},
+		] as SidebarProject[];
 		const user = await renderSidebar(
 			{ mode: "instanceAdmin", user: member.user },
 			nonMemberProjects,
@@ -127,5 +143,36 @@ describe("AppSidebar create shortcut", () => {
 		expect(screen.getByRole("link", { name: "Admin View" })).toBeTruthy();
 		await user.keyboard("c");
 		expect(dialogState().textContent).toBe("Creating in Admin View");
+	});
+
+	test("project guests get no button and no shortcut", async () => {
+		const user = await renderSidebar(member, guestProjects);
+		expect(screen.queryByRole("button", { name: /New work item/ })).toBeNull();
+		await user.keyboard("c");
+		expect(dialogState().textContent).toBe("");
+	});
+
+	test("instance admins who are guests in a project can still create there", async () => {
+		const user = await renderSidebar(
+			{ mode: "instanceAdmin", user: member.user },
+			guestProjects,
+		);
+		await user.keyboard("c");
+		expect(dialogState().textContent).toBe("Creating in Web");
+	});
+
+	test("a guest in one project creates in a project they're a member of", async () => {
+		const user = await renderSidebar(member, [
+			...guestProjects,
+			{
+				id: "API",
+				name: "Api",
+				isMember: true,
+				isArchived: false,
+				role: "member",
+			} as SidebarProject,
+		]);
+		await user.keyboard("c");
+		expect(dialogState().textContent).toBe("Creating in Api");
 	});
 });

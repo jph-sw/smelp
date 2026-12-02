@@ -230,6 +230,7 @@ export function CommentItem({
 						<RichTextEditor
 							value={comment.body}
 							issueId={issueId}
+							canUpload={canWrite}
 							mentions={{ members, currentUserId }}
 							aria-label="Edit comment"
 							autoFocus

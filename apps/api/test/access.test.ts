@@ -192,6 +192,15 @@ describe("project guests can read but not write", () => {
 		);
 		await expectCode(c.issue.create(newIssue()), "FORBIDDEN");
 	});
+
+	test("see their role in the project list, so the web app hides writes", async () => {
+		const projects = await projectGuest.client.projects.find({
+			workspaceId: WORKSPACE,
+		});
+		expect(
+			projects.find((project) => project.id === PUBLIC_PROJECT),
+		).toMatchObject({ isMember: true, role: "guest" });
+	});
 });
 
 describe("workspace guests", () => {
@@ -220,6 +229,7 @@ describe("workspace members outside a project", () => {
 		});
 		expect(projects.map((project) => project.id)).toEqual([PUBLIC_PROJECT]);
 		expect(first(projects).isMember).toBe(false);
+		expect(first(projects).role).toBeNull();
 		expect(first(projects).canRead).toBe(false);
 	});
 
@@ -243,6 +253,7 @@ describe("workspace members outside a project", () => {
 		expect(first(projects)).toMatchObject({
 			id: PUBLIC_PROJECT,
 			isMember: true,
+			role: "member",
 			canRead: true,
 		});
 	});
