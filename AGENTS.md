@@ -25,7 +25,8 @@ Work is tracked as SMELP items (workspace `smelp`, project `SMELP`), readable at
 ## Making a change
 
 - Branch from `origin/main`, ideally in a fresh worktree. Start the branch name with a Conventional Commits type (`feat/`, `fix/`, `refactor/`, `test/`, `docs/`, `chore/`).
-- Verify with `bun test && bun run lint && bun run typecheck`. For a change a user can see in `apps/web` or reach through `apps/api`, also run the verify-smelp steps in `.agents/skills/verify-smelp/SKILL.md` (a disposable instance driven in headless Chromium). Unit tests alone don't prove a UI change.
+- Verify with `bun run test && bun run lint && bun run typecheck`. For a change a user can see in `apps/web` or reach through `apps/api`, also run the verify-smelp steps in `.agents/skills/verify-smelp/SKILL.md` (a disposable instance driven in headless Chromium). Unit tests alone don't prove a UI change.
+- `apps/web` tests run in their own process with the Happy DOM preload in `apps/web/bunfig.toml`, so a bare `bun test` at the repo root fails them. Use `bun run test`, or `bun test` inside `apps/web`.
 - Schema changes need a migration from `bun run migrate:new`. Keep existing data upgradeable: releases run `bun run test:upgrade <previous tag>`.
 - If you change what an oRPC procedure accepts or returns, check that the tool descriptions in `apps/api/src/lib/mcp.ts` still match.
 - Don't edit `CHANGELOG.md`. Release PRs write it.

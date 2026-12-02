@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { Editor, generateJSON, getSchema } from "@tiptap/core";
 import type { WorkItemKeyLink } from "#/lib/data/issue";
-import "#/test/dom";
 import {
 	findWorkItemKeys,
 	markdownManager,

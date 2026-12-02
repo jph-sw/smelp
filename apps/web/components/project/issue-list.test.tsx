@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 // ui-sdk's shared shortcuts stay inert when they load before the DOM exists.
-import "#/test/dom";
 import type { tables } from "@smelp/db";
 import {
 	createMemoryHistory,
