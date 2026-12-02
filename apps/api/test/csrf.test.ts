@@ -1,10 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
 await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
-const { handler } = await import("../src/router");
+const { handler, router } = await import("../src/router");
+const { UPLOAD_HEADER, uploadAttachment } = await import(
+	"../src/lib/attachments"
+);
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -118,5 +122,116 @@ describe("requests the real clients send", () => {
 			},
 		);
 		expect(response.status).toBe(200);
+	});
+});
+
+describe("uploads to /api/attachments", () => {
+	let issueId: string;
+
+	beforeAll(async () => {
+		const client = createRouterClient(router, {
+			context: { headers: new Headers({ cookie }), ip: "198.18.9.1" },
+		});
+		await client.workspace.create({ name: "Csrf uploads" });
+		await client.project.create({
+			id: "CSUP",
+			name: "Csrf uploads",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: "csrf_uploads",
+		});
+		const [state] = await client.states.find({ projectId: "CSUP" });
+		if (!state) throw new Error("The project has no states");
+		issueId = (
+			await client.issue.create({
+				title: "Target",
+				description: "",
+				state: state.id,
+				workspaceId: "csrf_uploads",
+				projectId: "CSUP",
+			})
+		).id;
+	});
+
+	// A multipart body built by hand, so the request carries its size the way a
+	// browser's does.
+	async function upload(headers: Record<string, string>) {
+		const boundary = "----smelp-csrf-boundary";
+		const body = await new Blob([
+			`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="planted.txt"\r\nContent-Type: text/plain\r\n\r\nplanted\r\n--${boundary}--\r\n`,
+		]).arrayBuffer();
+		return uploadAttachment(
+			new Request(`http://localhost/api/attachments?issueId=${issueId}`, {
+				method: "POST",
+				headers: {
+					...headers,
+					"content-type": `multipart/form-data; boundary=${boundary}`,
+					"content-length": String(body.byteLength),
+				},
+				body,
+			}),
+		);
+	}
+
+	const attachmentCount = async () =>
+		(
+			(
+				await sql`SELECT COUNT(*) AS n FROM attachment WHERE issueId = ${issueId}`
+			)[0] as { n: number }
+		).n;
+
+	test("a form on a sibling subdomain can't upload with the session cookie", async () => {
+		const before = await attachmentCount();
+		// What a browser sends for a plain HTML form there: the SameSite=Lax cookie
+		// goes along, but no custom header can be added without a preflight.
+		const response = await upload({
+			cookie,
+			origin: "https://evil.smelp.example.test",
+			"sec-fetch-site": "same-site",
+			"sec-fetch-mode": "navigate",
+		});
+		expect(response.status).toBe(403);
+		expect(await attachmentCount()).toBe(before);
+	});
+
+	test("a cookie-only form POST is refused without fetch metadata too", async () => {
+		const before = await attachmentCount();
+		expect((await upload({ cookie })).status).toBe(403);
+		expect(await attachmentCount()).toBe(before);
+	});
+
+	test("a script on a sibling subdomain is refused even with the header", async () => {
+		const before = await attachmentCount();
+		const response = await upload({
+			cookie,
+			[UPLOAD_HEADER]: "1",
+			"sec-fetch-site": "same-site",
+		});
+		expect(response.status).toBe(403);
+		expect(await attachmentCount()).toBe(before);
+	});
+
+	test("the web app's own upload works", async () => {
+		const before = await attachmentCount();
+		const response = await upload({
+			cookie,
+			[UPLOAD_HEADER]: "1",
+			"sec-fetch-site": "same-origin",
+		});
+		expect(response.status).toBe(201);
+		expect(await attachmentCount()).toBe(before + 1);
+	});
+
+	test("a Bearer-token upload works", async () => {
+		const created = await createToken("json", webApp());
+		const { json } = (await created.json()) as { json: { token: string } };
+		const before = await attachmentCount();
+		const response = await upload({
+			authorization: `Bearer ${json.token}`,
+			[UPLOAD_HEADER]: "1",
+		});
+		expect(response.status).toBe(201);
+		expect(await attachmentCount()).toBe(before + 1);
 	});
 });
