@@ -6,8 +6,19 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
-import { Children, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "#/components/ui/button";
+import {
+	longListParts,
+	useFocusedRow,
+	useLongList,
+} from "#/hooks/use-long-list";
 import { cn } from "#/lib/utils";
 import { StateDot } from "../issue/state-dot";
 
@@ -16,9 +27,13 @@ export function StateColumn({
 	collapsed = false,
 	onToggleCollapsed,
 	onCreate,
-	...props
-}: React.ComponentProps<"div"> & {
+	cardIds = [],
+	renderCard,
+}: {
 	state: tables["state"];
+	/** The cards' ids, top first. */
+	cardIds?: string[];
+	renderCard?: (id: string, index: number) => ReactNode;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
@@ -33,7 +48,12 @@ export function StateColumn({
 		collisionPriority: 1,
 	});
 
+	const dragging = useRef<string | null>(null);
 	useDragDropMonitor({
+		onDragStart(event) {
+			const id = event.operation.source?.id;
+			dragging.current = id == null ? null : String(id);
+		},
 		onDragOver(event) {
 			if (state.id === event.operation.target?.id) {
 				setIsHovered(true);
@@ -42,6 +62,7 @@ export function StateColumn({
 			}
 		},
 		onDragEnd() {
+			dragging.current = null;
 			setIsHovered(false);
 		},
 	});
@@ -51,7 +72,31 @@ export function StateColumn({
 			<StateDot color={state.color} />
 		</div>
 	);
-	const count = Children.count(props.children);
+	const count = cardIds.length;
+
+	const [well, setWell] = useState<HTMLDivElement | null>(null);
+	const wellRef = useCallback(
+		(element: HTMLDivElement | null) => {
+			ref(element);
+			setWell(element);
+		},
+		[ref],
+	);
+	const focus = useFocusedRow();
+	useEffect(() => {
+		if (!well) return;
+		well.addEventListener("focusin", focus.onFocus);
+		return () => well.removeEventListener("focusin", focus.onFocus);
+	}, [well, focus.onFocus]);
+	// A long column renders the cards near its viewport. The dragged card stays
+	// mounted, or the drag would lose its source when it scrolled out of view.
+	const virtualizer = useLongList({
+		ids: cardIds,
+		getScrollElement: () => well,
+		estimateSize: 76,
+		pinned: () => [dragging.current, focus.focusedId()],
+		enabled: !collapsed && Boolean(renderCard),
+	});
 
 	return (
 		<div
@@ -140,10 +185,40 @@ export function StateColumn({
 							"state-well min-h-30 flex-1 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
 							isHovered && "bg-foreground/5",
 						)}
-						ref={ref}
+						ref={wellRef}
 						id={state.id}
 					>
-						<div className="relative space-y-2">{props.children}</div>
+						{virtualizer && renderCard ? (
+							<div className="relative">
+								{longListParts(virtualizer).map((part) => {
+									if (part.kind === "gap") {
+										return (
+											<div
+												key={part.key}
+												aria-hidden
+												style={{ height: part.size }}
+											/>
+										);
+									}
+									const id = cardIds[part.item.index];
+									return (
+										<div
+											key={id}
+											ref={virtualizer.measureElement}
+											data-index={part.item.index}
+											data-row-id={id}
+											className="pb-2"
+										>
+											{renderCard(id, part.item.index)}
+										</div>
+									);
+								})}
+							</div>
+						) : (
+							<div className="relative space-y-2">
+								{renderCard && cardIds.map(renderCard)}
+							</div>
+						)}
 					</div>
 				</>
 			)}

@@ -10,7 +10,7 @@ import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-st
 import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { IssueItem } from "#/components/kanban/issue-item";
 import { StateColumn } from "#/components/kanban/state-column";
-import { labelsOf } from "#/components/label/label-chips";
+import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
@@ -194,6 +194,8 @@ function RouteComponent() {
 			visibleStates.map((state) => state.id),
 		);
 	const issueById = new Map(issues.map((issue) => [issue.id, issue]));
+	const memberById = new Map(members.map((member) => [member.userId, member]));
+	const labelsOf = labelLookup(labels);
 	// Filtering to a state must show it, whatever was collapsed.
 	const isCollapsed = (stateId: string) =>
 		!filters.state && collapsedStates.has(stateId);
@@ -359,13 +361,13 @@ function RouteComponent() {
 													})
 											: undefined
 									}
-								>
-									{(columns[state.id] ?? [])
-										.flatMap((id) => issueById.get(id) ?? [])
-										.map((issue, index) => (
+									cardIds={columns[state.id] ?? []}
+									renderCard={(id, index) => {
+										const issue = issueById.get(id);
+										if (!issue) return null;
+										return (
 											<IssueItem
 												issue={issue}
-												key={issue.id}
 												column={state.id}
 												index={index}
 												workspaceId={workspaceId}
@@ -375,13 +377,16 @@ function RouteComponent() {
 												onMove={(stateId) =>
 													moveIssue({ id: issue.id, state: stateId })
 												}
-												assignee={members.find(
-													(member) => member.userId === issue.assignee,
-												)}
-												labels={labelsOf(labels, issue.labelIds)}
+												assignee={
+													issue.assignee
+														? memberById.get(issue.assignee)
+														: undefined
+												}
+												labels={labelsOf(issue.labelIds)}
 											/>
-										))}
-								</StateColumn>
+										);
+									}}
+								/>
 							))}
 						</div>
 					</div>

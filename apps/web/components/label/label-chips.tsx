@@ -45,6 +45,17 @@ export function LabelChip({
 export const labelsOf = (labels: Label[], labelIds: string[]) =>
 	labels.filter((label) => labelIds.includes(label.id));
 
+// labelsOf for many items: built once, then each lookup costs the item's own
+// labels, not every label in the project. The labels keep the project's order.
+export function labelLookup(labels: Label[]) {
+	const position = new Map(labels.map((label, index) => [label.id, index]));
+	return (labelIds: string[]) =>
+		labelIds
+			.flatMap((id) => position.get(id) ?? [])
+			.sort((a, b) => a - b)
+			.map((index) => labels[index]);
+}
+
 export function LabelChips({
 	labels,
 	max = 3,

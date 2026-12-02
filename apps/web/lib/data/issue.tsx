@@ -114,16 +114,37 @@ export const invalidateItemChange = (
 	{ projectId, issueId }: { projectId: string; issueId?: string },
 ) =>
 	Promise.all([
-		// These pages are usually closed when the change is made elsewhere, and a
-		// closed page shows its cached copy first when it opens again, so they
-		// refetch now rather than on open.
-		...[
+		invalidateItemPages(queryClient, issueId),
+		invalidateProjectRollups(queryClient, projectId),
+	]);
+
+// The item's own page and activity. These pages are usually closed when the
+// change is made elsewhere, and a closed page shows its cached copy first when it
+// opens again, so they refetch now rather than on open.
+export const invalidateItemPages = (
+	queryClient: QueryClient,
+	issueId?: string,
+) =>
+	Promise.all(
+		[
 			issueId ? ["issue", issueId] : ["issue"],
 			issueId ? ["activity", issueId] : ["activity"],
-			["my-issues"],
 		].map((queryKey) =>
 			queryClient.invalidateQueries({ queryKey, refetchType: "all" }),
 		),
+	);
+
+// What sums up many items at once: my items and the project's cycles and
+// modules. A batch of changes refreshes these once, after the last one.
+export const invalidateProjectRollups = (
+	queryClient: QueryClient,
+	projectId: string,
+) =>
+	Promise.all([
+		queryClient.invalidateQueries({
+			queryKey: ["my-issues"],
+			refetchType: "all",
+		}),
 		...moduleQueryKeys(projectId).map((queryKey) =>
 			queryClient.invalidateQueries({ queryKey }),
 		),
