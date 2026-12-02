@@ -1,10 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 import { orpc } from "../orpc";
 
-export const githubRepoQueryOptions = ({ projectId }: { projectId: string }) =>
+export type GithubConnection = Awaited<
+	ReturnType<typeof orpc.githubRepo.list>
+>[number];
+
+export const githubReposQueryOptions = ({ projectId }: { projectId: string }) =>
 	queryOptions({
-		queryKey: ["github-repo", projectId],
-		queryFn: () => orpc.githubRepo.find({ projectId }),
+		queryKey: ["github-repos", projectId],
+		queryFn: () => orpc.githubRepo.list({ projectId }),
 	});
 
 export const githubRefsQueryOptions = ({ issueId }: { issueId: string }) =>
@@ -16,14 +20,14 @@ export const githubRefsQueryOptions = ({ issueId }: { issueId: string }) =>
 export const connectGithubRepo = (input: { projectId: string; repo: string }) =>
 	orpc.githubRepo.connect(input);
 
-export const regenerateGithubSecret = (input: { projectId: string }) =>
+export const regenerateGithubSecret = (input: { connectionId: string }) =>
 	orpc.githubRepo.regenerateSecret(input);
 
-export const disconnectGithubRepo = (input: { projectId: string }) =>
+export const disconnectGithubRepo = (input: { connectionId: string }) =>
 	orpc.githubRepo.disconnect(input);
 
 export const updateGithubStateRules = (input: {
-	projectId: string;
+	connectionId: string;
 	openedStateId: string | null;
 	mergedStateId: string | null;
 }) => orpc.githubRepo.updateStateRules(input);

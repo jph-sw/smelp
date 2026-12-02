@@ -67,7 +67,7 @@ import {
 	connectGithubRepo,
 	disconnectGithubRepo,
 	findGithubRefs,
-	findGithubRepo,
+	listGithubRepos,
 	regenerateGithubSecret,
 	updateGithubStateRules,
 } from "./routes/github";
@@ -298,7 +298,7 @@ export const router = {
 		delete: deleteLink,
 	},
 	githubRepo: {
-		find: findGithubRepo,
+		list: listGithubRepos,
 		connect: connectGithubRepo,
 		regenerateSecret: regenerateGithubSecret,
 		updateStateRules: updateGithubStateRules,
