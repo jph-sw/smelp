@@ -4,7 +4,7 @@ import {
 	MoreHorizontal,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ProjectMember, tables } from "@smelp/db";
+import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import type { Label } from "#/lib/data/label";
@@ -322,7 +322,7 @@ export function IssueList({
 	reorder,
 	onStateChange,
 }: {
-	issues: (tables["issue"] & { labelIds?: string[] })[];
+	issues: (IssueCard & { labelIds?: string[] })[];
 	states: tables["state"][];
 	members: ProjectMember[];
 	labels?: Label[];

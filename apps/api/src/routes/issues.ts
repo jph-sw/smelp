@@ -1,5 +1,5 @@
 import { Auth } from "@smelp/auth";
-import { DB, type tables } from "@smelp/db";
+import { DB, type IssueCard, type tables } from "@smelp/db";
 import type { SQL } from "bun";
 import * as v from "valibot";
 import {
@@ -15,6 +15,16 @@ import { base } from "../orpc";
 const sql = new DB().sqlite;
 const auth = new Auth();
 
+// A description can be 20 KB and no card shows it, so only the item page
+// fetches it.
+const cardColumns = () => sql`
+	issue.id, issue.assignee, issue.state, issue.title, issue.type,
+	issue.priority, issue.parentId, issue.moduleId, issue.cycleId,
+	issue.dueDate, issue.estimate, issue.rank, issue.workspaceId,
+	issue.projectId, issue.createdAt, issue.updatedAt, issue.createdBy,
+	issue.updatedBy
+`;
+
 export const findIssues = base
 	.input(v.object({ projectId: v.string() }))
 	.handler(async ({ input, context }) => {
@@ -27,8 +37,12 @@ export const findIssues = base
 			},
 		);
 
-		const issues =
-			(await sql`SELECT * FROM issue WHERE projectId = ${input.projectId} ORDER BY rank, id`) as tables["issue"][];
+		const issues = (await sql`
+			SELECT ${cardColumns()}
+			FROM issue
+			WHERE projectId = ${input.projectId}
+			ORDER BY rank, id
+		`) as IssueCard[];
 		const labelIds = await labelIdsByIssue(input.projectId);
 
 		return issues.map((issue) => ({
@@ -63,7 +77,7 @@ export const findMyIssues = base
 
 		return (await sql`
 			SELECT
-				issue.*,
+				${cardColumns()},
 				project.name AS projectName,
 				state.name AS stateName,
 				state.color AS stateColor
@@ -78,7 +92,7 @@ export const findMyIssues = base
 				AND project.archivedAt IS NULL
 				AND state."group" NOT IN ('completed', 'cancelled')
 			ORDER BY issue.updatedAt DESC
-		`) as (tables["issue"] & {
+		`) as (IssueCard & {
 			projectName: string;
 			stateName: string;
 			stateColor: string;

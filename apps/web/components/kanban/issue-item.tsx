@@ -2,7 +2,7 @@ import { defaultCollisionDetection } from "@dnd-kit/collision";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ProjectMember, tables } from "@smelp/db";
+import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
 import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
@@ -52,7 +52,7 @@ export function IssueItem({
 	states,
 	onMove,
 }: {
-	issue: tables["issue"];
+	issue: IssueCard;
 	/** The state whose column shows it, which differs from its own while dragged. */
 	column: string;
 	/** Its place in that column, top first. */

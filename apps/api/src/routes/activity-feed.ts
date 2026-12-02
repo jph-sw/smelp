@@ -300,8 +300,12 @@ export const findWorkspaceActivity = base
 		}
 		const canSeeInviteEmails = isInstanceAdmin || role === "admin";
 
-		const beforeAt = input.before?.createdAt ?? null;
-		const beforeId = input.before?.id ?? "";
+		// A row value lets SQLite seek activity_logs_feed to the cursor. An OR of
+		// the two comparisons, or an "IS NULL OR" for the first page, makes it read
+		// the workspace's whole history.
+		const afterCursor = input.before
+			? sql`AND (a.createdAt, a.id) < (${input.before.createdAt}, ${input.before.id})`
+			: sql``;
 
 		// kind says whose rules apply: "project" events follow access to their
 		// project, "members" events are for the workspace's members and admins.
@@ -399,11 +403,7 @@ export const findWorkspaceActivity = base
 				LEFT JOIN auth_user memberUser
 					ON memberUser.id = COALESCE(json_extract(a.metadata, '$.userId'), m.userId)
 				WHERE a.workspaceId = ${workspace.id}
-					AND (
-						${beforeAt} IS NULL
-						OR a.createdAt < ${beforeAt}
-						OR (a.createdAt = ${beforeAt} AND a.id < ${beforeId})
-					)
+					${afterCursor}
 			) ev
 			-- A project id can be used again after a delete, so a project only owns
 			-- the events from after it was created.

@@ -13,7 +13,7 @@ import {
 } from "@dnd-kit/react";
 import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { tables } from "@smelp/db";
+import type { IssueCard } from "@smelp/db";
 import {
 	useMutation,
 	useQueryClient,
@@ -73,12 +73,12 @@ function PlanRow({
 	selection,
 	onMove,
 }: {
-	issue: tables["issue"];
+	issue: IssueCard;
 	side: Side;
 	workspaceId: string;
 	buttonRefs: Map<string, HTMLButtonElement>;
 	selection?: Selection;
-	onMove: (issue: tables["issue"], side: Side) => void;
+	onMove: (issue: IssueCard, side: Side) => void;
 }) {
 	const adding = side === "backlog";
 	const { ref, isDragging } = useDraggable({
@@ -157,13 +157,13 @@ function PlanPane({
 	title: string;
 	summary?: string;
 	action?: ReactNode;
-	issues: tables["issue"][];
+	issues: IssueCard[];
 	side: Side;
 	emptyText: string;
 	workspaceId: string;
 	buttonRefs: Map<string, HTMLButtonElement>;
 	selection?: Selection;
-	onMove: (issue: tables["issue"], side: Side) => void;
+	onMove: (issue: IssueCard, side: Side) => void;
 }) {
 	const { ref, isDropTarget } = useDroppable({
 		id: side,
@@ -276,7 +276,7 @@ export function CyclePlanner({
 			]),
 	});
 
-	const onMove = (issue: tables["issue"], side: Side) => {
+	const onMove = (issue: IssueCard, side: Side) => {
 		// The row leaves its list, so keyboard focus goes to its neighbour's button.
 		const list = plan[side];
 		const index = list.findIndex((other) => other.id === issue.id);
