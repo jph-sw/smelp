@@ -4,6 +4,7 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import { freezeCompleted, todayUtc } from "../lib/cycle-snapshot";
 import { Day, daySpan, MAX_CYCLE_DAYS } from "../lib/day";
 import { base } from "../orpc";
 
@@ -16,7 +17,8 @@ const sql = new DB().sqlite;
     a cycle that would, in the same statement that writes it.
   - Status comes from the dates, by today's date in UTC: upcoming, current, completed.
   - A completed cycle's velocity is frozen the first time it is read with items
-    in it, or before its unfinished items move on, so later edits don't rewrite it.
+    in it, or before one of its items changes state group, estimate or cycle or
+    is deleted, so later edits don't rewrite it.
   - Creating, editing and deleting cycles needs what project states need
     ("space:update", i.e. project admins). Putting items in cycles, and moving a
     cycle's unfinished items on, is ordinary work item editing ("content:write").
@@ -189,8 +191,6 @@ export function burnup(
 	};
 }
 
-const todayUtc = () => new Date().toISOString().slice(0, 10);
-
 function cycleStatus(
 	cycle: Pick<tables["cycle"], "startDate" | "endDate">,
 	today: string,
@@ -285,29 +285,6 @@ async function progressOf(cycleIds: string[]) {
 		if (key === "completed") progress.points.completed += row.points;
 	}
 	return byCycle;
-}
-
-// Records what the cycles that are over hold now, unless they were frozen already.
-// An empty one waits, so a cycle created in the past can still be filled.
-async function freezeCompleted(db: SQL, cycleIds: string[], today: string) {
-	if (cycleIds.length === 0) return;
-	await db`
-		INSERT OR IGNORE INTO cycle_snapshot
-			(cycleId, committedItems, committedPoints, completedItems, completedPoints, frozenAt)
-		SELECT
-			cycle.id,
-			COUNT(CASE WHEN state."group" <> 'cancelled' THEN 1 END),
-			TOTAL(CASE WHEN state."group" <> 'cancelled' THEN issue.estimate END),
-			COUNT(CASE WHEN state."group" = 'completed' THEN 1 END),
-			TOTAL(CASE WHEN state."group" = 'completed' THEN issue.estimate END),
-			${Date.now()}
-		FROM cycle
-		LEFT JOIN issue ON issue.cycleId = cycle.id
-		LEFT JOIN state ON state.id = issue.state
-		WHERE cycle.id IN ${db(cycleIds)} AND cycle.endDate < ${today}
-		GROUP BY cycle.id
-		HAVING COUNT(issue.id) > 0
-	`;
 }
 
 const EMPTY_VELOCITY: CycleVelocity = {
