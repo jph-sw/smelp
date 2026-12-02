@@ -12,6 +12,9 @@ const rpc = async (page, procedure, json) => {
 
 export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => {
 	const ws = seed.workspaceId;
+	// A toast's text is also read out by ui-sdk's live region, so look in the
+	// toast list only.
+	const toast = (text) => page.getByLabel("Notifications").getByText(text);
 
 	async function holdsUntilDone({ name, procedure, open, confirm, after }) {
 		step(`${name}: confirm with the request held`);
@@ -62,7 +65,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Archive project",
 		after: async () => {
-			await page.getByText("Project archived.").waitFor();
+			await toast("Project archived.").waitFor();
 		},
 	});
 
@@ -74,7 +77,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Unarchive project",
 		after: async () => {
-			await page.getByText("Project unarchived.").waitFor();
+			await toast("Project unarchived.").waitFor();
 		},
 	});
 
@@ -87,7 +90,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete project",
 		after: async () => {
-			await page.getByText("Project deleted.").waitFor();
+			await toast("Project deleted.").waitFor();
 			const projects = await rpc(page, "projects/find", { workspaceId: ws });
 			expect(!projects.some((p) => p.id === "DEL"), "DEL is gone from the API");
 		},
@@ -102,7 +105,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete work item",
 		after: async () => {
-			await page.getByText(`Deleted ${seed.projectId}-1.`).waitFor();
+			await toast(`Deleted ${seed.projectId}-1.`).waitFor();
 		},
 	});
 
@@ -115,7 +118,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete module",
 		after: async () => {
-			await page.getByText("Deleted Doomed module.").waitFor();
+			await toast("Deleted Doomed module.").waitFor();
 		},
 	});
 
@@ -128,7 +131,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete cycle",
 		after: async () => {
-			await page.getByText("Deleted Doomed cycle.").waitFor();
+			await toast("Deleted Doomed cycle.").waitFor();
 		},
 	});
 
@@ -157,7 +160,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete workspace",
 		after: async () => {
-			await page.getByText("Workspace deleted.").waitFor();
+			await toast("Workspace deleted.").waitFor();
 		},
 	});
 
