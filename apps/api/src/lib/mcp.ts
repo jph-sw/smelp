@@ -426,7 +426,7 @@ function createServer(api: Api, appUrl: string) {
 				key: z
 					.string()
 					.describe(
-						'The project key that prefixes its work item keys, 2 to 5 characters like "ABC". No other project on this smelp can have it.',
+						'The project key that prefixes its work item keys: 2 to 5 characters, an uppercase letter then uppercase letters or digits, like "ABC" or "WEB2". No other project on this smelp can have it.',
 					),
 				name: z.string().describe("2 to 32 characters"),
 				description: z.string().optional(),

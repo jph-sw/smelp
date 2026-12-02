@@ -12,11 +12,17 @@ import IconPicker from "../ui/icon-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { toast } from "../ui/toast";
 
+// Keys are uppercase, so what is typed in lowercase is taken as uppercase.
+const projectKey = (value: string) => value.trim().toUpperCase();
+
 const CreateProjectSchema = v.object({
 	id: v.pipe(
 		v.string(),
-		v.minLength(2, "Use at least 2 characters."),
-		v.maxLength(5, "Use at most 5 characters."),
+		v.transform(projectKey),
+		v.regex(
+			/^[A-Z][A-Z0-9]{1,4}$/,
+			"Use 2 to 5 letters or digits, starting with a letter.",
+		),
 	),
 	name: v.pipe(
 		v.string(),
@@ -51,7 +57,7 @@ export function CreateProjectForm({
 		onSubmit: async ({ value }) => {
 			try {
 				const res = await orpc.project.create({
-					id: value.id,
+					id: projectKey(value.id),
 					name: value.name,
 					description: value.description,
 					icon: selectedIcon,

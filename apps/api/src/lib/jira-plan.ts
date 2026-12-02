@@ -9,6 +9,7 @@ import { generateNKeysBetween } from "fractional-indexing";
 import * as v from "valibot";
 import { Day, daySpan, MAX_CYCLE_DAYS } from "./day";
 import type { JiraIssue, JiraLink, ParsedJira } from "./jira-csv";
+import { PROJECT_KEY_PATTERN as ID_PATTERN } from "./project-key";
 
 // Turns parsed Jira data plus the importer's choices into (a) the dry run shown before
 // anything is saved and (b) the exact rows the import writes. Both come from this one
@@ -155,7 +156,6 @@ export type Plan = {
 	relations: tables["issue_relation"][];
 };
 
-const ID_PATTERN = /^[A-Z][A-Z0-9]{1,4}$/;
 const PROJECT_NAME_MAX = 32;
 const TITLE_MAX = 120;
 const DESCRIPTION_MAX = 20_000;

@@ -16,6 +16,7 @@ import {
 } from "../lib/attachments";
 import { detectImageType } from "../lib/avatars";
 import { MAX_BACKGROUND_BYTES } from "../lib/project-backgrounds";
+import { PROJECT_KEY_PATTERN, PROJECT_KEY_RULE } from "../lib/project-key";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -23,7 +24,7 @@ const sql = new DB().sqlite;
 export const createProject = base
 	.input(
 		v.object({
-			id: v.pipe(v.string(), v.minLength(2), v.maxLength(5)),
+			id: v.pipe(v.string(), v.regex(PROJECT_KEY_PATTERN, PROJECT_KEY_RULE)),
 			name: v.pipe(v.string(), v.trim(), v.minLength(2), v.maxLength(32)),
 			description: v.string(),
 			access: v.picklist(["public", "private"]),
@@ -441,7 +442,7 @@ export const setBackground = base
 			data,
 			updatedAt,
 		};
-		const backgroundImage = `/api/project-backgrounds/${project.id}?v=${updatedAt}`;
+		const backgroundImage = `/api/project-backgrounds/${encodeURIComponent(project.id)}?v=${updatedAt}`;
 
 		await sql.begin(async (tx) => {
 			await tx`DELETE FROM project_background WHERE projectId = ${project.id}`;
