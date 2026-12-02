@@ -21,6 +21,7 @@ A member creates a work item in a project, sees it as a card in its state's colu
 - Press a card (`<Type> <KEY> <title>`) on a project board (`/<workspace>/projects/<PROJECT>`), or a row on the List view (`?view=list`), whose link is named by the title alone.
 - Open a search result (see [search.md](./search.md)).
 - Drag a card to another column. This is a second way to change state.
+- Press a card's `Move <KEY> to another state` menu and pick a state. Touch screens always show it. Elsewhere it stays hidden until it has keyboard focus (Tab past the card), so keyboard users can move cards without dragging.
 
 ## Driving it with smelp-verify
 

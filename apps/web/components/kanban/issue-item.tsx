@@ -62,7 +62,10 @@ export function IssueItem({
 	labels?: Label[];
 	draggable?: boolean;
 	overdue?: boolean;
-	/** With onMove, touch screens get a menu to change the state without dragging. */
+	/**
+	 * With onMove, a menu changes the state without dragging. Touch screens always show
+	 * it; elsewhere it shows while focused, so keyboard users can move cards too.
+	 */
 	states?: tables["state"][];
 	onMove?: (stateId: string) => void;
 }) {
@@ -141,7 +144,7 @@ export function IssueItem({
 								size="icon-sm"
 								aria-label={`Move ${issue.id} to another state`}
 								className={cn(
-									"absolute top-0 right-0 hidden pointer-coarse:inline-flex",
+									"pointer-events-none absolute top-0 right-0 bg-card opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 data-open:pointer-events-auto data-open:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
 									isDragging && "invisible",
 								)}
 							/>
