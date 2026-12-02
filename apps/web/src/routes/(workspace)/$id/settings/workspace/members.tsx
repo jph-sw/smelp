@@ -27,6 +27,7 @@ import {
 	workspaceMembersQueryOptions,
 } from "#/lib/data/workspace-members";
 import { toastError } from "#/lib/errors";
+import { forgetWorkspace } from "#/lib/forget-workspace";
 import { formatDate, initials } from "#/lib/utils";
 import { useWorkspaceAccess } from "#/lib/workspace-viewer";
 
@@ -244,13 +245,11 @@ function RouteComponent() {
 		mutationFn: leaveWorkspace,
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
-			queryClient.removeQueries({ queryKey: ["workspace", workspaceId] });
-			queryClient.removeQueries({ queryKey: ["projects", workspaceId] });
-			queryClient.removeQueries({
-				queryKey: ["workspace-members", workspaceId],
-			});
 			toast({ type: "success", description: "You left the workspace." });
-			navigate({ to: "/" });
+			// Leave the page first: its queries would refetch, and 403, if removed
+			// while it's still showing.
+			await navigate({ to: "/" });
+			forgetWorkspace(queryClient, workspaceId);
 		},
 		onError: (e) => toastError(e),
 	});
