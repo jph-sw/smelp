@@ -46,7 +46,7 @@ export const workItem = (id: string, fields: Partial<FakeIssue> = {}) => ({
 	moduleId: null,
 	parentId: null,
 	rank: id,
-	labels: [],
+	labelIds: [],
 	createdAt: 0,
 	updatedAt: 0,
 	...fields,
