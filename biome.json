@@ -18,12 +18,12 @@
 		"rules": {
 			"preset": "recommended",
 			"a11y": {
-				"useSemanticElements": "off",
-				"useKeyWithClickEvents": "off",
-				"noLabelWithoutControl": "off"
-			},
-			"suspicious": {
-				"noArrayIndexKey": "off"
+				"noLabelWithoutControl": {
+					"level": "error",
+					"options": {
+						"inputComponents": ["Input", "Switch", "Textarea"]
+					}
+				}
 			},
 			"correctness": {
 				"noChildrenProp": "off"
