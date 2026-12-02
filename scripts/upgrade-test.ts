@@ -154,6 +154,13 @@ async function ok<T = Record<string, string>>(
 	return data;
 }
 
+// issues/find and comments/find return { items, next } since v0.20.0, and a bare
+// array before. The upgrade data fits in one page.
+async function list<T>(procedure: string, json: unknown) {
+	const data = await ok<T[] | { items: T[] }>(procedure, json);
+	return Array.isArray(data) ? data : data.items;
+}
+
 const account = {
 	email: "upgrade@example.test",
 	password: "correct-horse-battery",
@@ -252,7 +259,7 @@ try {
 	);
 	const found = await ok("issue/find", { issueId: issue.id });
 	check(found.title === issueTitle, "keeps the work item");
-	const board = await ok<{ id: string; state: string }[]>("issues/find", {
+	const board = await list<{ id: string; state: string }>("issues/find", {
 		projectId: "UPG",
 	});
 	const defaultState = (
@@ -285,7 +292,7 @@ try {
 		check(mcp.status === 200, "the old API token still works over MCP");
 	}
 	if (hasComments) {
-		const comments = await ok<{ body: string }[]>("comments/find", {
+		const comments = await list<{ body: string }>("comments/find", {
 			issueId: issue.id,
 		});
 		check(
@@ -328,7 +335,7 @@ try {
 		);
 	}
 	if (hasComments) {
-		const [old] = await ok<{ id: string }[]>("comments/find", {
+		const [old] = await list<{ id: string }>("comments/find", {
 			issueId: issue.id,
 		});
 		const edit = await rpc("comments/update", {
@@ -379,7 +386,7 @@ try {
 	if (!missing(link.status))
 		check(link.status === 200, "an old work item can get a link");
 	if (hasComments) {
-		const [old] = await ok<{ id: string }[]>("comments/find", {
+		const [old] = await list<{ id: string }>("comments/find", {
 			issueId: issue.id,
 		});
 		const reaction = await rpc("comments/setReaction", {

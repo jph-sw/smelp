@@ -2,6 +2,41 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.20.0 (2026-12-02)
+
+A hardening release: smelp gets faster with large projects, safer to expose to the internet, easier to use with a keyboard and screen reader, and the image runs on arm64.
+
+- **arm64 image:** the Docker image is published for `linux/arm64` as well as `linux/amd64`, so it runs natively on ARM servers and Raspberry Pis.
+- **MCP tools:** agents can list a project's work items in backlog order, filtered by state, assignee, cycle or module, with `list_work_items`, and see who they can assign work to with `list_members`. Project searches filter and rank before the 50-item limit. Browser-based MCP clients can sign in with OAuth, also behind an HTTPS proxy.
+- **Large projects:** the board, My work and comment threads load in pages. Long lists and board columns render only the rows near the screen, read-only comments render without a full editor each, and board results leave out descriptions.
+- **Faster database:** SQLite runs in WAL mode, hot foreign key columns are indexed, and notifications and reordering read and write less.
+- **Security:**
+  - Sessions expire 30 days after sign-in, even when they're in use.
+  - Cookie calls to the API need a CSRF header, which the web app sends.
+  - Invite links work once, and only for the address they were sent to.
+  - OAuth redirect addresses are allowlisted.
+  - Rate limits key IPv6 clients by their /64 and cover token previews, invites, `/mcp` and uploads.
+  - Every response sends `nosniff`, plus HSTS over HTTPS.
+  - People who can't read a private resource get a 404.
+  - OIDC endpoints must use https.
+  - GitHub webhook signatures are checked before rate limiting.
+- **Accessibility:** a keyboard user can move a board card to another column. Pages have main landmarks and an h1. Input borders and focus rings reach 3:1 contrast. Touch targets fit on phones.
+- **Sidebar:** a collapsed sidebar stays collapsed after a reload, and tapping a link in the phone drawer closes it.
+- **Fixed:**
+  - Changes from the board, cycles and modules show right away on the item page and in My work.
+  - A failed save rolls back only what it changed.
+  - Try again reloads failed data, and unknown addresses show a not-found page.
+  - The board shows all items when it opens on the current cycle but none is running.
+  - Due dates and colors save as soon as you pick them.
+  - Workspace members, guests and instance admins can open every project they can read.
+  - Deleting a project deletes its activity, and deleting a workspace no longer fails.
+  - Removing someone from a project or workspace clears them as assignee, watcher and module lead.
+  - Mention notifications are sent for mentions added by an edit.
+  - Members list in full-name order.
+- **Migrations:** the migrator matches applied migrations by name, refuses to start if one was edited after it ran, and waits for a briefly held database lock instead of failing.
+
+Upgrading runs three database changes automatically. They delete activity left behind by deleted projects, add indexes, and give a work item's state, parent and assignee foreign keys. The last rebuilds the work item table. Before it does, it moves an item whose state is missing to its project's default state, and clears a parent or assignee that no longer exists. Sessions started more than 30 days ago end, so those people sign in again. Back up first, as the README describes.
+
 ## 0.19.0 (2026-11-29)
 
 Agents can see an epic's sub-items through MCP.
