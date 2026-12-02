@@ -416,16 +416,14 @@ function CommandList({
 	const optionId = (item: MenuItem) => `${id}-${item.value}`;
 	const active = state.items[state.active];
 
-	// Focus stays in the editor, so it carries the combobox wiring that points
-	// screen readers at the highlighted command.
+	// Focus stays in the editor, so it points screen readers at the highlighted
+	// command. A textbox can't take aria-expanded, so that stays off.
 	useEffect(() => {
 		const field = editor.view.dom;
 		field.setAttribute("aria-controls", id);
-		field.setAttribute("aria-expanded", "true");
 		return () => {
 			field.removeAttribute("aria-controls");
 			field.removeAttribute("aria-activedescendant");
-			field.setAttribute("aria-expanded", "false");
 		};
 	}, [editor, id]);
 	useEffect(() => {

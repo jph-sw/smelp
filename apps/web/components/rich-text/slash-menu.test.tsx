@@ -83,3 +83,39 @@ describe("Link field", () => {
 		expect(editor.getHTML()).toBe("<p>Read the docs</p>");
 	});
 });
+
+describe("Command list", () => {
+	test("points the editor at the highlighted command with valid textbox ARIA", () => {
+		const element = document.createElement("div");
+		document.body.append(element);
+		editor = new Editor({ element, extensions: richTextExtensions() });
+		const store = createSlashMenuStore();
+		render(<SlashMenu editor={editor} store={store} />);
+		act(() =>
+			store.setState({
+				mode: "list",
+				label: "Commands",
+				items: [
+					{ value: "heading", label: "Heading" },
+					{ value: "quote", label: "Quote" },
+				],
+				active: 1,
+				rect: null,
+				choose: () => {},
+			}),
+		);
+		const field = editor.view.dom;
+		expect(field.getAttribute("role")).toBe("textbox");
+		const listbox = screen.getByRole("listbox", { name: "Commands" });
+		expect(field.getAttribute("aria-controls")).toBe(listbox.id);
+		expect(field.getAttribute("aria-activedescendant")).toBe(
+			screen.getByRole("option", { name: "Quote" }).id,
+		);
+		expect(field.hasAttribute("aria-expanded")).toBe(false);
+
+		act(() => store.setState({ mode: "closed" }));
+		expect(field.hasAttribute("aria-controls")).toBe(false);
+		expect(field.hasAttribute("aria-activedescendant")).toBe(false);
+		expect(field.hasAttribute("aria-expanded")).toBe(false);
+	});
+});
