@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import "#/test/dom";
 import { QueryClient } from "@tanstack/react-query";
 import { invalidateItemChange } from "./issue";
 

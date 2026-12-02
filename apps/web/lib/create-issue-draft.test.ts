@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	type CreateIssueDraft,
 	clearCreateIssueDrafts,
@@ -17,6 +17,7 @@ const draft: CreateIssueDraft = {
 
 describe("create issue drafts", () => {
 	beforeEach(clearCreateIssueDrafts);
+	afterEach(clearCreateIssueDrafts);
 
 	test("a project without a draft reads as empty", () => {
 		expect(readCreateIssueDraft(project)).toEqual(EMPTY_CREATE_ISSUE_DRAFT);
