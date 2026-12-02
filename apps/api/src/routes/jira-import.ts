@@ -171,6 +171,9 @@ export const applyJiraImport = base
 						await tx`INSERT INTO cycle ${tx(rows)}`;
 					}
 					await tx`INSERT INTO import_record ${tx(write.record)}`;
+					// A sub-item can come before its parent in the export, and so land in
+					// an earlier chunk. Checked at commit instead, when both are in.
+					await tx`PRAGMA defer_foreign_keys = ON`;
 					for (const rows of chunks(write.issues, 200)) {
 						await tx`INSERT INTO issue ${tx(rows)}`;
 					}

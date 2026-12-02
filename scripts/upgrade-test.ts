@@ -7,6 +7,8 @@
 // By default each version runs in Docker the way the README installs it, on one
 // volume. --bun runs them with Bun instead, for versions from before the Dockerfile.
 // Deletes only what it creates: its own containers, volume, images and checkouts.
+
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -44,7 +46,12 @@ async function checkout(ref: string | undefined, label: string) {
 	return directory;
 }
 
-type Running = { stop: () => Promise<void>; logs: () => Promise<string> };
+type Running = {
+	stop: () => Promise<void>;
+	logs: () => Promise<string>;
+	// Writes straight to the stopped version's database, with foreign keys off.
+	write: (statements: string) => Promise<void>;
+};
 
 async function startDocker(directory: string, label: string): Promise<Running> {
 	const image = `${name}:${label}`;
@@ -59,6 +66,10 @@ async function startDocker(directory: string, label: string): Promise<Running> {
 			await $`docker rm ${name}`.quiet();
 		},
 		logs: () => $`docker logs ${name}`.nothrow().quiet().text(),
+		write: async (statements) => {
+			const script = `new (require("bun:sqlite").Database)(process.env.DATABASE_PATH).run(process.env.STATEMENTS)`;
+			await $`docker run --rm --volume ${name}:/data --env STATEMENTS=${statements} ${image} bun -e ${script}`.quiet();
+		},
 	};
 }
 
@@ -69,12 +80,13 @@ async function startBun(directory: string, label: string): Promise<Running> {
 		.cwd(directory)
 		.quiet();
 	const log = path.join(work, `${label}.log`);
+	const databaseFile = path.join(work, "smelp.sqlite");
 	const server = Bun.spawn(["bun", "apps/api/src/index.ts"], {
 		cwd: directory,
 		env: {
 			...process.env,
 			PORT: String(port),
-			DATABASE_PATH: path.join(work, "smelp.sqlite"),
+			DATABASE_PATH: databaseFile,
 			NODE_ENV: "production",
 		},
 		stdout: Bun.file(log),
@@ -86,6 +98,11 @@ async function startBun(directory: string, label: string): Promise<Running> {
 			await server.exited;
 		},
 		logs: () => Bun.file(log).text(),
+		write: async (statements) => {
+			const db = new Database(databaseFile);
+			db.run(statements);
+			db.close();
+		},
 	};
 }
 
@@ -112,7 +129,12 @@ async function rpc<T = Record<string, string>>(
 ) {
 	const res = await fetch(`${base}/rpc/${procedure}`, {
 		method: "POST",
-		headers: { "content-type": "application/json", cookie },
+		// Versions after v0.19.0 need oRPC's CSRF header on cookie calls. Older ones ignore it.
+		headers: {
+			"content-type": "application/json",
+			"x-csrf-token": "orpc",
+			cookie,
+		},
 		body: JSON.stringify({ json }),
 	});
 	const session = res.headers
@@ -184,8 +206,34 @@ try {
 		hasApiTokens ? "  + API token" : "  - no API tokens in this version",
 	);
 
+	// Items pointing at a state, parent and person that don't exist, as data from
+	// before those references had foreign keys could.
+	const lostState = await ok("issue/create", {
+		title: "Lost its state",
+		description: "",
+		state: states[1]?.id,
+		type: "task",
+		workspaceId: workspace.id,
+		projectId: "UPG",
+	});
+	const lostParent = await ok("issue/create", {
+		title: "Lost its parent and assignee",
+		description: "",
+		state: states[1]?.id,
+		type: "task",
+		workspaceId: workspace.id,
+		projectId: "UPG",
+	});
+
 	await before.stop();
 	cleanups.pop();
+
+	step("Breaking references in the old data");
+	await before.write(`
+		UPDATE issue SET state = 'state-that-was-deleted' WHERE id = '${lostState.id}';
+		UPDATE issue SET parentId = 'UPG-404', assignee = 'user-that-was-deleted'
+			WHERE id = '${lostParent.id}';
+	`);
 
 	const after = await start(to, "to");
 	cleanups.push(() => after.stop().catch(() => {}));
@@ -204,6 +252,26 @@ try {
 	);
 	const found = await ok("issue/find", { issueId: issue.id });
 	check(found.title === issueTitle, "keeps the work item");
+	const board = await ok<{ id: string; state: string }[]>("issues/find", {
+		projectId: "UPG",
+	});
+	const defaultState = (
+		await ok<{ id: string; isDefault: boolean | number }[]>("states/find", {
+			projectId: "UPG",
+		})
+	).find((state) => state.isDefault)?.id;
+	check(
+		board.find((item) => item.id === lostState.id)?.state === defaultState,
+		"an item whose state was gone is on the board in the default state",
+	);
+	const repaired = await ok<{
+		parentId: string | null;
+		assignee: string | null;
+	}>("issue/find", { issueId: lostParent.id });
+	check(
+		repaired.parentId === null && repaired.assignee === null,
+		"an item whose parent and assignee were gone has neither",
+	);
 	if (hasApiTokens) {
 		const mcp = await fetch(`${base}/mcp`, {
 			method: "POST",
