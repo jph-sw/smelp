@@ -10,7 +10,8 @@ const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { eventBus } = await import("@smelp/events");
 const { githubWebhookResponse } = await import("../src/lib/github-webhook");
-const { issueKeys } = await import("../src/lib/github");
+const { notificationsIdle } = await import("../src/lib/notifications");
+const { closingKeys, issueKeys } = await import("../src/lib/github");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -237,6 +238,8 @@ describe("connecting a repository", () => {
 			repo: REPO,
 			webhookPath: `/api/github/webhook/${connectionId}`,
 			createdAt: expect.any(Number),
+			openedStateId: null,
+			mergedStateId: null,
 		});
 		expect(JSON.stringify(found)).not.toContain(secret);
 		expect(secret).toMatch(/^[0-9a-f]{64}$/);
@@ -620,6 +623,179 @@ describe("item keys in text", () => {
 		expect(issueKeys(issueBranchName("SMELP-12", "x"), "SMELP")).not.toContain(
 			"SMELP-1",
 		);
+	});
+});
+
+describe("closing keywords", () => {
+	test("name the items a pull request closes, and nothing it only mentions", () => {
+		expect(
+			closingKeys(
+				"Fixes [GHB-1](https://x/GHB-1).\ncloses: ghb-2, resolved GHB-3\nPart of GHB-4, see GHB-5, prefixes GHB-6",
+				"GHB",
+			),
+		).toEqual(["GHB-1", "GHB-2", "GHB-3"]);
+		expect(closingKeys("Fixes GHB-10x and fix GHB-11", "GHB")).toEqual([
+			"GHB-11",
+		]);
+	});
+});
+
+describe("state rules", () => {
+	type Project = Awaited<ReturnType<typeof connectedProject>>;
+	const states = async (projectId: string) =>
+		Object.fromEntries(
+			(await admin.client.states.find({ projectId })).map((state) => [
+				state.name,
+				state.id,
+			]),
+		);
+	const stateOf = async (id: string) =>
+		(await admin.client.issue.find({ issueId: id })).state;
+	const send = (project: Project, payload: unknown) =>
+		deliver("pull_request", payload, {
+			id: project.connectionId,
+			key: project.secret,
+		});
+
+	test("are off by default, so an opened and merged pull request moves nothing", async () => {
+		const project = await connectedProject("GHN");
+		const before = await stateOf(project.itemId);
+		const body = `Fixes ${project.itemId}`;
+		await send(project, pullRequest({ number: 1, body }));
+		await send(
+			project,
+			pullRequest({
+				number: 1,
+				body,
+				action: "closed",
+				state: "closed",
+				merged: true,
+			}),
+		);
+		expect(await stateOf(project.itemId)).toBe(before);
+	});
+
+	test("move the item when its pull request opens and when it merges, logged under the GitHub user", async () => {
+		const project = await connectedProject("GHS");
+		const { "In Progress": started, Done: done } = await states("GHS");
+		expect(started).toBeString();
+		expect(done).toBeString();
+		const rules = await admin.client.githubRepo.updateStateRules({
+			projectId: "GHS",
+			openedStateId: started ?? null,
+			mergedStateId: done ?? null,
+		});
+		expect(rules).toMatchObject({
+			openedStateId: started,
+			mergedStateId: done,
+		});
+		await member.client.issue.setWatching({
+			issueId: project.itemId,
+			watching: true,
+		});
+
+		const body = `Fixes [${project.itemId}](https://example.test)`;
+		await send(project, pullRequest({ number: 1, body }));
+		expect(await stateOf(project.itemId)).toBe(started ?? "");
+		await send(
+			project,
+			pullRequest({
+				number: 1,
+				body,
+				action: "closed",
+				state: "closed",
+				merged: true,
+			}),
+		);
+		expect(await stateOf(project.itemId)).toBe(done ?? "");
+
+		await eventBus.drain();
+		const moves = (
+			await member.client.activity.findForIssue({ issueId: project.itemId })
+		).filter((entry) => entry.action === "status_changed");
+		expect(moves).toEqual([
+			expect.objectContaining({ newValue: started, actorName: "octocat" }),
+			expect.objectContaining({ newValue: done, actorName: "octocat" }),
+		]);
+		await notificationsIdle();
+		const inbox = await member.client.notifications.find({
+			workspaceId: WORKSPACE,
+		});
+		expect(inbox.notifications).toContainEqual(
+			expect.objectContaining({
+				issueId: project.itemId,
+				type: "status_changed",
+			}),
+		);
+	});
+
+	test("a merge moves only items a closing keyword names, and never moves an item back", async () => {
+		const project = await connectedProject("GHT");
+		const { "In Progress": started, Done: done } = await states("GHT");
+		await admin.client.githubRepo.updateStateRules({
+			projectId: "GHT",
+			openedStateId: started ?? null,
+			mergedStateId: done ?? null,
+		});
+		const mentioned = project.itemId;
+		const finished = (
+			await admin.client.issue.create({
+				title: "Already done",
+				description: "",
+				state: done ?? "",
+				workspaceId: WORKSPACE,
+				projectId: "GHT",
+			})
+		).id;
+
+		const body = `Part of ${mentioned}, follows ${finished}`;
+		await send(project, pullRequest({ number: 2, body }));
+		expect(await stateOf(mentioned)).toBe(started ?? "");
+		expect(await stateOf(finished)).toBe(done ?? "");
+
+		await send(
+			project,
+			pullRequest({
+				number: 2,
+				body,
+				action: "closed",
+				state: "closed",
+				merged: true,
+			}),
+		);
+		expect(await stateOf(mentioned)).toBe(started ?? "");
+	});
+
+	test("only take the project's own states, and only from a project admin", async () => {
+		const otherState = (
+			await admin.client.states.find({ projectId: PROJECT })
+		)[0]?.id;
+		await expectCode(
+			admin.client.githubRepo.updateStateRules({
+				projectId: OTHER_PROJECT,
+				openedStateId: null,
+				mergedStateId: null,
+			}),
+			"NOT_FOUND",
+		);
+		const project = await connectedProject("GHU");
+		await expectCode(
+			admin.client.githubRepo.updateStateRules({
+				projectId: "GHU",
+				openedStateId: otherState ?? null,
+				mergedStateId: null,
+			}),
+			"BAD_REQUEST",
+		);
+		await expectCode(
+			member.client.githubRepo.updateStateRules({
+				projectId: "GHU",
+				openedStateId: null,
+				mergedStateId: null,
+			}),
+			"FORBIDDEN",
+		);
+		expect(project.connectionId).toBeString();
 	});
 });
 

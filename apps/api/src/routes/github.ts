@@ -25,7 +25,7 @@ const Repo = v.pipe(
 
 type Connection = Pick<
 	tables["project_github_repo"],
-	"id" | "repo" | "createdAt"
+	"id" | "repo" | "createdAt" | "openedStateId" | "mergedStateId"
 >;
 
 // The secret is left out on purpose: it is only shown when it is made.
@@ -33,6 +33,8 @@ const view = (connection: Connection) => ({
 	repo: connection.repo,
 	webhookPath: `/api/github/webhook/${connection.id}`,
 	createdAt: connection.createdAt,
+	openedStateId: connection.openedStateId,
+	mergedStateId: connection.mergedStateId,
 });
 
 const newSecret = () => randomBytes(32).toString("hex");
@@ -48,7 +50,7 @@ export const findGithubRepo = base
 		);
 		const connection = (
 			await sql`
-			SELECT id, repo, createdAt FROM project_github_repo
+			SELECT id, repo, createdAt, openedStateId, mergedStateId FROM project_github_repo
 			WHERE projectId = ${input.projectId}
 		`
 		)[0] as Connection | undefined;
@@ -70,6 +72,8 @@ export const connectGithubRepo = base
 			secret: newSecret(),
 			createdBy: caller.userId,
 			createdAt: Date.now(),
+			openedStateId: null,
+			mergedStateId: null,
 		};
 		const inserted = await sql`
 			INSERT INTO project_github_repo ${sql(connection)}
@@ -97,11 +101,53 @@ export const regenerateGithubSecret = base
 			await sql`
 			UPDATE project_github_repo SET secret = ${secret}
 			WHERE projectId = ${input.projectId}
-			RETURNING id, repo, createdAt
+			RETURNING id, repo, createdAt, openedStateId, mergedStateId
 		`
 		)[0] as Connection | undefined;
 		if (!connection) throw new ORPCError("NOT_FOUND");
 		return { ...view(connection), secret };
+	});
+
+// Both rules are off (null) until a project admin picks a state for them.
+export const updateGithubStateRules = base
+	.input(
+		v.object({
+			projectId: v.string(),
+			openedStateId: v.nullable(v.string()),
+			mergedStateId: v.nullable(v.string()),
+		}),
+	)
+	.handler(async ({ input, context }) => {
+		await requireProjectPermission(
+			context.headers,
+			input.projectId,
+			"space:update",
+		);
+		const chosen = [input.openedStateId, input.mergedStateId].filter(
+			(id): id is string => id !== null,
+		);
+		if (chosen.length > 0) {
+			const found = (await sql`
+				SELECT id FROM state
+				WHERE projectId = ${input.projectId} AND id IN ${sql(chosen)}
+			`) as Pick<tables["state"], "id">[];
+			if (chosen.some((id) => !found.some((state) => state.id === id))) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: "This state doesn't belong to the project",
+				});
+			}
+		}
+		const connection = (
+			await sql`
+			UPDATE project_github_repo SET
+				openedStateId = ${input.openedStateId},
+				mergedStateId = ${input.mergedStateId}
+			WHERE projectId = ${input.projectId}
+			RETURNING id, repo, createdAt, openedStateId, mergedStateId
+		`
+		)[0] as Connection | undefined;
+		if (!connection) throw new ORPCError("NOT_FOUND");
+		return view(connection);
 	});
 
 // What was already linked stays on the work items.
