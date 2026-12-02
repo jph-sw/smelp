@@ -447,7 +447,7 @@ export function IssueProperties({
 					) : (
 						<span className="px-2 text-muted-foreground">
 							No labels yet
-							{canManage && (
+							{canManage && canWrite && (
 								<>
 									{" · "}
 									<Link

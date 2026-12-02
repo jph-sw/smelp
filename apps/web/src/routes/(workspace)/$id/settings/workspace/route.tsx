@@ -24,8 +24,9 @@ export const Route = createFileRoute("/(workspace)/$id/settings/workspace")({
 
 function RouteComponent() {
 	const { id: workspaceId } = Route.useParams();
-	// Guests can't load the activity feed, so they don't get a link to it.
-	const { canWrite } = useWorkspaceAccess();
+	// Guests can't load the activity feed, and only admins can import, so each
+	// link shows only to those it works for.
+	const { canWrite, canManage } = useWorkspaceAccess();
 
 	return (
 		<div className="flex h-full w-full flex-col md:flex-row pointer-coarse:max-lg:flex-col">
@@ -61,17 +62,19 @@ function RouteComponent() {
 						</Link>
 					)}
 				</SettingsNavGroup>
-				<SettingsNavGroup label="Data">
-					<Link
-						to="/$id/settings/workspace/import"
-						params={{ id: workspaceId }}
-						activeOptions={{ exact: true }}
-						className={settingsNavLinkClassName}
-					>
-						<HugeiconsIcon icon={FileImportIcon} className="size-3.5" />
-						Import from Jira
-					</Link>
-				</SettingsNavGroup>
+				{canManage && (
+					<SettingsNavGroup label="Data">
+						<Link
+							to="/$id/settings/workspace/import"
+							params={{ id: workspaceId }}
+							activeOptions={{ exact: true }}
+							className={settingsNavLinkClassName}
+						>
+							<HugeiconsIcon icon={FileImportIcon} className="size-3.5" />
+							Import from Jira
+						</Link>
+					</SettingsNavGroup>
+				)}
 			</SettingsNav>
 			<div className="flex min-w-0 flex-1 justify-center overflow-y-auto">
 				<div className="w-full max-w-5xl px-4 py-8 sm:px-8">
