@@ -239,11 +239,17 @@ describe("workspace members outside a project", () => {
 		await expectCode(c.issues.find({ projectId: PUBLIC_PROJECT }), "NOT_FOUND");
 	});
 
-	test("can't join a private project", () =>
-		expectCode(
-			workspaceMember.client.project.join({ projectId: PRIVATE_PROJECT }),
-			"FORBIDDEN",
-		));
+	test("can't tell a private project from a missing one by joining", async () => {
+		const c = workspaceMember.client;
+		await expectCode(
+			c.project.join({ projectId: PRIVATE_PROJECT }),
+			"NOT_FOUND",
+		);
+		await expectCode(
+			c.project.join({ projectId: crypto.randomUUID() }),
+			"NOT_FOUND",
+		);
+	});
 
 	test("can join a public project, then read it", async () => {
 		const c = workspaceMember.client;
