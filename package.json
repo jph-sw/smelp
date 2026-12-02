@@ -1,10 +1,10 @@
 {
-	"name": "smerp",
+	"name": "smelp",
 	"version": "0.20.0",
 	"private": true,
 	"license": "AGPL-3.0-only",
 	"scripts": {
-		"clean": "rm -rf node_modules bun.lockb",
+		"clean": "rm -rf node_modules",
 		"dev": "bun run dev:api & bun run dev:web",
 		"dev:api": "bun --watch ./apps/api/src/index.ts",
 		"dev:web": "bun run --cwd apps/web dev",

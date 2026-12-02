@@ -1,4 +1,5 @@
 // Stop smelp first, then: bun run restore <file>
+import path from "node:path";
 import { databasePath } from "@smelp/db";
 import { attachmentsPath } from "../src/lib/attachments";
 import { BackupError, restoreBackup } from "../src/lib/backup";
@@ -13,7 +14,7 @@ try {
 	const { setAside, attachmentsSetAside, attachmentsMissing } = restoreBackup(
 		databasePath(),
 		file,
-		"./migrations",
+		path.join(import.meta.dir, "../../../migrations"),
 		attachmentsPath(),
 	);
 	console.log(`Restored ${file}. Start smelp again to use it.`);

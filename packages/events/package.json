@@ -1,5 +1,6 @@
 {
 	"name": "@smelp/events",
+	"private": true,
 	"module": "src/index.ts",
 	"type": "module",
 	"devDependencies": {
