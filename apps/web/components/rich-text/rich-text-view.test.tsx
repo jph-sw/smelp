@@ -64,11 +64,11 @@ describe("RichTextView work item keys", () => {
 		render(
 			<QueryClientProvider client={new QueryClient()}>
 				<WorkItemKeyLinksProvider>
-					{Array.from({ length: 30 }, (_, i) => (
+					{Array.from({ length: 30 }, (_, i) => `XY-${i}`).map((key) => (
 						<RichTextView
-							key={i}
-							value={`see XY-${i} and AB-1`}
-							aria-label={`Comment ${i}`}
+							key={key}
+							value={`see ${key} and AB-1`}
+							aria-label={`Comment on ${key}`}
 						/>
 					))}
 				</WorkItemKeyLinksProvider>
