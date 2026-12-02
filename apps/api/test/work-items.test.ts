@@ -537,9 +537,12 @@ describe("comments", () => {
 	});
 
 	test("members can comment and everyone in the project can read", async () => {
-		await member.client.comments.create({ issueId, body: "  First!  " });
+		const { id } = await member.client.comments.create({
+			issueId,
+			body: "  First!  ",
+		});
 		const comments = (await guest.client.comments.find({ issueId })).items;
-		expect(first(comments)).toMatchObject({
+		expect(comments.find((comment) => comment.id === id)).toMatchObject({
 			body: "First!",
 			authorName: member.displayName,
 		});
@@ -843,7 +846,15 @@ describe("states", () => {
 		admin.client.states.find({ projectId });
 
 	test("new projects keep their states in workflow order", async () => {
-		const states = await statesOf(OTHER_PROJECT);
+		await admin.client.project.create({
+			id: "WFO",
+			name: "Workflow order",
+			description: "",
+			access: "public",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
+		const states = await statesOf("WFO");
 		expect(states.map((state) => state.name)).toEqual([
 			"Backlog",
 			"Todo",

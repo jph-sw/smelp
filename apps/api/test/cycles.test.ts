@@ -170,9 +170,10 @@ describe("cycles", () => {
 			(await member.client.cycles.findOne({ id: current.id })).status,
 		).toBe("current");
 		// Another project's list doesn't include them.
-		expect(
-			(await member.client.cycles.find({ projectId: OTHER_PROJECT })).length,
-		).toBe(0);
+		const elsewhere = await member.client.cycles.find({
+			projectId: OTHER_PROJECT,
+		});
+		expect(elsewhere.map((cycle) => cycle.id)).not.toContain(current.id);
 	});
 
 	test("a one-day cycle is allowed; end before start and bad dates are refused", async () => {

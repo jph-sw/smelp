@@ -142,6 +142,10 @@ beforeAll(async () => {
 	await createIssue(owner, WORKSPACE, ALPHA, "Rename userXid");
 	await createIssue(owner, WORKSPACE, ALPHA, "Wow! Great");
 	await createIssue(owner, WORKSPACE, ALPHA, "Wow Great");
+	// More matches than one page holds.
+	for (let i = 0; i < 52; i++) {
+		await createIssue(owner, WORKSPACE, BETA, `Bulk item ${i}`);
+	}
 });
 
 describe("issues.search", () => {
@@ -173,9 +177,6 @@ describe("issues.search", () => {
 	});
 
 	test("returns the newest-updated first, and at most 50", async () => {
-		for (let i = 0; i < 52; i++) {
-			await createIssue(owner, WORKSPACE, BETA, `Bulk item ${i}`);
-		}
 		const older = keys["Bulk item 0"] as string;
 		await sql`UPDATE issue SET updatedAt = ${Date.now() + 60_000} WHERE id = ${older}`;
 

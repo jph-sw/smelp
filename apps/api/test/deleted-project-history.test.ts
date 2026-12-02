@@ -234,6 +234,8 @@ describe("the migration for events left by earlier deletes", () => {
 		const rows = (await sql`
 			SELECT id FROM activity_logs WHERE id IN ${sql(ids)}
 		`) as { id: string }[];
+		// The kept rows are made up, and would show in the other tests' timelines.
+		await sql`DELETE FROM activity_logs WHERE id IN ${sql(kept)}`;
 		expect(rows.map((row) => row.id).sort()).toEqual([...kept].sort());
 	});
 });
