@@ -18,6 +18,10 @@ const Group = v.picklist([
 	"completed",
 	"cancelled",
 ]);
+// Null clears the limit.
+const WipLimit = v.nullable(
+	v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(999)),
+);
 
 async function requireManageableState(headers: Headers, stateId: string) {
 	await requireUser(headers);
@@ -79,6 +83,7 @@ export const createState = base
 				projectId: input.projectId,
 				isDefault: false,
 				position: next,
+				wipLimit: null,
 			};
 			await tx`INSERT INTO state ${tx(state)}`;
 			return state;
@@ -107,6 +112,7 @@ export const updateState = base
 			group: v.optional(Group),
 			// A project always has one default, so it can only be moved, not cleared.
 			isDefault: v.optional(v.literal(true)),
+			wipLimit: v.optional(WipLimit),
 		}),
 	)
 	.handler(async ({ input, context }) => {
@@ -118,6 +124,7 @@ export const updateState = base
 			name: input.name ?? state.name,
 			color: input.color ?? state.color,
 			group: input.group ?? state.group,
+			wipLimit: input.wipLimit === undefined ? state.wipLimit : input.wipLimit,
 		};
 
 		await sql.begin(async (tx) => {
@@ -136,7 +143,8 @@ export const updateState = base
 					name = ${next.name},
 					value = ${utils.toSlug(next.name)},
 					color = ${next.color},
-					"group" = ${next.group}
+					"group" = ${next.group},
+					wipLimit = ${next.wipLimit}
 				WHERE id = ${state.id}
 			`;
 			if (input.isDefault) {
@@ -144,9 +152,9 @@ export const updateState = base
 			}
 		});
 
-		const changes: StateChange[] = (["name", "color", "group"] as const).filter(
-			(key) => next[key] !== state[key],
-		);
+		const changes: StateChange[] = (
+			["name", "color", "group", "wipLimit"] as const
+		).filter((key) => next[key] !== state[key]);
 		if (input.isDefault && !state.isDefault) changes.push("isDefault");
 		if (changes.length > 0) {
 			eventBus.emit({

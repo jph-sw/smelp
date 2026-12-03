@@ -95,6 +95,7 @@ export const createProject = base
 				projectId: project.id,
 				isDefault: true,
 				position: 0,
+				wipLimit: null,
 			},
 			{
 				id: crypto.randomUUID(),
@@ -105,6 +106,7 @@ export const createProject = base
 				projectId: project.id,
 				isDefault: false,
 				position: 1,
+				wipLimit: null,
 			},
 			{
 				id: crypto.randomUUID(),
@@ -115,6 +117,7 @@ export const createProject = base
 				projectId: project.id,
 				isDefault: false,
 				position: 2,
+				wipLimit: null,
 			},
 			{
 				id: crypto.randomUUID(),
@@ -125,6 +128,7 @@ export const createProject = base
 				projectId: project.id,
 				isDefault: false,
 				position: 3,
+				wipLimit: null,
 			},
 		];
 

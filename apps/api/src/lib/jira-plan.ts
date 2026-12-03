@@ -640,6 +640,7 @@ export function buildPlan(
 			projectId: p.id,
 			isDefault: t === "backlog",
 			position: STATES[t].position,
+			wipLimit: null,
 		}));
 		const stateId = (t: StateTarget) =>
 			states.find((s) => s.value === t)?.id as string;
