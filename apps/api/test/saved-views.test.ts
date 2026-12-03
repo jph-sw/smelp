@@ -94,6 +94,7 @@ describe("saved views", () => {
 		const search = {
 			view: "list",
 			sort: "priority",
+			group: "assignee",
 			priority: "urgent",
 			assignee: ["unassigned"],
 		};

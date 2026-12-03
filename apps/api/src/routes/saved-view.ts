@@ -27,6 +27,7 @@ const Search = v.object({
 	due: v.optional(Param),
 	view: v.optional(Param),
 	sort: v.optional(Param),
+	group: v.optional(Param),
 });
 type Search = v.InferOutput<typeof Search>;
 

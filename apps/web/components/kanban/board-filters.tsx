@@ -10,6 +10,12 @@ import {
 	NO_CYCLE,
 	NO_MODULE,
 } from "#/lib/board-filters";
+import {
+	GROUP_BY_LABELS,
+	GROUP_BYS,
+	type GroupBy,
+	isGroupBy,
+} from "#/lib/board-grouping";
 import type { Label } from "#/lib/data/label";
 import { isIssuePriority } from "#/lib/issue-priorities";
 import { isIssueType } from "#/lib/issue-types";
@@ -85,6 +91,8 @@ export function BoardFilterBar({
 	totalCount,
 	opensOnCurrentCycle,
 	actions,
+	groupBy,
+	onGroupByChange,
 }: {
 	filters: BoardFilters;
 	onChange: (filters: BoardFilters) => void;
@@ -102,6 +110,8 @@ export function BoardFilterBar({
 	totalCount: number;
 	/** Shown after the filters, like saving them as a view. */
 	actions?: React.ReactNode;
+	groupBy?: GroupBy;
+	onGroupByChange?: (groupBy: GroupBy | undefined) => void;
 }) {
 	const [search, setSearch] = useState(filters.q ?? "");
 	const debouncedSearch = useDebounce(search, 200);
@@ -229,6 +239,22 @@ export function BoardFilterBar({
 						{ label: "Due this week", value: "week" },
 					]}
 				/>
+				{onGroupByChange && (
+					<FilterSelect
+						label="Group by"
+						value={groupBy}
+						onChange={(next) =>
+							onGroupByChange(isGroupBy(next) ? next : undefined)
+						}
+						items={[
+							{ label: "No grouping", value: ALL },
+							...GROUP_BYS.map((value) => ({
+								label: `Group by ${GROUP_BY_LABELS[value].toLowerCase()}`,
+								value,
+							})),
+						]}
+					/>
+				)}
 				<span
 					aria-live="polite"
 					className="shrink-0 text-sm text-muted-foreground tabular-nums"
