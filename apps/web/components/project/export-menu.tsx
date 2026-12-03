@@ -21,11 +21,18 @@ const FORMATS: { format: Format; label: string }[] = [
 const exportUrl = (projectId: string, format: Format) =>
 	`/api/projects/${encodeURIComponent(projectId)}/export/${format}`;
 
+const fullExportUrl = (projectId: string) =>
+	`/api/projects/${encodeURIComponent(projectId)}/full-export`;
+
 // The server sends the file as an attachment, so the browser downloads it and
 // stays on the page. Shown items go as a form post: their keys can outgrow a URL.
 function download(projectId: string, format: Format, keys?: string[]) {
+	submit(exportUrl(projectId, format), keys);
+}
+
+function submit(action: string, keys?: string[]) {
 	const form = document.createElement("form");
-	form.action = exportUrl(projectId, format);
+	form.action = action;
 	form.method = keys ? "post" : "get";
 	form.hidden = true;
 	if (keys) {
@@ -61,6 +68,11 @@ export function ExportMenu({
 			label: `${filtered ? "All items" : "Work items"} as ${label}`,
 			run: () => download(projectId, format),
 		})),
+		{
+			value: "project-json",
+			label: "Whole project (JSON)",
+			run: () => submit(fullExportUrl(projectId)),
+		},
 	];
 	return (
 		<DropdownMenu
