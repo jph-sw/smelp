@@ -19,6 +19,7 @@ import {
 } from "./lib/backup-downloads";
 import { calendarFeedResponse } from "./lib/calendar-feed";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
+import { startDueReminders } from "./lib/due-reminders";
 import { startEmailDigests } from "./lib/email-digest";
 import { projectExportResponse } from "./lib/export";
 import {
@@ -53,6 +54,7 @@ logMailStatus();
 logOidcStatus();
 startWebhookDelivery();
 startEmailDigests();
+startDueReminders();
 startScheduledBackups();
 sweepAttachments()
 	.then((removed) => {

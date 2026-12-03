@@ -20,6 +20,7 @@ const KINDS: { kind: Kind; label: string }[] = [
 	{ kind: "assigned", label: "Assigned to you" },
 	{ kind: "comment", label: "Comments on items you watch" },
 	{ kind: "status_changed", label: "State changes on items you watch" },
+	{ kind: "due_soon", label: "Your items due soon" },
 ];
 
 const CHANNELS: { channel: Channel; label: string; phrase: string }[] = [

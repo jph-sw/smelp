@@ -119,6 +119,7 @@ export const updateNotificationPreferences = base
 			assigned: channels,
 			comment: channels,
 			status_changed: channels,
+			due_soon: channels,
 		}),
 	)
 	.handler(async ({ input, context }) => {

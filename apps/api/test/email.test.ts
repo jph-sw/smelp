@@ -20,6 +20,7 @@ const { notificationsIdle } = await import("../src/lib/notifications");
 const { latestSendTime, sendDueDigests } = await import(
 	"../src/lib/email-digest"
 );
+const { sendDueReminders } = await import("../src/lib/due-reminders");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -910,6 +911,133 @@ describe("notification emails", () => {
 				).toISOString(),
 			).toBe("2026-01-12T09:00:00.000Z");
 		});
+	});
+});
+
+describe("due date reminders", () => {
+	const setup = async () => {
+		const owner = await createUser();
+		const person = await createUser();
+		const workspaceId = `due_mail_${counter}`;
+		const projectId = `DM${counter}`;
+		await owner.client.workspace.create({ name: `Due mail ${counter}` });
+		await owner.client.project.create({
+			id: projectId,
+			name: "Due",
+			description: "",
+			access: "public",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		for (const spaceId of [workspaceId, projectId]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: person.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+		const states = await owner.client.states.find({ projectId });
+		const open = states.find((state) => state.group !== "completed");
+		const done = states.find((state) => state.group === "completed");
+		const due = async (title: string, dueDate: string) => {
+			const issue = await owner.client.issue.create({
+				title,
+				description: "",
+				state: open?.id ?? "",
+				workspaceId,
+				projectId,
+				assignee: person.id,
+			});
+			await owner.client.issue.update({ id: issue.id, dueDate });
+			await notificationsIdle();
+			return issue;
+		};
+		const inbox = async () =>
+			(await person.client.notifications.find({ workspaceId })).notifications;
+		return { owner, person, due, inbox, done };
+	};
+	// In the server's own time zone, like the reminders.
+	const localTime = (year: number, month: number, day: number, hour: number) =>
+		new Date(year, month - 1, day, hour).getTime();
+	const remind = async (now: number) => {
+		await sendDueReminders(now);
+		await notificationsIdle();
+	};
+
+	test("one email the day before an item is due, when the assignee turned it on", async () => {
+		const { person, due, inbox } = await setup();
+		await person.client.auth.updateNotificationPreferences({
+			due_soon: { email: true },
+		});
+		const issue = await due("Ship the release", "2031-03-11");
+
+		await remind(localTime(2031, 3, 10, 10));
+		await waitForMail(1);
+		expect(received[0]?.to[0]).toContain(person.email);
+		expect(received[0]?.text).toContain('"Ship the release" is due soon');
+		expect(received[0]?.text).toContain(`/browse/${issue.id}`);
+		const [reminder] = await inbox();
+		expect(reminder).toMatchObject({
+			type: "due_soon",
+			issueId: issue.id,
+			actorId: null,
+			readAt: null,
+		});
+
+		// Once per item per due date, however often the check runs.
+		await remind(localTime(2031, 3, 10, 15));
+		await remind(localTime(2031, 3, 11, 10));
+		expect(received.length).toBe(1);
+	});
+
+	test("no email when the assignee left it off, but the inbox still has it", async () => {
+		const { due, inbox } = await setup();
+		const issue = await due("Quiet deadline", "2032-03-11");
+		await remind(localTime(2032, 3, 10, 10));
+		expect(received.length).toBe(0);
+		expect(
+			(await inbox()).map(({ type, issueId }) => ({ type, issueId })),
+		).toEqual([{ type: "due_soon", issueId: issue.id }]);
+	});
+
+	test("only open items due today or tomorrow, from the morning on", async () => {
+		const { owner, person, due, inbox, done } = await setup();
+		await person.client.auth.updateNotificationPreferences({
+			due_soon: { email: true },
+		});
+		const today = await due("Due today", "2033-03-10");
+		await due("Due later", "2033-03-12");
+		await due("Already late", "2033-03-09");
+		const finished = await due("Finished", "2033-03-11");
+		await owner.client.issue.update({ id: finished.id, state: done?.id ?? "" });
+
+		await remind(localTime(2033, 3, 10, 7));
+		expect(received.length).toBe(0);
+
+		await remind(localTime(2033, 3, 10, 9));
+		await waitForMail(1);
+		expect(received[0]?.text).toContain('"Due today" is due soon');
+		expect(
+			(await inbox())
+				.filter(({ type }) => type === "due_soon")
+				.map(({ issueId }) => issueId),
+		).toEqual([today.id]);
+	});
+
+	test("a moved due date is reminded about again", async () => {
+		const { owner, person, due } = await setup();
+		await person.client.auth.updateNotificationPreferences({
+			due_soon: { email: true },
+		});
+		const issue = await due("Slipping", "2034-03-11");
+		await remind(localTime(2034, 3, 10, 10));
+		await waitForMail(1);
+
+		await owner.client.issue.update({ id: issue.id, dueDate: "2034-03-12" });
+		await remind(localTime(2034, 3, 11, 10));
+		await waitForMail(2);
 	});
 });
 
