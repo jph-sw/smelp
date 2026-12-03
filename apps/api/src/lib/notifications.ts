@@ -415,8 +415,36 @@ const emailsPerUser = new RateLimiter(20, 60 * 60 * 1000);
 // One at a time, so a burst of events doesn't open a pile of SMTP connections.
 let sending: Promise<unknown> = Promise.resolve();
 
-// A slow or broken mail server never holds up or fails the request that caused
-// the notification, and nothing here throws.
+/**
+ * Emails each recipient who is under the hourly cap, one message at a time.
+ * A slow or broken mail server never holds up or fails the request that caused
+ * the notification, and nothing here throws.
+ */
+export async function emailEach(
+	recipients: Recipient[],
+	write: (recipient: Recipient) => Promise<unknown>,
+) {
+	try {
+		if (!isMailEnabled()) return;
+		const to = recipients.filter(
+			(recipient) => emailsPerUser.consume(recipient.id).allowed,
+		);
+		await Promise.all(
+			to.map(async (recipient) => {
+				const send = sending.then(() => write(recipient));
+				sending = send.catch(() => {});
+				try {
+					await send;
+				} catch (error) {
+					logEmailFailure(error);
+				}
+			}),
+		);
+	} catch (error) {
+		logEmailFailure(error);
+	}
+}
+
 async function emailAbout(
 	recipients: Recipient[],
 	draft: Draft,
@@ -424,33 +452,17 @@ async function emailAbout(
 	actorName: string,
 ) {
 	try {
-		if (!isMailEnabled()) return;
-		const to = recipients.filter(
-			(recipient) => emailsPerUser.consume(recipient.id).allowed,
-		);
-		if (to.length === 0) return;
-
-		const excerpt = await excerptOf(draft, 500);
+		const excerpt = isMailEnabled() ? await excerptOf(draft, 500) : undefined;
 		const summary = describe(draft.type, actorName, draft.title);
-		await Promise.all(
-			to.map(async (recipient) => {
-				const send = sending.then(() =>
-					sendNotificationEmail({
-						to: recipient.email,
-						workspaceId,
-						issueId: draft.issueId,
-						commentId: draft.commentId,
-						summary,
-						actorName,
-						excerpt,
-					}),
-				);
-				sending = send.catch(() => {});
-				try {
-					await send;
-				} catch (error) {
-					logEmailFailure(error);
-				}
+		await emailEach(recipients, (recipient) =>
+			sendNotificationEmail({
+				to: recipient.email,
+				workspaceId,
+				issueId: draft.issueId,
+				commentId: draft.commentId,
+				summary,
+				actorName,
+				excerpt,
 			}),
 		);
 	} catch (error) {
