@@ -123,6 +123,18 @@ describe("exporting", () => {
 		]);
 	});
 
+	test("the whole project downloads as one JSON file", async () => {
+		serve();
+		const { user } = await openBoard("?q=ship");
+		await user.click(screen.getByRole("button", { name: "Export" }));
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Whole project (JSON)" }),
+		);
+		expect(submitted).toEqual([
+			{ action: "/api/projects/WEB/full-export", method: "get", keys: null },
+		]);
+	});
+
 	test("an unfiltered board offers the whole project only", async () => {
 		serve();
 		const { user } = await openBoard();
@@ -133,6 +145,7 @@ describe("exporting", () => {
 			"Work items as CSV",
 			"Work items as JSON",
 			"Work items as Markdown (zip)",
+			"Whole project (JSON)",
 		]);
 	});
 });
