@@ -66,8 +66,8 @@ export function ProjectHeader({
 	workspaceId: string;
 	/** Shows the board/list toggle, on the work items page. */
 	view?: ProjectView;
-	/** Which tab is open: the work items, the cycles or the modules. */
-	section?: "items" | "cycles" | "modules";
+	/** Which tab is open: the work items, the cycles, the modules or the insights. */
+	section?: "items" | "cycles" | "modules" | "insights";
 }) {
 	const { data: project } = useSuspenseQuery(
 		projectQueryOptions({ projectId }),
@@ -129,6 +129,20 @@ export function ProjectHeader({
 					aria-current={section === "modules" ? "page" : undefined}
 				>
 					Modules
+				</Button>
+				<Button
+					render={
+						<Link
+							to="/$id/projects/$projectId/insights"
+							params={{ id: workspaceId, projectId }}
+						/>
+					}
+					size="sm"
+					variant="ghost"
+					className="text-muted-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground"
+					aria-current={section === "insights" ? "page" : undefined}
+				>
+					Insights
 				</Button>
 			</div>
 			{view && (
