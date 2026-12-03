@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { issueBranchName } from "@smelp/web/lib/issue-branch";
+import { version } from "../../../package.json";
 import type { Api } from "./api";
 import { type Config, normalizeUrl } from "./config";
 
@@ -28,6 +29,7 @@ Usage:
   smelp show KEY                An item's details and description
   smelp start KEY               Create or switch to the item's git branch and move it to In Progress
   smelp open KEY                Open the item in your browser
+  smelp --version               Print the CLI's version
 
 Create an API token on your account page in smelp. SMELP_URL and SMELP_TOKEN
 override the saved login.`;
@@ -87,8 +89,14 @@ export async function run(argv: string[], deps: Deps) {
 			description: { type: "string", short: "d" },
 			type: { type: "string", short: "t" },
 			help: { type: "boolean", short: "h" },
+			version: { type: "boolean", short: "v" },
 		},
 	});
+
+	if (command === "--version" || command === "-v" || values.version) {
+		deps.out(`smelp ${version}`);
+		return;
+	}
 
 	if (!command || command === "help" || values.help || command === "--help") {
 		deps.out(USAGE);

@@ -229,3 +229,13 @@ describe("smelp login", () => {
 		await expect(run(["ls"], deps)).rejects.toThrow("Not signed in");
 	});
 });
+
+describe("smelp --version", () => {
+	test("prints the release version without needing a login", async () => {
+		const { version } = await import("../../../package.json");
+		const { deps, output } = setup();
+		deps.config = {};
+		await run(["--version"], deps);
+		expect(output).toEqual([`smelp ${version}`]);
+	});
+});
