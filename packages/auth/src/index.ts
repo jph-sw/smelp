@@ -137,7 +137,6 @@ export class Auth {
 				updatedAt: now,
 				role,
 				image: null,
-				notifyByEmail: 0,
 				emailVerified: emailVerified ? 1 : 0,
 			};
 

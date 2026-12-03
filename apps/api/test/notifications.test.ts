@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -830,20 +832,116 @@ describe("read and unread", () => {
 	});
 });
 
-describe("email preference", () => {
-	test("is off by default and can be turned on and off", async () => {
+describe("preferences", () => {
+	test("start with the inbox on and email off for every kind", async () => {
 		const user = await createUser("prefs");
-		expect((await user.client.auth.me()).user.notifyByEmail).toBe(0);
+		const preferences = await user.client.auth.notificationPreferences();
+		expect(Object.keys(preferences).sort()).toEqual([
+			"assigned",
+			"comment",
+			"mention",
+			"status_changed",
+		]);
+		for (const channels of Object.values(preferences)) {
+			expect(channels).toEqual({ inbox: true, email: false });
+		}
+	});
+
+	test("change only what is passed, and can go back to the default", async () => {
+		const user = await createUser("prefs");
+		const changed = await user.client.auth.updateNotificationPreferences({
+			mention: { email: true },
+			status_changed: { inbox: false },
+		});
+		expect(changed.mention).toEqual({ inbox: true, email: true });
+		expect(changed.status_changed).toEqual({ inbox: false, email: false });
+		expect(changed.comment).toEqual({ inbox: true, email: false });
 
 		await user.client.auth.updateNotificationPreferences({
-			emailNotifications: true,
+			status_changed: { inbox: true },
 		});
-		expect((await user.client.auth.me()).user.notifyByEmail).toBe(1);
+		expect(
+			(await user.client.auth.notificationPreferences()).status_changed,
+		).toEqual({ inbox: true, email: false });
+		const [{ stored }] = (await sql`
+			SELECT COUNT(*) AS stored FROM notification_preference WHERE userId = ${user.id}
+		`) as [{ stored: number }];
+		expect(stored).toBe(1);
+	});
 
-		await user.client.auth.updateNotificationPreferences({
-			emailNotifications: false,
+	test("a kind with the inbox off adds nothing to the inbox", async () => {
+		const quiet = await createUser("quiet");
+		await addMember(WORKSPACE, quiet.id, "member");
+		await addMember(PROJECT, quiet.id, "member");
+		await quiet.client.auth.updateNotificationPreferences({
+			status_changed: { inbox: false },
 		});
-		expect((await user.client.auth.me()).user.notifyByEmail).toBe(0);
+		const issue = await owner.client.issue.create(
+			newIssue("Quiet moves", PROJECT, quiet.id),
+		);
+		await settle();
+		const [assigned] = await forIssue(quiet, issue.id);
+		await quiet.client.notifications.markRead({ id: assigned?.id ?? "" });
+
+		const states = await owner.client.states.find({ projectId: PROJECT });
+		await owner.client.issue.update({
+			id: issue.id,
+			state: states[states.length - 1]?.id ?? "",
+		});
+		await settle();
+		const [after] = await forIssue(quiet, issue.id);
+		expect(after).toMatchObject({ type: "assigned" });
+		expect(after?.readAt).not.toBeNull();
+
+		await owner.client.comments.create({
+			issueId: issue.id,
+			body: `ping ${mention(quiet)}`,
+		});
+		await settle();
+		expect(await forIssue(quiet, issue.id)).toMatchObject([
+			{ type: "mention", readAt: null },
+		]);
+	});
+
+	test("need a signed-in user", async () => {
+		const anonymous = createRouterClient(router, {
+			context: { headers: new Headers(), ip: "198.51.100.22" },
+		});
+		expect(anonymous.auth.notificationPreferences()).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+	});
+});
+
+describe("notification_preferences migration", () => {
+	test("keeps email on for whoever had it on, for every kind", () => {
+		const migration = readdirSync("migrations").find((name) =>
+			name.endsWith("_notification_preferences.sql"),
+		);
+		const db = new Database(":memory:");
+		db.run(
+			"CREATE TABLE auth_user (id TEXT PRIMARY KEY, notifyByEmail INTEGER NOT NULL DEFAULT 0)",
+		);
+		db.run("INSERT INTO auth_user VALUES ('on', 1), ('off', 0)");
+		db.run(readFileSync(`migrations/${migration}`, "utf8"));
+
+		const rows = db
+			.query(
+				"SELECT userId, type, channel, enabled FROM notification_preference ORDER BY type",
+			)
+			.all();
+		expect(rows).toEqual(
+			["assigned", "comment", "mention", "status_changed"].map((type) => ({
+				userId: "on",
+				type,
+				channel: "email",
+				enabled: 1,
+			})),
+		);
+		const columns = db.query("PRAGMA table_info(auth_user)").all() as {
+			name: string;
+		}[];
+		expect(columns.map((column) => column.name)).toEqual(["id"]);
 	});
 });
 

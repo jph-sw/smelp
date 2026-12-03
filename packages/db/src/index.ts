@@ -44,6 +44,7 @@ import type { issue_label, label } from "../types/tables/label";
 import type { schema_migrations } from "../types/tables/migration";
 import type { module } from "../types/tables/module";
 import type { notification } from "../types/tables/notification";
+import type { notification_preference } from "../types/tables/notification_preference";
 import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
 import type { saved_view } from "../types/tables/saved_view";
@@ -252,6 +253,7 @@ export type tables = {
 	state: state;
 	comment: comment;
 	notification: notification;
+	notification_preference: notification_preference;
 	attachment: attachment;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;

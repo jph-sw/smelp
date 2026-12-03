@@ -4,6 +4,10 @@ import type { DomainEvent, DomainEventType } from "@smelp/events";
 import { eventBus } from "@smelp/events";
 import { isMailEnabled, sendNotificationEmail } from "./mail";
 import { mentionedUserIds, plainMentions } from "./mentions";
+import {
+	type NotificationChannel,
+	preferencesOf,
+} from "./notification-preferences";
 import { RateLimiter } from "./rate-limit";
 import { watcherIds } from "./watchers";
 
@@ -97,7 +101,7 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 	],
 };
 
-type Recipient = Pick<tables["auth_user"], "id" | "email" | "notifyByEmail">;
+type Recipient = Pick<tables["auth_user"], "id" | "email">;
 
 // The ones who can read the project, in one query however many are asked about.
 // Needs a place in the workspace as well as in the project, so an instance admin
@@ -108,7 +112,6 @@ async function readers(userIds: string[], projectId: string) {
 		SELECT
 			u.id,
 			u.email,
-			u.notifyByEmail,
 			u.role AS instanceRole,
 			projectMember.role AS projectRole
 		FROM auth_user u
@@ -130,13 +133,7 @@ async function readers(userIds: string[], projectId: string) {
 				(row.projectRole !== null &&
 					roleHasPermission(row.projectRole, "space:read")),
 		)
-		.map(
-			({ id, email, notifyByEmail }): Recipient => ({
-				id,
-				email,
-				notifyByEmail,
-			}),
-		);
+		.map(({ id, email }): Recipient => ({ id, email }));
 }
 
 function describe(type: NotificationType, actorName: string, title: string) {
@@ -189,9 +186,22 @@ async function notify(event: DomainEvent) {
 		if (recipients.length > 0) deliveries.push({ draft, recipients });
 	}
 
+	// Each person picks, per kind of notification, which channels it reaches.
+	const preferences = await preferencesOf(
+		deliveries.flatMap(({ recipients }) => recipients.map(({ id }) => id)),
+	);
+	const wanting = (
+		recipients: Recipient[],
+		type: NotificationType,
+		channel: NotificationChannel,
+	) =>
+		recipients.filter(
+			(recipient) => preferences.get(recipient.id)?.[type][channel],
+		);
+
 	const now = Date.now();
 	const rows = deliveries.flatMap(({ draft, recipients }) =>
-		recipients.map((recipient) => ({
+		wanting(recipients, draft.type, "inbox").map((recipient) => ({
 			id: crypto.randomUUID(),
 			userId: recipient.id,
 			workspaceId: event.workspaceId,
@@ -243,7 +253,8 @@ async function notify(event: DomainEvent) {
 	}
 
 	for (const { draft, recipients } of deliveries) {
-		track(emailAbout(recipients, draft, event, actorName));
+		const to = wanting(recipients, draft.type, "email");
+		if (to.length > 0) track(emailAbout(to, draft, event, actorName));
 	}
 }
 
@@ -265,9 +276,7 @@ async function emailAbout(
 	try {
 		if (!isMailEnabled()) return;
 		const to = recipients.filter(
-			(recipient) =>
-				recipient.notifyByEmail === 1 &&
-				emailsPerUser.consume(recipient.id).allowed,
+			(recipient) => emailsPerUser.consume(recipient.id).allowed,
 		);
 		if (to.length === 0) return;
 
