@@ -64,6 +64,8 @@ export type LabelChange = "name" | "color";
 
 export type DomainEvent =
 	| Event<"issue.created", IssueRef>
+	// A copy names the item it was duplicated from.
+	| Event<"issue.created", IssueRef & { field: "duplicate"; relatedId: string }>
 	| Event<
 			"issue.status_changed",
 			IssueRef & {
