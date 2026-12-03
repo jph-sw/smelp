@@ -246,7 +246,10 @@ export const signInWithPasskey = base
 		)[0];
 		if (!user) throw notRecognized();
 
-		const { session } = await auth.completeSignIn(user);
+		const { session } = await auth.completeSignIn(
+			user,
+			context.headers.get("user-agent"),
+		);
 		setSessionCookie(context.resHeaders, session.authSessionToken);
 		return { user: publicUser(user) };
 	});

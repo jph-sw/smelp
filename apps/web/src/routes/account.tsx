@@ -11,6 +11,7 @@ import {
 	SetPasswordCard,
 } from "#/components/account/password-cards";
 import { ProfileCard } from "#/components/account/profile-card";
+import { SessionsCard } from "#/components/account/sessions-card";
 import { SignInMethodsCard } from "#/components/account/sign-in-methods-card";
 import { TwoFactorCard } from "#/components/account/two-factor-card";
 import { toast } from "#/components/ui/toast";
@@ -77,6 +78,7 @@ function RouteComponent() {
 			{/* Two-factor guards password sign-in, so it needs a password to guard. */}
 			{accounts.hasPassword && <TwoFactorCard />}
 			<PasskeysCard />
+			<SessionsCard />
 			<ApiTokensCard />
 		</div>
 	);

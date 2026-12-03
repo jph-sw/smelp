@@ -72,6 +72,7 @@ export const signUp = base.input(Params).handler(async ({ input, context }) => {
 					},
 				};
 			},
+			context.headers.get("user-agent"),
 		);
 
 		if (user.emailVerified === 0) {

@@ -243,8 +243,12 @@ export async function linkOidcIdentity(options: {
 }
 
 // Makes the session once the sign-in is settled.
-export async function startOidcSession(userId: string, created: boolean) {
-	const session = await auth.createAuthSession(userId);
+export async function startOidcSession(
+	userId: string,
+	created: boolean,
+	userAgent: string | null,
+) {
+	const session = await auth.createAuthSession(userId, userAgent);
 	const users =
 		(await sql`SELECT displayName FROM auth_user WHERE id = ${userId}`) as Pick<
 			tables["auth_user"],

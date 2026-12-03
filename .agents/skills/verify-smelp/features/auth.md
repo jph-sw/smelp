@@ -8,6 +8,7 @@ A person signs in with email and password, gets sent to sign-in when they open t
 - `auth-signin`: correct credentials land on the workspace home.
 - `auth-wrong`: a wrong password shows an error and no session.
 - `auth-signout`: `Sign Out` in the account menu ends the session.
+- `auth-sessions`: `/account` lists the signed-in browsers in `region "Signed-in browsers"`, marks the current one `This browser`, and signs another one out (`button "Sign out <browser>"`) or all others (`button "Sign out all others"`), each behind a confirm `alertdialog`.
 
 ## How to get to it (user POV)
 
@@ -27,6 +28,8 @@ Steps:
 - **Sign in.** Fill `Password` with `seed.account.password` and press `Sign in`. The workspace home loads with `heading "Verify Team"` (level 1) and `region "My work"`.
 - **Sign out.** `getByRole("button", { name: "Account menu" }).click()`. `menu "Account menu"` shows group `vera`, with the menuitems `Account`, `Instance settings` and `Sign Out`. Press `Sign Out`. The sign-in form is back.
 - **Proof.** Screenshots of each state. After sign-out, `page.request.post("/rpc/auth/me", { data: { json: {} } })` no longer returns the account.
+
+- **Signed-in browsers.** Sign a second browser in through the form: `page.context().browser().newContext({ baseURL: base, userAgent })` and its own `newPage()`. Its row in `/account` is named from the user agent, like `Safari on iPhone`. The seeded session was made by the seed script, so it reads `Unknown browser`. After `Sign out`, that second page's `goto("/")` shows the sign-in form. Match row names with `getByText(name, { exact: true })`, since the confirm dialog's title repeats them.
 
 ## Gotchas
 
