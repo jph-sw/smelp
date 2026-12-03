@@ -8,6 +8,7 @@ import { eventBus } from "@smelp/events";
 import type { SQL } from "bun";
 import { type Permission, roleHasPermission } from "./permission";
 
+export * from "./totp";
 export { type Permission, roleHasPermission };
 
 const DUMMY_PASSWORD_HASH = Bun.password.hashSync(crypto.randomUUID(), {
@@ -91,6 +92,25 @@ export class Auth {
 			return null;
 		}
 
+		// The password alone isn't enough: the caller has to collect a code first.
+		if (await this.hasTwoFactor(user.id)) {
+			return { twoFactorRequired: true as const, user };
+		}
+
+		return {
+			twoFactorRequired: false as const,
+			...(await this.completeSignIn(user)),
+		};
+	}
+
+	async hasTwoFactor(userId: string): Promise<boolean> {
+		const rows = await this
+			.sql`SELECT 1 FROM auth_two_factor WHERE userId = ${userId} AND enabledAt IS NOT NULL`;
+		return rows.length > 0;
+	}
+
+	// Issues the session once every factor has been checked.
+	async completeSignIn(user: tables["auth_user"]) {
 		const session = await this.createAuthSession(user.id);
 
 		eventBus.emit({
