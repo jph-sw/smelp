@@ -144,6 +144,110 @@ async function requireAssigneeInProject(
 	}
 }
 
+// What a new item starts with besides its title, logged like updates so the
+// timeline shows where it began.
+async function logInitialFields(
+	issue: tables["issue"],
+	actorId: string,
+	names: { cycle: string | null; module: string | null },
+) {
+	if (issue.parentId) {
+		eventBus.emit({
+			type: "issue.updated",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "parent",
+				oldValue: null,
+				newValue: issue.parentId,
+			},
+		});
+	}
+	// Logged like an update, so the timeline shows who it was assigned to.
+	if (issue.assignee) {
+		eventBus.emit({
+			type: "issue.assigned",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "assignee",
+				oldValue: null,
+				newValue: issue.assignee,
+				oldName: null,
+				newName: await displayNameOf(issue.assignee),
+			},
+		});
+	}
+	if (issue.cycleId) {
+		eventBus.emit({
+			type: "issue.updated",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "cycle",
+				oldValue: null,
+				newValue: names.cycle,
+				oldCycleId: null,
+				newCycleId: issue.cycleId,
+			},
+		});
+	}
+	if (issue.moduleId) {
+		eventBus.emit({
+			type: "issue.updated",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "module",
+				oldValue: null,
+				newValue: names.module,
+			},
+		});
+	}
+	if (issue.dueDate) {
+		eventBus.emit({
+			type: "issue.updated",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "dueDate",
+				oldValue: null,
+				newValue: issue.dueDate,
+			},
+		});
+	}
+	if (issue.estimate !== null) {
+		eventBus.emit({
+			type: "issue.updated",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "estimate",
+				oldValue: null,
+				newValue: pointsText(issue.estimate),
+			},
+		});
+	}
+}
+
 export const findIssue = base
 	.input(v.object({ issueId: v.string() }))
 	.handler(async ({ input, context }) => {
@@ -739,98 +843,130 @@ export const createIssue = base
 			workspaceId: issue.workspaceId,
 			payload: { title: issue.title, projectId: issue.projectId },
 		});
-		if (issue.parentId) {
+		await logInitialFields(issue, caller.userId, {
+			cycle: newCycleName,
+			module: newModuleName,
+		});
+
+		return issue;
+	});
+
+// A copy starts over: it goes to the project's default state, unassigned, outside
+// any cycle, with no due date or sub-items. What describes the work comes along.
+export const duplicateIssue = base
+	.input(v.object({ id: v.string() }))
+	.handler(async ({ input, context }) => {
+		const found = (await sql`SELECT * FROM issue WHERE id = ${input.id}`)[0] as
+			| tables["issue"]
+			| undefined;
+		if (!found) throw new ORPCError("NOT_FOUND");
+		const { caller, project } = await requireProjectPermission(
+			context.headers,
+			found.projectId,
+			"content:write",
+		);
+
+		const { issue, labelNames, newModuleName } = await sql.begin(
+			"IMMEDIATE",
+			async (tx) => {
+				// Read again inside the lock, so the copy matches the item as it is now.
+				const original = (
+					await tx`SELECT * FROM issue WHERE id = ${found.id}`
+				)[0] as tables["issue"] | undefined;
+				if (!original) throw new ORPCError("NOT_FOUND");
+				const [state] = (await tx`
+					SELECT id FROM state WHERE projectId = ${project.id}
+					ORDER BY isDefault DESC, position, id
+					LIMIT 1
+				`) as Pick<tables["state"], "id">[];
+				if (!state) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: "This project has no states to put the copy in.",
+					});
+				}
+				const labels = (await tx`
+					SELECT label.id, label.name FROM issue_label
+					JOIN label ON label.id = issue_label.labelId
+					WHERE issue_label.issueId = ${original.id}
+					ORDER BY label.name COLLATE NOCASE, label.id
+				`) as Pick<tables["label"], "id" | "name">[];
+
+				const [counter] = (await tx`
+					UPDATE project_counter SET lastNumber = lastNumber + 1
+					WHERE projectId = ${project.id}
+					RETURNING lastNumber`) as Pick<
+					tables["project_counter"],
+					"lastNumber"
+				>[];
+				if (!counter) throw new Error(`Project ${project.id} has no counter`);
+				const now = Date.now();
+				const row: tables["issue"] = {
+					id: `${project.id}-${counter.lastNumber}`,
+					title: `Copy of ${original.title}`.slice(0, 120),
+					description: original.description,
+					state: state.id,
+					type: original.type,
+					priority: original.priority,
+					assignee: null,
+					parentId: original.parentId,
+					moduleId: original.moduleId,
+					cycleId: null,
+					dueDate: null,
+					estimate: original.estimate,
+					rank: await rankAtEnd(tx, project.id),
+					workspaceId: project.workspaceId,
+					projectId: project.id,
+					createdAt: now,
+					updatedAt: now,
+					createdBy: caller.userId,
+					updatedBy: caller.userId,
+				};
+				await tx`INSERT INTO issue ${tx(row)}`;
+				if (labels.length > 0) {
+					const links: tables["issue_label"][] = labels.map((label) => ({
+						issueId: row.id,
+						labelId: label.id,
+					}));
+					await tx`INSERT INTO issue_label ${tx(links)}`;
+				}
+				return {
+					issue: row,
+					labelNames: labels.map((label) => label.name),
+					newModuleName: await moduleName(row.moduleId),
+				};
+			},
+		);
+
+		await watch(issue.id, [issue.createdBy]);
+
+		eventBus.emit({
+			type: "issue.created",
+			entityId: issue.id,
+			actorId: caller.userId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "duplicate",
+				relatedId: found.id,
+			},
+		});
+		await logInitialFields(issue, caller.userId, {
+			cycle: null,
+			module: newModuleName,
+		});
+		for (const name of labelNames) {
 			eventBus.emit({
-				type: "issue.updated",
+				type: "issue.label_added",
 				entityId: issue.id,
 				actorId: caller.userId,
 				workspaceId: issue.workspaceId,
 				payload: {
 					title: issue.title,
 					projectId: issue.projectId,
-					field: "parent",
+					field: "label",
 					oldValue: null,
-					newValue: issue.parentId,
-				},
-			});
-		}
-		// Logged like an update, so the timeline shows who it was assigned to.
-		if (issue.assignee) {
-			eventBus.emit({
-				type: "issue.assigned",
-				entityId: issue.id,
-				actorId: caller.userId,
-				workspaceId: issue.workspaceId,
-				payload: {
-					title: issue.title,
-					projectId: issue.projectId,
-					field: "assignee",
-					oldValue: null,
-					newValue: issue.assignee,
-					oldName: null,
-					newName: await displayNameOf(issue.assignee),
-				},
-			});
-		}
-		if (issue.cycleId) {
-			eventBus.emit({
-				type: "issue.updated",
-				entityId: issue.id,
-				actorId: caller.userId,
-				workspaceId: issue.workspaceId,
-				payload: {
-					title: issue.title,
-					projectId: issue.projectId,
-					field: "cycle",
-					oldValue: null,
-					newValue: newCycleName,
-					oldCycleId: null,
-					newCycleId: issue.cycleId,
-				},
-			});
-		}
-		if (issue.moduleId) {
-			eventBus.emit({
-				type: "issue.updated",
-				entityId: issue.id,
-				actorId: caller.userId,
-				workspaceId: issue.workspaceId,
-				payload: {
-					title: issue.title,
-					projectId: issue.projectId,
-					field: "module",
-					oldValue: null,
-					newValue: newModuleName,
-				},
-			});
-		}
-		if (issue.dueDate) {
-			eventBus.emit({
-				type: "issue.updated",
-				entityId: issue.id,
-				actorId: caller.userId,
-				workspaceId: issue.workspaceId,
-				payload: {
-					title: issue.title,
-					projectId: issue.projectId,
-					field: "dueDate",
-					oldValue: null,
-					newValue: issue.dueDate,
-				},
-			});
-		}
-		if (issue.estimate !== null) {
-			eventBus.emit({
-				type: "issue.updated",
-				entityId: issue.id,
-				actorId: caller.userId,
-				workspaceId: issue.workspaceId,
-				payload: {
-					title: issue.title,
-					projectId: issue.projectId,
-					field: "estimate",
-					oldValue: null,
-					newValue: pointsText(issue.estimate),
+					newValue: name,
 				},
 			});
 		}

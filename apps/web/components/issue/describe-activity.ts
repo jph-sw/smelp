@@ -33,7 +33,9 @@ export function describeActivity(
 
 	switch (entry.action) {
 		case "created":
-			return "created this work item";
+			return entry.field === "duplicate"
+				? `duplicated this from ${relatedLabel(entry)}`
+				: "created this work item";
 		case "status_changed":
 			return `moved this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}`;
 		case "assigned":

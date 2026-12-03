@@ -1,4 +1,8 @@
-import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import {
+	Cancel01Icon,
+	Copy01Icon,
+	Delete02Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,7 +10,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { useDebouncedSave } from "#/hooks/use-debounced-save";
 import { invalidateCycles } from "#/lib/data/cycle";
-import { deleteIssue } from "#/lib/data/issue";
+import { deleteIssue, duplicateIssue } from "#/lib/data/issue";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { isOverdue, localDay } from "#/lib/due-date";
@@ -326,6 +330,31 @@ export function IssueProperties({
 		},
 	});
 
+	const { mutate: duplicate, isPending: duplicating } = useMutation({
+		mutationFn: duplicateIssue,
+		onSuccess: async (copy) => {
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: ["issues", issue.projectId],
+				}),
+				...moduleQueryKeys(issue.projectId).map((queryKey) =>
+					queryClient.invalidateQueries({ queryKey }),
+				),
+			]);
+			toast({
+				type: "success",
+				description: `Duplicated ${issue.id} as ${copy.id}.`,
+			});
+			navigate({
+				to: "/$id/browse/$issueId",
+				params: { id: workspaceId, issueId: copy.id },
+			});
+		},
+		onError: (e) => {
+			toastError(e);
+		},
+	});
+
 	return (
 		<div className="flex flex-col">
 			<PropertyGroup title="Status">
@@ -480,39 +509,51 @@ export function IssueProperties({
 					/>
 				</div>
 				{canWrite && (
-					<AlertDialog pendingAnnouncement="Deleting work item">
-						<AlertDialogTrigger
-							render={
-								<Button
-									variant="ghost"
-									size="xs"
-									className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-								/>
-							}
+					<div className="flex shrink-0 items-center gap-1">
+						<Button
+							variant="ghost"
+							size="xs"
+							className="text-muted-foreground"
+							disabled={duplicating}
+							onClick={() => duplicate({ id: issue.id })}
 						>
-							<HugeiconsIcon icon={Delete02Icon} />
-							Delete<span className="sr-only"> work item</span>
-						</AlertDialogTrigger>
-						<AlertDialogContent>
-							<AlertDialogHeader>
-								<AlertDialogTitle>Delete {issue.id}?</AlertDialogTitle>
-								<AlertDialogDescription>
-									This permanently deletes the work item and its comments. This
-									action cannot be undone.
-								</AlertDialogDescription>
-							</AlertDialogHeader>
-							<AlertDialogFooter>
-								<AlertDialogCancel>Cancel</AlertDialogCancel>
-								<AlertDialogAction
-									variant="destructive"
-									// onError already reports the failure.
-									action={() => remove({ id: issue.id }).catch(() => {})}
-								>
-									Delete work item
-								</AlertDialogAction>
-							</AlertDialogFooter>
-						</AlertDialogContent>
-					</AlertDialog>
+							<HugeiconsIcon icon={Copy01Icon} />
+							Duplicate<span className="sr-only"> work item</span>
+						</Button>
+						<AlertDialog pendingAnnouncement="Deleting work item">
+							<AlertDialogTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="xs"
+										className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+									/>
+								}
+							>
+								<HugeiconsIcon icon={Delete02Icon} />
+								Delete<span className="sr-only"> work item</span>
+							</AlertDialogTrigger>
+							<AlertDialogContent>
+								<AlertDialogHeader>
+									<AlertDialogTitle>Delete {issue.id}?</AlertDialogTitle>
+									<AlertDialogDescription>
+										This permanently deletes the work item and its comments.
+										This action cannot be undone.
+									</AlertDialogDescription>
+								</AlertDialogHeader>
+								<AlertDialogFooter>
+									<AlertDialogCancel>Cancel</AlertDialogCancel>
+									<AlertDialogAction
+										variant="destructive"
+										// onError already reports the failure.
+										action={() => remove({ id: issue.id }).catch(() => {})}
+									>
+										Delete work item
+									</AlertDialogAction>
+								</AlertDialogFooter>
+							</AlertDialogContent>
+						</AlertDialog>
+					</div>
 				)}
 			</footer>
 		</div>
