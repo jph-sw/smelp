@@ -313,200 +313,138 @@ export const updateIssue = base
 					: null;
 		if (placement) requireValidPlacement(input.id, placement);
 
-		const oldIssue = (
-			await sql`SELECT * FROM issue WHERE id = ${input.id}`
-		)[0] as tables["issue"] | undefined;
-		if (!oldIssue) throw new ORPCError("NOT_FOUND");
+		const found = (
+			await sql`SELECT projectId FROM issue WHERE id = ${input.id}`
+		)[0] as Pick<tables["issue"], "projectId"> | undefined;
+		if (!found) throw new ORPCError("NOT_FOUND");
 
 		const { project } = await requireProjectPermission(
 			context.headers,
-			oldIssue.projectId,
+			found.projectId,
 			"content:write",
 		);
 
-		const next = {
-			state: input.state ?? oldIssue.state,
-			title: input.title ?? oldIssue.title,
-			description: input.description ?? oldIssue.description,
-			type: input.type ?? oldIssue.type,
-			priority: input.priority ?? oldIssue.priority,
-			assignee:
-				input.assignee === undefined ? oldIssue.assignee : input.assignee,
-			parentId:
-				input.parentId === undefined ? oldIssue.parentId : input.parentId,
-			moduleId:
-				input.moduleId === undefined ? oldIssue.moduleId : input.moduleId,
-			cycleId: input.cycleId === undefined ? oldIssue.cycleId : input.cycleId,
-			dueDate: input.dueDate === undefined ? oldIssue.dueDate : input.dueDate,
-			estimate:
-				input.estimate === undefined ? oldIssue.estimate : input.estimate,
-		};
-
-		const stateChanged = next.state !== oldIssue.state;
-		const titleChanged = next.title !== oldIssue.title;
-		const descriptionChanged = next.description !== oldIssue.description;
-		const typeChanged = next.type !== oldIssue.type;
-		const priorityChanged = next.priority !== oldIssue.priority;
-		const assigneeChanged = next.assignee !== oldIssue.assignee;
-		const parentChanged = next.parentId !== oldIssue.parentId;
-		const moduleChanged = next.moduleId !== oldIssue.moduleId;
-		const cycleChanged = next.cycleId !== oldIssue.cycleId;
-		const dueDateChanged = next.dueDate !== oldIssue.dueDate;
-		const estimateChanged = next.estimate !== oldIssue.estimate;
-
-		if (
-			!stateChanged &&
-			!titleChanged &&
-			!descriptionChanged &&
-			!typeChanged &&
-			!priorityChanged &&
-			!assigneeChanged &&
-			!parentChanged &&
-			!moduleChanged &&
-			!cycleChanged &&
-			!dueDateChanged &&
-			!estimateChanged
-		) {
-			if (!placement) return oldIssue;
-			// Reordering the backlog isn't an edit of the item: nothing is logged, and
-			// the item keeps its last change time.
-			return await sql.begin("IMMEDIATE", async (tx) => {
-				await moveRank(tx, oldIssue, placement);
-				return (
-					(await tx`SELECT * FROM issue WHERE id = ${oldIssue.id}`) as tables["issue"][]
+		// Everything from reading the item to writing it happens under the write lock.
+		// Reading it earlier would let two edits of different fields both merge into
+		// the same old row, and the slower one would put back the other's old value.
+		// Moving an item gives it a new id, so its project can't change under us.
+		const result = await sql.begin("IMMEDIATE", async (tx) => {
+			const oldIssue = (
+				(await tx`SELECT * FROM issue WHERE id = ${input.id}`) as tables["issue"][]
+			)[0];
+			if (!oldIssue) throw new ORPCError("NOT_FOUND");
+			const reread = async () =>
+				(
+					(await tx`SELECT * FROM issue WHERE id = ${input.id}`) as tables["issue"][]
 				)[0] as tables["issue"];
-			});
-		}
 
-		if (parentChanged && next.parentId) {
-			await requireValidParent(next.parentId, project.id, oldIssue.id);
-		}
+			const next = {
+				state: input.state ?? oldIssue.state,
+				title: input.title ?? oldIssue.title,
+				description: input.description ?? oldIssue.description,
+				type: input.type ?? oldIssue.type,
+				priority: input.priority ?? oldIssue.priority,
+				assignee:
+					input.assignee === undefined ? oldIssue.assignee : input.assignee,
+				parentId:
+					input.parentId === undefined ? oldIssue.parentId : input.parentId,
+				moduleId:
+					input.moduleId === undefined ? oldIssue.moduleId : input.moduleId,
+				cycleId: input.cycleId === undefined ? oldIssue.cycleId : input.cycleId,
+				dueDate: input.dueDate === undefined ? oldIssue.dueDate : input.dueDate,
+				estimate:
+					input.estimate === undefined ? oldIssue.estimate : input.estimate,
+			};
 
-		if (moduleChanged && next.moduleId) {
-			await requireModuleInProject(next.moduleId, project.id);
-		}
+			const changed = {
+				state: next.state !== oldIssue.state,
+				title: next.title !== oldIssue.title,
+				description: next.description !== oldIssue.description,
+				type: next.type !== oldIssue.type,
+				priority: next.priority !== oldIssue.priority,
+				assignee: next.assignee !== oldIssue.assignee,
+				parent: next.parentId !== oldIssue.parentId,
+				module: next.moduleId !== oldIssue.moduleId,
+				cycle: next.cycleId !== oldIssue.cycleId,
+				dueDate: next.dueDate !== oldIssue.dueDate,
+				estimate: next.estimate !== oldIssue.estimate,
+			};
 
-		if (cycleChanged && next.cycleId) {
-			await requireCycleInProject(next.cycleId, project.id);
-		}
+			if (!Object.values(changed).some(Boolean)) {
+				// Reordering the backlog isn't an edit of the item: nothing is logged,
+				// and the item keeps its last change time.
+				if (placement) await moveRank(tx, oldIssue, placement);
+				return { oldIssue, issue: await reread(), changed: null };
+			}
 
-		// Read before the write, so the log names what was validated even if the
-		// cycle is renamed or deleted a moment later.
-		const oldCycleName = cycleChanged
-			? await cycleName(oldIssue.cycleId)
-			: null;
-		const newCycleName = cycleChanged ? await cycleName(next.cycleId) : null;
-
-		// The parent checks run again inside this one statement, so a concurrent move or
-		// delete can't slip in between the checks above and the write: the new parent must
-		// still exist in this project and must not have this item among its ancestors.
-		// Only a real parent change is written and checked, so an item whose parent is gone
-		// can still be edited, and an unrelated edit never fails over its parent.
-		// The module is checked the same way: it must still exist in this project.
-		const setParent = parentChanged ? 1 : 0;
-		const setModule = moduleChanged ? 1 : 0;
-		// Same for the cycle: it must still exist in this project when the write happens.
-		const setCycle = cycleChanged ? 1 : 0;
-		const written = await sql.begin("IMMEDIATE", async (tx) => {
-			// Inside the write lock, so another process can't delete the state or remove
-			// the assignee from the project between these checks and the write.
-			if (stateChanged) await requireStateInProject(next.state, project.id);
-			if (assigneeChanged && next.assignee) {
+			// Only a real parent change is checked, so an item whose parent is gone can
+			// still be edited, and an unrelated edit never fails over its parent.
+			if (changed.parent && next.parentId) {
+				await requireValidParent(next.parentId, project.id, oldIssue.id);
+			}
+			if (changed.module && next.moduleId) {
+				await requireModuleInProject(next.moduleId, project.id);
+			}
+			if (changed.cycle && next.cycleId) {
+				await requireCycleInProject(next.cycleId, project.id);
+			}
+			if (changed.state) await requireStateInProject(next.state, project.id);
+			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
 			}
-			if (stateChanged || estimateChanged || cycleChanged) {
-				const current = (await tx`
-					SELECT cycleId FROM issue WHERE id = ${input.id}
-				`) as Pick<tables["issue"], "cycleId">[];
-				await freezeCompleted(
-					tx,
-					current.map((row) => row.cycleId),
-				);
-			}
-			const rows = (await tx`
-			UPDATE issue SET
-				state = ${next.state},
-				title = ${next.title},
-				description = ${next.description},
-				type = ${next.type},
-				priority = ${next.priority},
-				assignee = ${next.assignee},
-				parentId = CASE WHEN ${setParent} = 1 THEN ${next.parentId} ELSE parentId END,
-				moduleId = CASE WHEN ${setModule} = 1 THEN ${next.moduleId} ELSE moduleId END,
-				cycleId = CASE WHEN ${setCycle} = 1 THEN ${next.cycleId} ELSE cycleId END,
-				dueDate = ${next.dueDate},
-				estimate = ${next.estimate},
-				updatedAt = ${Date.now()},
-				updatedBy = ${caller.userId}
-			WHERE id = ${input.id}
-				AND (
-					${setModule} = 0
-					OR ${next.moduleId} IS NULL
-					OR EXISTS (
-						SELECT 1 FROM module
-						WHERE module.id = ${next.moduleId} AND module.projectId = ${project.id}
-					)
-				)
-				AND (
-					${setCycle} = 0
-					OR ${next.cycleId} IS NULL
-					OR EXISTS (
-						SELECT 1 FROM cycle
-						WHERE cycle.id = ${next.cycleId} AND cycle.projectId = ${project.id}
-					)
-				)
-				AND (
-					${setParent} = 0
-					OR ${next.parentId} IS NULL
-					OR (
-						EXISTS (
-							SELECT 1 FROM issue AS p
-							WHERE p.id = ${next.parentId} AND p.projectId = ${project.id}
-						)
-						AND NOT EXISTS (
-							WITH RECURSIVE ancestors(id) AS (
-								SELECT ${next.parentId}
-								UNION
-								SELECT issue.parentId FROM issue
-								JOIN ancestors ON issue.id = ancestors.id
-								WHERE issue.parentId IS NOT NULL
-							)
-							SELECT 1 FROM ancestors WHERE id = ${input.id}
-						)
-					)
-				)
-			RETURNING id
-		`) as { id: string }[];
-			if (rows.length > 0 && placement) {
-				await moveRank(tx, oldIssue, placement);
-			}
-			return rows;
-		});
-		if (written.length === 0) {
-			const stillThere = await sql`SELECT id FROM issue WHERE id = ${input.id}`;
-			if (stillThere.length === 0) throw new ORPCError("NOT_FOUND");
-			if (moduleChanged && next.moduleId) {
-				const moduleStillThere = await sql`
-					SELECT id FROM module WHERE id = ${next.moduleId} AND projectId = ${project.id}
-				`;
-				if (moduleStillThere.length === 0) {
-					throw new ORPCError("BAD_REQUEST", {
-						message: "The module must belong to this project",
-					});
-				}
-			}
-			// Say which check failed, so the message fits what the caller changed.
-			throw new ORPCError("BAD_REQUEST", {
-				message:
-					cycleChanged && !parentChanged
-						? "The cycle must be in the same project"
-						: "The parent must be a work item in the same project, and not below this one",
-			});
-		}
 
-		const issue = (
-			await sql`SELECT * FROM issue WHERE id = ${input.id}`
-		)[0] as tables["issue"];
+			// Read before the write, so the log names the cycles as they were when
+			// the item moved, even if one is renamed or deleted a moment later.
+			const oldCycleName = changed.cycle
+				? await cycleName(oldIssue.cycleId)
+				: null;
+			const newCycleName = changed.cycle ? await cycleName(next.cycleId) : null;
+
+			if (changed.state || changed.estimate || changed.cycle) {
+				await freezeCompleted(tx, [oldIssue.cycleId]);
+			}
+			await tx`
+				UPDATE issue SET
+					state = ${next.state},
+					title = ${next.title},
+					description = ${next.description},
+					type = ${next.type},
+					priority = ${next.priority},
+					assignee = ${next.assignee},
+					parentId = ${next.parentId},
+					moduleId = ${next.moduleId},
+					cycleId = ${next.cycleId},
+					dueDate = ${next.dueDate},
+					estimate = ${next.estimate},
+					updatedAt = ${Date.now()},
+					updatedBy = ${caller.userId}
+				WHERE id = ${input.id}
+			`;
+			if (placement) await moveRank(tx, oldIssue, placement);
+			return {
+				oldIssue,
+				issue: await reread(),
+				changed,
+				oldCycleName,
+				newCycleName,
+			};
+		});
+
+		if (!result.changed) return result.issue;
+		const { oldIssue, issue, oldCycleName, newCycleName } = result;
+		const {
+			state: stateChanged,
+			title: titleChanged,
+			description: descriptionChanged,
+			type: typeChanged,
+			priority: priorityChanged,
+			assignee: assigneeChanged,
+			parent: parentChanged,
+			module: moduleChanged,
+			cycle: cycleChanged,
+			dueDate: dueDateChanged,
+			estimate: estimateChanged,
+		} = result.changed;
 		if (assigneeChanged) await watch(issue.id, [issue.assignee]);
 
 		const event = {
