@@ -41,3 +41,16 @@ export const markAllNotificationsRead = (workspaceId: string) =>
 
 export const markIssueNotificationRead = (issueId: string) =>
 	orpc.notifications.markReadForIssue({ issueId });
+
+export const notificationPreferencesQueryOptions = queryOptions({
+	queryKey: ["notification-preferences"],
+	queryFn: () => orpc.auth.notificationPreferences(),
+});
+
+export type NotificationPreferences = Awaited<
+	ReturnType<typeof orpc.auth.notificationPreferences>
+>;
+
+export const updateNotificationPreferences = (
+	input: Parameters<typeof orpc.auth.updateNotificationPreferences>[0],
+) => orpc.auth.updateNotificationPreferences(input);

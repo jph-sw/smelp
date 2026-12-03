@@ -62,7 +62,7 @@ function RouteComponent() {
 				</Link>
 			</div>
 			{user && <ProfileCard user={user} />}
-			{user && <NotificationsCard user={user} />}
+			{user && <NotificationsCard />}
 			{(accounts.providers.length > 0 || accounts.linkable) && (
 				<SignInMethodsCard accounts={accounts} />
 			)}

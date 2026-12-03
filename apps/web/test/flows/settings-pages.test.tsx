@@ -205,3 +205,64 @@ describe("project settings", () => {
 		).toBeTruthy();
 	});
 });
+
+describe("account notifications", () => {
+	test("email for one kind of notification turns on by itself", async () => {
+		const off = { inbox: true, email: false };
+		serve(
+			{},
+			{
+				"auth/linkedAccounts": () => ({
+					providers: [],
+					linkable: false,
+					hasPassword: true,
+				}),
+				"apiTokens/find": () => [],
+				"auth/notificationPreferences": () => ({
+					mention: off,
+					assigned: off,
+					comment: off,
+					status_changed: off,
+				}),
+				"auth/updateNotificationPreferences": () => ({
+					mention: { inbox: true, email: true },
+					assigned: off,
+					comment: off,
+					status_changed: off,
+				}),
+			},
+		);
+		const { user } = await renderApp("/account");
+		const mentionEmail = await screen.findByRole("switch", {
+			name: "Mentions by email",
+		});
+		await waitFor(() =>
+			expect(mentionEmail.getAttribute("aria-disabled")).not.toBe("true"),
+		);
+		expect(mentionEmail.getAttribute("aria-checked")).toBe("false");
+		expect(
+			screen
+				.getByRole("switch", {
+					name: "State changes on items you watch in the inbox",
+				})
+				.getAttribute("aria-checked"),
+		).toBe("true");
+
+		await user.click(mentionEmail);
+		await waitFor(() =>
+			expect(api.inputsTo("auth/updateNotificationPreferences")).toEqual([
+				{ mention: { email: true } },
+			]),
+		);
+		await waitFor(() =>
+			expect(mentionEmail.getAttribute("aria-checked")).toBe("true"),
+		);
+		expect(
+			screen
+				.getByRole("switch", {
+					name: "State changes on items you watch by email",
+				})
+				.getAttribute("aria-checked"),
+		).toBe("false");
+	});
+});
