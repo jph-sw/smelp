@@ -51,5 +51,17 @@ export type BackupSchedule = Awaited<
 	ReturnType<typeof orpc.instance.backups>
 >["schedule"];
 
+export type BackupFile = Awaited<
+	ReturnType<typeof orpc.instance.backups>
+>["files"][number];
+
 export const updateInstanceBackups = (input: BackupSchedule) =>
 	orpc.instance.updateBackups(input);
+
+export const backUpInstanceNow = () => orpc.instance.backUpNow();
+
+export const backupDownloadUrl = (name: string) =>
+	`/api/instance/backups/${encodeURIComponent(name)}`;
+
+export const backupAttachmentsUrl = (name: string) =>
+	`${backupDownloadUrl(name)}/attachments`;

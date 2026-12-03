@@ -99,6 +99,7 @@ import {
 } from "./routes/github-import";
 import { findProjectInsights } from "./routes/insights";
 import {
+	backUpInstanceNow,
 	createPasswordReset,
 	findInstanceBackups,
 	findInstanceStatus,
@@ -248,6 +249,7 @@ export const router = {
 		resetTwoFactor,
 		backups: findInstanceBackups,
 		updateBackups: updateInstanceBackups,
+		backUpNow: backUpInstanceNow,
 	},
 	auth: {
 		signIn,

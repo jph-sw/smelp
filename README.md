@@ -206,7 +206,9 @@ Your data is a SQLite database, which includes photos, and a folder of attached 
 
 smelp backs itself up every day at 03:00 UTC and keeps the newest 7 scheduled backups, removing older ones only after a new backup succeeds. An instance admin can change this on the instance admin page (`/ceo`): off, every hour, or every day at a chosen hour, and how many to keep. The same page shows when the last backup ran and whether it worked, and a failed backup is also logged. Scheduled backups are named `smelp-scheduled-<time>.sqlite` under `/data/backups`, on the same disk as your data, so copy them elsewhere as shown below.
 
-To take one by hand, which is safe while smelp is running:
+Without shell access, an instance admin can press **Back up now** on `/ceo` and download any backup listed there. The database downloads as one `.sqlite` file, and a backup's attached files as a `.tar` you unpack beside it, which recreates its `.attachments` folder. Backing up from the page is limited to 5 times in 15 minutes.
+
+To take one from the shell, which is also safe while smelp is running:
 
 ```sh
 docker compose exec smelp bun run backup

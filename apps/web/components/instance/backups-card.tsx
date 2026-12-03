@@ -1,5 +1,9 @@
+import { Download01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { formatBytes } from "#/components/issue/attachments";
+import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
 import {
 	Select,
@@ -9,7 +13,11 @@ import {
 	SelectValue,
 } from "#/components/ui/select";
 import {
+	type BackupFile,
 	type BackupSchedule,
+	backUpInstanceNow,
+	backupAttachmentsUrl,
+	backupDownloadUrl,
 	instanceBackupsQueryOptions,
 	updateInstanceBackups,
 } from "#/lib/data/instance";
@@ -74,12 +82,73 @@ function Choice({
 	);
 }
 
+function BackupList({ files }: { files: BackupFile[] }) {
+	if (files.length === 0) return null;
+	return (
+		<ul aria-label="Backups" className="space-y-1">
+			{files.map((file) => (
+				<li
+					key={file.name}
+					className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border bg-background px-2 py-1 text-sm"
+				>
+					<a
+						href={backupDownloadUrl(file.name)}
+						download={file.name}
+						className="flex min-w-0 items-center gap-2 hover:underline"
+					>
+						<HugeiconsIcon
+							icon={Download01Icon}
+							className="size-4 shrink-0 text-muted-foreground"
+						/>
+						<span className="[overflow-wrap:anywhere]">{file.name}</span>
+					</a>
+					<span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+						{file.attachments > 0 && (
+							<a
+								href={backupAttachmentsUrl(file.name)}
+								download={`${file.name}.attachments.tar`}
+								aria-label={`Attachments of ${file.name}`}
+								className="hover:underline"
+							>
+								{file.attachments === 1
+									? "1 attachment"
+									: `${file.attachments} attachments`}
+							</a>
+						)}
+						<span>{formatBytes(file.bytes)}</span>
+						<span>{formatTime(file.at)}</span>
+					</span>
+				</li>
+			))}
+		</ul>
+	);
+}
+
 export function BackupsCard() {
 	const queryClient = useQueryClient();
 	const {
-		data: { schedule, last },
+		data: { schedule, last, files },
 	} = useSuspenseQuery(instanceBackupsQueryOptions);
 	const [saving, setSaving] = useState(false);
+	const [backingUp, setBackingUp] = useState(false);
+
+	const backUpNow = async () => {
+		setBackingUp(true);
+		try {
+			queryClient.setQueryData(
+				instanceBackupsQueryOptions.queryKey,
+				await backUpInstanceNow(),
+			);
+		} catch (e) {
+			toastError(e);
+			// A failed backup is still recorded as the last one.
+			await queryClient.invalidateQueries({
+				queryKey: instanceBackupsQueryOptions.queryKey,
+			});
+		} finally {
+			setBackingUp(false);
+		}
+	};
 
 	const change = async (changes: Partial<BackupSchedule>) => {
 		setSaving(true);
@@ -148,13 +217,29 @@ export function BackupsCard() {
 						The time is in {schedule.timeZone}.
 					</p>
 				)}
-				<p className="text-sm" role="status">
-					{!last
-						? "No backup has been taken yet."
-						: last.ok
-							? `Last backup ${formatTime(last.at)}: ${last.file}`
-							: `Last backup failed ${formatTime(last.at)}: ${last.error}`}
-				</p>
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<p className="text-sm" role="status">
+						{!last
+							? "No backup has been taken yet."
+							: last.ok
+								? `Last backup ${formatTime(last.at)}: ${last.file}`
+								: `Last backup failed ${formatTime(last.at)}: ${last.error}`}
+					</p>
+					<Button
+						variant="outline"
+						disabled={backingUp}
+						onClick={() => backUpNow()}
+					>
+						{backingUp ? "Backing up…" : "Back up now"}
+					</Button>
+				</div>
+				<BackupList files={files} />
+				{files.some((file) => file.attachments > 0) && (
+					<p className="text-xs text-muted-foreground">
+						Attached files download separately, as a tar. To restore, unpack it
+						beside the database file.
+					</p>
+				)}
 			</CardContent>
 		</Card>
 	);
