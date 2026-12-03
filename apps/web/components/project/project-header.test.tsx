@@ -83,3 +83,20 @@ describe("ProjectHeader tabs", () => {
 		expect(currentTabs()).toEqual([tab]);
 	});
 });
+
+describe("ProjectHeader project name", () => {
+	test.each([
+		"/team/projects/WEB",
+		"/team/projects/WEB?view=list",
+		"/team/projects/WEB/cycles",
+		"/team/projects/WEB/cycles/c1",
+		"/team/projects/WEB/modules",
+		"/team/projects/WEB/timeline",
+		"/team/projects/WEB/insights",
+	])("on %s the project-name link is not current", async (path) => {
+		await renderAt(path);
+		expect(
+			screen.getByRole("link", { name: "Web" }).hasAttribute("aria-current"),
+		).toBe(false);
+	});
+});
