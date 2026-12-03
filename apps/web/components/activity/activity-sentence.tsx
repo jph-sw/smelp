@@ -88,6 +88,7 @@ const GROUP_LABELS: Record<string, string> = {
 const PROJECT_CHANGE_WORDS: Record<string, string> = {
 	boardOpensOnCurrentCycle: "board default cycle",
 	defaultAssignee: "default assignee",
+	anonymousIntake: "reports from visitors",
 };
 
 function listWords(words: string[]) {

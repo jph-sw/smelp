@@ -18,10 +18,23 @@ export const intakeReportsQueryOptions = ({
 		queryFn: () => orpc.intake.find({ projectId }),
 	});
 
+// A visitor's form needs a token from when it opened. Fetched afresh on each open.
+export const reportFormQueryOptions = ({ projectId }: { projectId: string }) =>
+	queryOptions({
+		queryKey: ["intake-form", projectId],
+		queryFn: () => orpc.intake.open({ projectId }),
+		staleTime: Number.POSITIVE_INFINITY,
+		gcTime: 0,
+	});
+
 export function useSubmitReport(projectId: string) {
 	return useMutation({
-		mutationFn: (input: { title: string; description: string }) =>
-			orpc.intake.submit({ projectId, ...input }),
+		mutationFn: (input: {
+			title: string;
+			description: string;
+			formToken?: string;
+			website?: string;
+		}) => orpc.intake.submit({ projectId, ...input }),
 		onError: (e) => toastError(e, "Couldn't send the report."),
 	});
 }

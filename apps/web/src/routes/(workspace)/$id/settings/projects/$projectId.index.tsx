@@ -285,8 +285,12 @@ function IntakeCard({
 }) {
 	const queryClient = useQueryClient();
 	const { mutate, isPending } = useMutation({
-		mutationFn: (intake: boolean) =>
-			updateProject({ projectId: project.id, intake }),
+		mutationFn: (
+			change: Pick<
+				Parameters<typeof updateProject>[0],
+				"intake" | "anonymousIntake"
+			>,
+		) => updateProject({ projectId: project.id, ...change }),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: ["project", project.id] }),
 		onError: (error) => toastError(error),
@@ -294,7 +298,7 @@ function IntakeCard({
 
 	return (
 		<Card>
-			<CardContent>
+			<CardContent className="flex flex-col gap-6">
 				<Field className="w-full flex-row items-center justify-between gap-4">
 					<div>
 						<h3 className="text-sm font-semibold">
@@ -309,9 +313,27 @@ function IntakeCard({
 					<Switch
 						checked={project.intake === 1}
 						disabled={disabled || isPending}
-						onCheckedChange={(on) => mutate(on)}
+						onCheckedChange={(on) => mutate({ intake: on })}
 					/>
 				</Field>
+				{project.intake === 1 && (
+					<Field className="w-full flex-row items-center justify-between gap-4">
+						<div>
+							<h3 className="text-sm font-semibold">
+								<FieldLabel>Take reports from visitors too</FieldLabel>
+							</h3>
+							<p className="text-card-foreground/70">
+								Visitors who aren't signed in can send a report too, while the
+								project is open to them. Each address may send a few an hour.
+							</p>
+						</div>
+						<Switch
+							checked={project.anonymousIntake === 1}
+							disabled={disabled || isPending}
+							onCheckedChange={(on) => mutate({ anonymousIntake: on })}
+						/>
+					</Field>
+				)}
 			</CardContent>
 		</Card>
 	);
