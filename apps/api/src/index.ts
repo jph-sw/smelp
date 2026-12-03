@@ -33,6 +33,7 @@ import {
 } from "./lib/security-headers";
 import { version } from "./lib/version";
 import { createWebAppHandler } from "./lib/web-app";
+import { startWebhookDelivery } from "./lib/webhooks";
 import { handler } from "./router";
 import { oidcCallback, oidcStart } from "./routes/auth/oidc";
 
@@ -42,6 +43,7 @@ const utils = new Utils();
 await migrator.up();
 logMailStatus();
 logOidcStatus();
+startWebhookDelivery();
 sweepAttachments()
 	.then((removed) => {
 		if (removed > 0) {

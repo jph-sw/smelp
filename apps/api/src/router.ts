@@ -6,6 +6,7 @@ import {
 	SimpleCsrfProtectionHandlerPlugin,
 } from "@orpc/server/plugins";
 import "./lib/notifications";
+import "./lib/webhooks";
 import { logRequestError } from "./lib/request-errors";
 import { setSecurityHeaders } from "./lib/security-headers";
 import { findIssueActivity } from "./routes/activity";
@@ -176,6 +177,15 @@ import {
 import { findStates } from "./routes/states";
 import { findWatchers, setWatching } from "./routes/watchers";
 import {
+	createWebhook,
+	deleteWebhook,
+	findWebhookDeliveries,
+	findWebhooks,
+	redeliverWebhook,
+	regenerateWebhookSecret,
+	updateWebhook,
+} from "./routes/webhook";
+import {
 	createWorkspace,
 	deleteWorkspace,
 	findWorkspace,
@@ -328,6 +338,15 @@ export const router = {
 	},
 	githubRefs: {
 		find: findGithubRefs,
+	},
+	webhooks: {
+		find: findWebhooks,
+		create: createWebhook,
+		update: updateWebhook,
+		regenerateSecret: regenerateWebhookSecret,
+		delete: deleteWebhook,
+		deliveries: findWebhookDeliveries,
+		redeliver: redeliverWebhook,
 	},
 	modules: {
 		find: findModules,
