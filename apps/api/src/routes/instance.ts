@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { requireInstanceAdmin } from "../lib/access";
+import { listBackups } from "../lib/backup-downloads";
 import { useSecureCookies } from "../lib/cookies";
 import { isTimeZone } from "../lib/email-digest";
 import { markEmailVerified } from "../lib/email-verification";
@@ -18,10 +19,12 @@ import {
 	sendPasswordResetEmail,
 } from "../lib/mail";
 import { createPasswordResetLink } from "../lib/password-reset";
+import { enforceRateLimit, RateLimiter } from "../lib/rate-limit";
 import {
 	backupSchedule,
 	changeBackupSchedule,
 	lastBackup,
+	takeBackup,
 } from "../lib/scheduled-backups";
 import { removeTwoFactor } from "../lib/two-factor";
 import { version } from "../lib/version";
@@ -166,13 +169,33 @@ export const sendTestEmail = base.handler(async ({ context }) => {
 	return { to: admin.email };
 });
 
-// The schedule, and how the last backup went, scheduled or not.
+const backupsState = async () => ({
+	schedule: await backupSchedule(),
+	last: (await lastBackup()) ?? null,
+	files: listBackups(),
+});
+
+// The schedule, how the last backup went, scheduled or not, and the backups on disk.
 export const findInstanceBackups = base.handler(async ({ context }) => {
 	await requireInstanceAdmin(context.headers);
-	return {
-		schedule: await backupSchedule(),
-		last: (await lastBackup()) ?? null,
-	};
+	return backupsState();
+});
+
+// Each backup copies the whole database and blocks the server while it does, so
+// even admins get only a few in a row.
+const backupsByHand = new RateLimiter(5, 15 * 60 * 1000);
+
+// Kept until deleted by hand: only scheduled backups are pruned.
+export const backUpInstanceNow = base.handler(async ({ context }) => {
+	await requireInstanceAdmin(context.headers);
+	enforceRateLimit(backupsByHand, "instance");
+	const result = await takeBackup();
+	if (!result.ok) {
+		throw new ORPCError("INTERNAL_SERVER_ERROR", {
+			message: `The backup failed: ${result.error}`,
+		});
+	}
+	return backupsState();
 });
 
 export const updateInstanceBackups = base
@@ -190,8 +213,6 @@ export const updateInstanceBackups = base
 	)
 	.handler(async ({ input, context }) => {
 		await requireInstanceAdmin(context.headers);
-		return {
-			schedule: await changeBackupSchedule(input),
-			last: (await lastBackup()) ?? null,
-		};
+		await changeBackupSchedule(input);
+		return backupsState();
 	});

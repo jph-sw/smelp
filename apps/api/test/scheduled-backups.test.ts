@@ -180,6 +180,7 @@ describe("the backups setting", () => {
 		expect(await admin.instance.backups()).toEqual({
 			schedule: { frequency: "daily", hour: 3, timeZone: "UTC", keep: 7 },
 			last: null,
+			files: [],
 		});
 		const schedule = {
 			frequency: "hourly" as const,

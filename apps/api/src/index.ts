@@ -13,6 +13,10 @@ import {
 } from "./lib/attachments";
 import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
+import {
+	backupAttachmentsResponse,
+	backupDownloadResponse,
+} from "./lib/backup-downloads";
 import { calendarFeedResponse } from "./lib/calendar-feed";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
 import { startEmailDigests } from "./lib/email-digest";
@@ -161,6 +165,10 @@ const server = Bun.serve({
 				request.params.projectId,
 				request.params.format,
 			),
+		"/api/instance/backups/:name": (request) =>
+			backupDownloadResponse(request, request.params.name),
+		"/api/instance/backups/:name/attachments": (request) =>
+			backupAttachmentsResponse(request, request.params.name),
 		"/api/project-backgrounds/:projectId": (request) =>
 			projectBackgroundResponse(request.headers, request.params.projectId),
 		"/ics/:file": (request) =>
