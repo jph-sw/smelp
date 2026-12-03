@@ -2,7 +2,13 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
-export type Config = { url: string; token: string };
+// A browser login also keeps what renews its hour-long token.
+export type Config = {
+	url: string;
+	token: string;
+	refreshToken?: string;
+	clientId?: string;
+};
 
 export function configPath(env: Record<string, string | undefined>) {
 	const base = env.XDG_CONFIG_HOME || path.join(homedir(), ".config");
@@ -30,10 +36,12 @@ export async function loadConfig(
 	env: Record<string, string | undefined>,
 ): Promise<Partial<Config>> {
 	const saved = await readFile(configPath(env));
-	return {
-		url: env.SMELP_URL ? normalizeUrl(env.SMELP_URL) : saved.url,
-		token: env.SMELP_TOKEN || saved.token,
-	};
+	const url = env.SMELP_URL ? normalizeUrl(env.SMELP_URL) : saved.url;
+	// A saved refresh token renews only the saved login, on the saved address.
+	if (env.SMELP_TOKEN || url !== saved.url) {
+		return { url, token: env.SMELP_TOKEN || saved.token };
+	}
+	return saved;
 }
 
 // The file holds a secret, so only its owner may read it.

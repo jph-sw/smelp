@@ -83,6 +83,12 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 		},
 		removeConfig: async () => {},
 		readToken: async () => "smelp_new\n",
+		interactive: false,
+		browserLogin: async () => ({
+			token: "smelp_oauth",
+			refreshToken: "smelpr_refresh",
+			clientId: "client-1",
+		}),
 		git:
 			overrides.git ??
 			((args) => {
@@ -221,6 +227,31 @@ describe("smelp login", () => {
 		await run(["login", "--url", "https://smelp.test/"], deps);
 		expect(saved).toEqual([{ url: "https://smelp.test", token: "smelp_new" }]);
 		expect(output[0]).toContain("as vera");
+	});
+
+	test("signs in through the browser at a terminal", async () => {
+		const { deps, saved } = setup();
+		deps.config = {};
+		deps.interactive = true;
+		await run(["login", "--url", "https://smelp.test"], deps);
+		expect(saved).toEqual([
+			{
+				url: "https://smelp.test",
+				token: "smelp_oauth",
+				refreshToken: "smelpr_refresh",
+				clientId: "client-1",
+			},
+		]);
+	});
+
+	test("--token asks for an API token even at a terminal", async () => {
+		const { deps, saved } = setup();
+		deps.interactive = true;
+		deps.browserLogin = () => {
+			throw new Error("should not open the browser");
+		};
+		await run(["login", "--token"], deps);
+		expect(saved).toEqual([{ url: "https://smelp.test", token: "smelp_new" }]);
 	});
 
 	test("commands need a login", async () => {

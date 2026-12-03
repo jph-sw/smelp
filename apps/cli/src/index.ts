@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/client";
 import { createApi } from "./api";
 import { CliError, run } from "./commands";
 import { loadConfig, removeConfig, saveConfig } from "./config";
+import { browserLogin } from "./oauth";
 
 const env = process.env;
 
@@ -59,7 +60,7 @@ function messageOf(error: unknown) {
 	if (error instanceof CliError) return error.message;
 	if (error instanceof ORPCError) {
 		if (error.code === "UNAUTHORIZED") {
-			return "smelp refused the token. Run `smelp login` with a current API token.";
+			return "smelp refused the login. Run `smelp login` again.";
 		}
 		if (error.code === "NOT_FOUND") return "Not found, or you can't see it.";
 		if (error.code === "FORBIDDEN") return "You aren't allowed to do that.";
@@ -75,10 +76,14 @@ function messageOf(error: unknown) {
 try {
 	await run(process.argv.slice(2), {
 		config: await loadConfig(env),
-		api: createApi,
+		api: (config) =>
+			createApi(config, { onRefresh: (renewed) => saveConfig(env, renewed) }),
 		saveConfig: (config) => saveConfig(env, config),
 		removeConfig: () => removeConfig(env),
 		readToken,
+		interactive: process.stdin.isTTY === true,
+		browserLogin: (url) =>
+			browserLogin(url, { openUrl, out: (text) => console.log(text) }),
 		git,
 		openUrl,
 		out: (text) => console.log(text),

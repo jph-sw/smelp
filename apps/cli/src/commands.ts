@@ -3,6 +3,7 @@ import { issueBranchName } from "@smelp/web/lib/issue-branch";
 import { version } from "../../../package.json";
 import type { Api } from "./api";
 import { type Config, normalizeUrl } from "./config";
+import type { OAuthTokens } from "./oauth";
 
 export class CliError extends Error {}
 
@@ -14,6 +15,9 @@ export type Deps = {
 	saveConfig: (config: Config) => Promise<string>;
 	removeConfig: () => Promise<void>;
 	readToken: () => Promise<string>;
+	/** Whether stdin is a terminal, so a person can sign in through the browser. */
+	interactive: boolean;
+	browserLogin: (url: string) => Promise<OAuthTokens>;
 	git: (args: string[]) => GitResult;
 	openUrl: (url: string) => void;
 	out: (text: string) => void;
@@ -22,8 +26,10 @@ export type Deps = {
 export const USAGE = `smelp: work smelp items from the terminal
 
 Usage:
-  smelp login --url <url>       Save the smelp address and an API token (read from stdin)
-  smelp logout                  Forget the saved token
+  smelp login --url <url>       Sign in through your browser
+  smelp login --url <url> --token
+                                Sign in with an API token instead (prompted, or read from stdin)
+  smelp logout                  Forget the saved login
   smelp ls [PROJECT] [--all]    Your open items, or a project's (--all adds done and cancelled)
   smelp new PROJECT <title> [--description <text>] [--type task|bug|story|epic]
   smelp show KEY                An item's details and description
@@ -31,8 +37,8 @@ Usage:
   smelp open KEY                Open the item in your browser
   smelp --version               Print the CLI's version
 
-Create an API token on your account page in smelp. SMELP_URL and SMELP_TOKEN
-override the saved login.`;
+A piped token is read from stdin without --token. Create API tokens on your
+account page in smelp. SMELP_URL and SMELP_TOKEN override the saved login.`;
 
 const ISSUE_TYPES = ["task", "bug", "story", "epic"] as const;
 type IssueType = (typeof ISSUE_TYPES)[number];
@@ -88,6 +94,7 @@ export async function run(argv: string[], deps: Deps) {
 			all: { type: "boolean" },
 			description: { type: "string", short: "d" },
 			type: { type: "string", short: "t" },
+			token: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 			version: { type: "boolean", short: "v" },
 		},
@@ -103,7 +110,7 @@ export async function run(argv: string[], deps: Deps) {
 		return;
 	}
 
-	if (command === "login") return login(deps, values.url);
+	if (command === "login") return login(deps, values.url, values.token);
 	if (command === "logout") {
 		await deps.removeConfig();
 		deps.out("Signed out. The token still works until you revoke it in smelp.");
@@ -130,25 +137,37 @@ export async function run(argv: string[], deps: Deps) {
 			"Not signed in. Run `smelp login --url <your smelp>` or set SMELP_URL and SMELP_TOKEN.",
 		);
 	}
-	await handler({ api: deps.api({ url, token }), url, deps });
+	await handler({ api: deps.api({ ...deps.config, url, token }), url, deps });
 }
 
 type Context = { api: Api; url: string; deps: Deps };
 
-async function login(deps: Deps, urlOption: string | undefined) {
+async function login(
+	deps: Deps,
+	urlOption: string | undefined,
+	useToken: boolean | undefined,
+) {
 	const rawUrl = urlOption ?? deps.config.url;
 	if (!rawUrl)
 		throw new CliError("Pass the smelp address: smelp login --url <url>");
 	const url = normalizeUrl(rawUrl);
+	const config: Config =
+		useToken || !deps.interactive
+			? { url, token: await apiToken(deps) }
+			: { url, ...(await deps.browserLogin(url)) };
+	const { user } = await deps.api(config).auth.me();
+	const file = await deps.saveConfig(config);
+	deps.out(`Signed in to ${url} as ${user.displayName}. Saved to ${file}.`);
+}
+
+async function apiToken(deps: Deps) {
 	const token = (await deps.readToken()).trim();
 	if (!token.startsWith("smelp_")) {
 		throw new CliError(
 			"That isn't a smelp API token. Create one on your account page; it starts with smelp_.",
 		);
 	}
-	const { user } = await deps.api({ url, token }).auth.me();
-	const file = await deps.saveConfig({ url, token });
-	deps.out(`Signed in to ${url} as ${user.displayName}. Saved to ${file}.`);
+	return token;
 }
 
 const itemUrl = (url: string, workspaceId: string, key: string) =>
