@@ -1,0 +1,281 @@
+import { ORPCError } from "@orpc/server";
+import { DB, type tables } from "@smelp/db";
+import { requireProjectPermission } from "./access";
+import { appUrl } from "./app-url";
+import { csvRow, inertCsvText } from "./csv";
+import { readBody } from "./read-body";
+
+const sql = new DB().sqlite;
+
+export const EXPORT_FORMATS = ["csv", "json"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+// Rows are read and written a page at a time, so a big project never sits in memory whole.
+const PAGE_SIZE = 500;
+// Room for about a hundred thousand keys, the most a filtered export can ask for.
+const MAX_KEYS_BYTES = 2 * 1024 * 1024;
+
+type Row = Pick<
+	tables["issue"],
+	| "id"
+	| "title"
+	| "description"
+	| "type"
+	| "priority"
+	| "parentId"
+	| "estimate"
+	| "dueDate"
+	| "createdAt"
+	| "updatedAt"
+	| "rank"
+> & {
+	stateName: string;
+	stateGroup: string;
+	assigneeName: string | null;
+	createdByName: string | null;
+	cycleName: string | null;
+	moduleName: string | null;
+	labelNames: string | null;
+};
+
+export type ExportedItem = {
+	key: string;
+	title: string;
+	type: string;
+	state: string;
+	stateGroup: string;
+	priority: string;
+	assignee: string | null;
+	parent: string | null;
+	labels: string[];
+	cycle: string | null;
+	module: string | null;
+	estimate: number | null;
+	dueDate: string | null;
+	createdAt: string;
+	updatedAt: string;
+	createdBy: string | null;
+	url: string;
+	description: string;
+};
+
+const CSV_COLUMNS = [
+	"Key",
+	"Title",
+	"Type",
+	"State",
+	"State group",
+	"Priority",
+	"Assignee",
+	"Parent",
+	"Labels",
+	"Cycle",
+	"Module",
+	"Estimate",
+	"Due date",
+	"Created",
+	"Updated",
+	"Created by",
+	"URL",
+	"Description",
+];
+
+function csvLine(item: ExportedItem) {
+	const text = (value: string | null) =>
+		value === null ? null : inertCsvText(value);
+	return csvRow([
+		item.key,
+		text(item.title),
+		item.type,
+		text(item.state),
+		item.stateGroup,
+		item.priority,
+		text(item.assignee),
+		item.parent,
+		text(item.labels.join("; ")),
+		text(item.cycle),
+		text(item.module),
+		item.estimate,
+		item.dueDate,
+		item.createdAt,
+		item.updatedAt,
+		text(item.createdBy),
+		item.url,
+		text(item.description),
+	]);
+}
+
+// Label names are joined with a control character no name can hold, then split again.
+const LABEL_SEPARATOR = "\u001f";
+
+async function pageOf(projectId: string, after: Row | undefined) {
+	const cursor = after
+		? sql`AND (issue.rank, issue.id) > (${after.rank}, ${after.id})`
+		: sql``;
+	return (await sql`
+		SELECT
+			issue.id, issue.title, issue.description, issue.type, issue.priority,
+			issue.parentId, issue.estimate, issue.dueDate, issue.createdAt,
+			issue.updatedAt, issue.rank,
+			state.name AS stateName,
+			state."group" AS stateGroup,
+			assignee.displayName AS assigneeName,
+			creator.displayName AS createdByName,
+			cycle.name AS cycleName,
+			module.name AS moduleName,
+			(
+				SELECT group_concat(name, ${LABEL_SEPARATOR}) FROM (
+					SELECT label.name FROM issue_label
+					JOIN label ON label.id = issue_label.labelId
+					WHERE issue_label.issueId = issue.id
+					ORDER BY label.name COLLATE NOCASE, label.id
+				)
+			) AS labelNames
+		FROM issue
+		JOIN state ON state.id = issue.state
+		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
+		LEFT JOIN auth_user creator ON creator.id = issue.createdBy
+		LEFT JOIN cycle ON cycle.id = issue.cycleId
+		LEFT JOIN module ON module.id = issue.moduleId
+		WHERE issue.projectId = ${projectId}
+			${cursor}
+		ORDER BY issue.rank, issue.id
+		LIMIT ${PAGE_SIZE}
+	`) as Row[];
+}
+
+const toItem =
+	(baseUrl: string, workspaceId: string) =>
+	(row: Row): ExportedItem => ({
+		key: row.id,
+		title: row.title,
+		type: row.type,
+		state: row.stateName,
+		stateGroup: row.stateGroup,
+		priority: row.priority,
+		assignee: row.assigneeName,
+		parent: row.parentId,
+		labels: row.labelNames ? row.labelNames.split(LABEL_SEPARATOR) : [],
+		cycle: row.cycleName,
+		module: row.moduleName,
+		estimate: row.estimate,
+		dueDate: row.dueDate,
+		createdAt: new Date(row.createdAt).toISOString(),
+		updatedAt: new Date(row.updatedAt).toISOString(),
+		createdBy: row.createdByName,
+		url: `${baseUrl}/${encodeURIComponent(workspaceId)}/browse/${encodeURIComponent(row.id)}`,
+		description: row.description,
+	});
+
+/** The project's items in backlog order, a page at a time, optionally only the given keys. */
+function exportStream(
+	project: tables["project"],
+	format: ExportFormat,
+	baseUrl: string,
+	keys: Set<string> | null,
+) {
+	const encoder = new TextEncoder();
+	const item = toItem(baseUrl, project.workspaceId);
+	let last: Row | undefined;
+	let started = false;
+	let written = 0;
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			let text = "";
+			if (!started) {
+				started = true;
+				// The byte order mark tells Excel the file is UTF-8.
+				text = format === "csv" ? `﻿${csvRow(CSV_COLUMNS)}` : "[";
+			}
+			const rows = await pageOf(project.id, last);
+			last = rows.at(-1);
+			for (const row of rows) {
+				if (keys && !keys.has(row.id)) continue;
+				if (format === "csv") {
+					text += csvLine(item(row));
+				} else {
+					text += `${written === 0 ? "\n" : ",\n"}${JSON.stringify(item(row))}`;
+				}
+				written += 1;
+			}
+			if (rows.length < PAGE_SIZE) {
+				if (format === "json") text += written === 0 ? "]\n" : "\n]\n";
+				controller.enqueue(encoder.encode(text));
+				controller.close();
+				return;
+			}
+			controller.enqueue(encoder.encode(text));
+		},
+	});
+}
+
+const fail = (status: number, message: string) =>
+	new Response(message, { status });
+
+// A filtered export names its items in a form field, separated by whitespace or commas.
+async function requestedKeys(request: Request) {
+	const site = request.headers.get("sec-fetch-site");
+	if (site && site !== "same-origin" && site !== "none") {
+		return fail(403, "Exports must come from the smelp web app");
+	}
+	const body = await readBody(request, MAX_KEYS_BYTES);
+	if (body === null) return fail(413, "Too many work items asked for");
+	const keys = new URLSearchParams(body.toString("utf8")).get("keys") ?? "";
+	return new Set(keys.split(/[\s,]+/).filter(Boolean));
+}
+
+/**
+ * GET exports every item of the project. POST exports only the items named in a
+ * `keys` form field, which is how the board downloads what its filters show.
+ * Anyone who can read the project can export it, the same as reading its board.
+ */
+export async function projectExportResponse(
+	request: Request,
+	projectId: string,
+	format: string,
+) {
+	try {
+		if (request.method !== "GET" && request.method !== "POST") {
+			return fail(405, "Method not allowed");
+		}
+		if (!(EXPORT_FORMATS as readonly string[]).includes(format)) {
+			return fail(404, "Not found");
+		}
+		const { project } = await requireProjectPermission(
+			request.headers,
+			projectId,
+			"space:read",
+			{ public: true },
+		);
+
+		let keys: Set<string> | null = null;
+		if (request.method === "POST") {
+			const requested = await requestedKeys(request);
+			if (requested instanceof Response) return requested;
+			keys = requested;
+		}
+
+		const exportFormat = format as ExportFormat;
+		const fileName = `${project.id}-work-items.${exportFormat}`.replace(
+			/[^\w.-]/g,
+			"_",
+		);
+		return new Response(
+			exportStream(project, exportFormat, appUrl(request), keys),
+			{
+				headers: {
+					"Content-Type":
+						exportFormat === "csv"
+							? "text/csv; charset=utf-8"
+							: "application/json; charset=utf-8",
+					"Content-Disposition": `attachment; filename="${fileName}"`,
+					"X-Content-Type-Options": "nosniff",
+					"Content-Security-Policy": "default-src 'none'; sandbox",
+				},
+			},
+		);
+	} catch (error) {
+		if (error instanceof ORPCError) return fail(error.status, error.message);
+		throw error;
+	}
+}

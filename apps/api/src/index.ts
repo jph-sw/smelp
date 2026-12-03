@@ -14,6 +14,7 @@ import {
 import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
+import { projectExportResponse } from "./lib/export";
 import { githubWebhookResponse } from "./lib/github-webhook";
 import { statusResponse } from "./lib/health";
 import { liveResponse } from "./lib/live";
@@ -139,6 +140,12 @@ const server = Bun.serve({
 			avatarResponse(request.headers, request.params.userId),
 		"/api/github/webhook/:connectionId": (request) =>
 			githubWebhookResponse(request, request.params.connectionId),
+		"/api/projects/:projectId/export/:format": (request) =>
+			projectExportResponse(
+				request,
+				request.params.projectId,
+				request.params.format,
+			),
 		"/api/project-backgrounds/:projectId": (request) =>
 			projectBackgroundResponse(request.headers, request.params.projectId),
 	}),
