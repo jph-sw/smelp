@@ -157,6 +157,7 @@ export const findProjectInsights = base
 		const items = (await sql`
 			SELECT id, state, createdAt, assignee, estimate FROM issue
 			WHERE projectId = ${input.projectId} AND type != 'epic'
+				AND deletedAt IS NULL
 		`) as (FlowItem & Pick<tables["issue"], "assignee" | "estimate">)[];
 
 		// Only items done now can have been done in the period.
@@ -220,7 +221,7 @@ export const findProjectInsights = base
 				? []
 				: ((await sql`
 						SELECT id, title, createdAt FROM issue
-						WHERE id IN ${sql([...blockedSince.keys()])}
+						WHERE id IN ${sql([...blockedSince.keys()])} AND deletedAt IS NULL
 						ORDER BY createdAt, id
 						LIMIT ${BLOCKED_LIMIT}
 					`) as Pick<tables["issue"], "id" | "title" | "createdAt">[]);

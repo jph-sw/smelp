@@ -78,7 +78,7 @@ async function loadModules(
 		LEFT JOIN auth_space_member lead_member
 			ON lead_member.spaceId = project.spaceId AND lead_member.userId = module.leadId
 		LEFT JOIN auth_user lead ON lead.id = module.leadId
-		LEFT JOIN issue ON issue.moduleId = module.id
+		LEFT JOIN issue ON issue.moduleId = module.id AND issue.deletedAt IS NULL
 		LEFT JOIN state ON state.id = issue.state
 		WHERE module.projectId = ${projectId}
 			AND (${moduleId} IS NULL OR module.id = ${moduleId})
@@ -339,7 +339,8 @@ export const deleteModule = base
 		// The work items stay, without a module, rather than pointing at one that's gone.
 		const result = await sql.begin(async (tx) => {
 			const items = (await tx`
-				SELECT id, title FROM issue WHERE moduleId = ${old.id}
+				SELECT id, title FROM issue
+				WHERE moduleId = ${old.id} AND deletedAt IS NULL
 			`) as Pick<tables["issue"], "id" | "title">[];
 			await tx`
 				UPDATE issue SET

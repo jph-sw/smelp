@@ -6,8 +6,10 @@ import type { ReactNode } from "react";
 import {
 	type BulkChange,
 	bulkDeleteIssues,
+	bulkRestoreIssues,
 	bulkUpdateIssues,
 	invalidateItemChange,
+	invalidateRestored,
 	issuesQueryOptions,
 } from "#/lib/data/issue";
 import type { Label } from "#/lib/data/label";
@@ -121,10 +123,23 @@ export function BulkActionBar({
 		onSettled: refresh,
 	});
 	const remove = useMutation({
-		mutationFn: () => bulkDeleteIssues({ projectId, ids: selected }),
-		onSuccess: ({ deleted }) => {
+		mutationFn: (ids: string[]) => bulkDeleteIssues({ projectId, ids }),
+		onSuccess: ({ deleted }, ids) => {
 			onClear();
-			toast({ type: "success", description: `Deleted ${items(deleted)}.` });
+			toast({
+				type: "success",
+				description: `Moved ${items(deleted)} to the trash.`,
+				action: {
+					label: "Undo",
+					onAction: () => {
+						bulkRestoreIssues({ projectId, ids })
+							.then(() =>
+								invalidateRestored(queryClient, { projectId, issueIds: ids }),
+							)
+							.catch((error) => toastError(error));
+					},
+				},
+			});
 		},
 		onError: (error) =>
 			toastError(error, "Couldn't delete the work items. Please try again."),
@@ -232,8 +247,9 @@ export function BulkActionBar({
 					<AlertDialogHeader>
 						<AlertDialogTitle>Delete {items(count)}?</AlertDialogTitle>
 						<AlertDialogDescription>
-							This permanently deletes them with their comments. Their sub-items
-							stay, as top-level items. This action cannot be undone.
+							They go to the project's trash with their comments and files, and
+							can be restored from there for 30 days. Their sub-items stay, as
+							top-level items.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -241,7 +257,7 @@ export function BulkActionBar({
 						<AlertDialogAction
 							variant="destructive"
 							// onError already reports the failure.
-							action={() => remove.mutateAsync().catch(() => {})}
+							action={() => remove.mutateAsync(selected).catch(() => {})}
 						>
 							Delete
 						</AlertDialogAction>

@@ -23,6 +23,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"issue.status_changed",
 	"issue.assigned",
 	"issue.deleted",
+	"issue.restored",
 	"issue.moved",
 	"issue.label_added",
 	"issue.label_removed",

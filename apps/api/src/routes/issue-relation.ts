@@ -49,9 +49,9 @@ function kindFrom(
 }
 
 async function findIssueOrThrow(issueId: string) {
-	const issue = (await sql`SELECT * FROM issue WHERE id = ${issueId}`)[0] as
-		| tables["issue"]
-		| undefined;
+	const issue = (
+		await sql`SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL`
+	)[0] as tables["issue"] | undefined;
 	if (!issue) throw new ORPCError("NOT_FOUND");
 	return issue;
 }
@@ -105,6 +105,7 @@ export const findIssueRelations = base
 			FROM issue_relation r
 			JOIN issue other ON other.id =
 				CASE WHEN r.sourceId = ${issue.id} THEN r.targetId ELSE r.sourceId END
+				AND other.deletedAt IS NULL
 			JOIN project ON project.id = other.projectId
 			JOIN state ON state.id = other.state
 			WHERE r.sourceId = ${issue.id} OR r.targetId = ${issue.id}
@@ -166,7 +167,7 @@ export const addIssueRelation = base
 		// Another workspace's item and one the caller can't read both look like a
 		// missing item, so the error can't be used to probe for private items.
 		const related = (
-			await sql`SELECT * FROM issue WHERE id = ${input.relatedId}`
+			await sql`SELECT * FROM issue WHERE id = ${input.relatedId} AND deletedAt IS NULL`
 		)[0] as tables["issue"] | undefined;
 		if (!related || related.workspaceId !== issue.workspaceId) {
 			throw new ORPCError("NOT_FOUND");

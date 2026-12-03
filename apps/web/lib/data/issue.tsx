@@ -180,6 +180,39 @@ export const invalidateProjectRollups = (
 export const deleteIssue = ({ id }: { id: string }) =>
 	orpc.issue.delete({ id });
 
+// A project's deleted items, newest first. Only people who can edit the
+// project can read them.
+export const trashQueryOptions = ({ projectId }: { projectId: string }) =>
+	queryOptions({
+		queryKey: ["trash", projectId],
+		queryFn: () => allPages(orpc.issue.findTrashed, { projectId }),
+	});
+
+export type TrashedIssue = Awaited<
+	ReturnType<typeof orpc.issue.findTrashed>
+>["items"][number];
+
+export const restoreIssue = ({ id }: { id: string }) =>
+	orpc.issue.restore({ id });
+
+export const bulkRestoreIssues = (input: {
+	projectId: string;
+	ids: string[];
+}) => orpc.issues.bulkRestore(input);
+
+// Back from the trash, an item shows on the board, in My work, in its cycle's
+// and module's progress, on its own page and in the trash list.
+export const invalidateRestored = (
+	queryClient: QueryClient,
+	{ projectId, issueIds }: { projectId: string; issueIds: string[] },
+) =>
+	Promise.all([
+		queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
+		queryClient.invalidateQueries({ queryKey: ["trash", projectId] }),
+		invalidateProjectRollups(queryClient, projectId),
+		...issueIds.map((issueId) => invalidateItemPages(queryClient, issueId)),
+	]);
+
 export const duplicateIssue = ({ id }: { id: string }) =>
 	orpc.issue.duplicate({ id });
 

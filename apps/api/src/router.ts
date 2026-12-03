@@ -155,6 +155,11 @@ import {
 	updateIssueTemplate,
 } from "./routes/issue-template";
 import {
+	bulkRestoreIssues,
+	findTrashedIssues,
+	restoreIssue,
+} from "./routes/issue-trash";
+import {
 	findChildIssues,
 	findIssues,
 	findIssuesByIds,
@@ -377,6 +382,8 @@ export const router = {
 		delete: deleteIssue,
 		duplicate: duplicateIssue,
 		move: moveIssue,
+		restore: restoreIssue,
+		findTrashed: findTrashedIssues,
 		watchers: findWatchers,
 		setWatching,
 		addWatcher,
@@ -397,6 +404,7 @@ export const router = {
 		resolveKeys: resolveIssueKeys,
 		bulkUpdate: bulkUpdateIssues,
 		bulkDelete: bulkDeleteIssues,
+		bulkRestore: bulkRestoreIssues,
 	},
 	githubImport: {
 		fetch: fetchGithubImport,

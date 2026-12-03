@@ -108,6 +108,7 @@ export async function feedEvents(userId: string, base: string) {
 		FROM issue
 		JOIN project ON project.id = issue.projectId
 		WHERE issue.dueDate IS NOT NULL
+			AND issue.deletedAt IS NULL
 			AND project.archivedAt IS NULL
 			AND (
 				issue.assignee = ${userId}

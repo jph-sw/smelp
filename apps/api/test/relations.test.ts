@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB, queryCount } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { purgeTrash } = await import("../src/lib/trash");
 const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
@@ -247,7 +248,7 @@ describe("issue relations", () => {
 		);
 	});
 
-	test("deleting an item removes its relations", async () => {
+	test("deleting an item hides its relations, and emptying the trash removes them", async () => {
 		const a = await createIssue(owner, WORKSPACE, ALPHA, "Keeper");
 		const b = await createIssue(owner, WORKSPACE, ALPHA, "Goner");
 		await owner.client.issueRelations.add({
@@ -257,6 +258,11 @@ describe("issue relations", () => {
 		});
 		await owner.client.issue.delete({ id: b });
 		expect(await relationsOf(owner, a)).toEqual([]);
+		await owner.client.issue.restore({ id: b });
+		expect(await relationsOf(owner, a)).toHaveLength(1);
+
+		await owner.client.issue.delete({ id: b });
+		await purgeTrash(Date.now() + 31 * 24 * 60 * 60 * 1000);
 		const rows = await sql`
 			SELECT id FROM issue_relation WHERE sourceId = ${b} OR targetId = ${b}
 		`;

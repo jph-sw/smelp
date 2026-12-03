@@ -57,7 +57,7 @@ export const deleteAttachment = base
 		if (!attachment) throw new ORPCError("NOT_FOUND");
 
 		const issue = (
-			await sql`SELECT * FROM issue WHERE id = ${attachment.issueId}`
+			await sql`SELECT * FROM issue WHERE id = ${attachment.issueId} AND deletedAt IS NULL`
 		)[0] as tables["issue"] | undefined;
 		if (!issue) throw new ORPCError("NOT_FOUND");
 

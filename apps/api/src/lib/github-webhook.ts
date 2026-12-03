@@ -62,6 +62,7 @@ async function unlinkPullRequest(
 		SELECT r.id, i.id AS issueId, i.workspaceId, i.projectId, i.title
 		FROM issue_github_ref r JOIN issue i ON i.id = r.issueId
 		WHERE i.projectId = ${projectId} AND r.repo = ${delivery.repo}
+			AND i.deletedAt IS NULL
 			AND r.kind = 'pull_request' AND r.ref = ${ref.ref}
 	`) as (LinkedIssue & { issueId: string })[];
 
@@ -119,6 +120,7 @@ async function linkRefs(
 		const issues = (await sql`
 			SELECT id, workspaceId, projectId, title FROM issue
 			WHERE projectId = ${projectId} AND id IN ${sql(chunk)}
+				AND deletedAt IS NULL
 		`) as LinkedIssue[];
 		for (const issue of issues) issueById.set(issue.id, issue);
 	}

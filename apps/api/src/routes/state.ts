@@ -225,10 +225,16 @@ export const deleteState = base
 					updatedAt = ${Date.now()},
 					updatedBy = ${caller.userId}
 				WHERE state = ${state.id}
-				RETURNING id, title
-			`) as Pick<tables["issue"], "id" | "title">[];
+				RETURNING id, title, deletedAt
+			`) as Pick<tables["issue"], "id" | "title" | "deletedAt">[];
 				await tx`DELETE FROM state WHERE id = ${state.id}`;
-				return { state, target, moved };
+				// Items in the trash move too, so they can come back, but only items
+				// on the board are announced.
+				return {
+					state,
+					target,
+					moved: moved.filter((item) => item.deletedAt === null),
+				};
 			},
 		);
 

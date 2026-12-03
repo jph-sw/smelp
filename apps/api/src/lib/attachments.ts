@@ -220,9 +220,9 @@ export async function uploadAttachment(request: Request, ip: string) {
 		if (!issueId) return fail(400, "Missing work item");
 		// Before the lookup, so a visitor can't tell which work items exist.
 		await requireUser(request.headers);
-		const issue = (await sql`SELECT * FROM issue WHERE id = ${issueId}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const issue = (
+			await sql`SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!issue) return fail(404, "Work item not found");
 		const { caller } = await requireProjectPermission(
 			request.headers,

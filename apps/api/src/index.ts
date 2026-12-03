@@ -40,6 +40,7 @@ import {
 	setSecurityHeaders,
 	withSecurityHeaders,
 } from "./lib/security-headers";
+import { startTrashPurge } from "./lib/trash";
 import { version } from "./lib/version";
 import { createWebAppHandler } from "./lib/web-app";
 import { startWebhookDelivery } from "./lib/webhooks";
@@ -55,6 +56,7 @@ logOidcStatus();
 startWebhookDelivery();
 startEmailDigests();
 startDueReminders();
+startTrashPurge();
 startScheduledBackups();
 sweepAttachments()
 	.then((removed) => {

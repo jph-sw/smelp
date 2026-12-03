@@ -27,9 +27,9 @@ export const moveIssue = base
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
 
-		const found = (await sql`SELECT * FROM issue WHERE id = ${input.id}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const found = (
+			await sql`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!found) throw new ORPCError("NOT_FOUND");
 		if (found.projectId === input.projectId) {
 			throw new ORPCError("BAD_REQUEST", {
@@ -57,7 +57,7 @@ export const moveIssue = base
 		const moved = await sql.begin("IMMEDIATE", async (tx) => {
 			// Read again under the write lock, so the move works from what's there now.
 			const [old] = (await tx`
-				SELECT * FROM issue WHERE id = ${input.id}
+				SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL
 			`) as tables["issue"][];
 			if (!old) throw new ORPCError("NOT_FOUND");
 			if (old.projectId !== found.projectId) {
@@ -112,7 +112,8 @@ export const moveIssue = base
 			await tx`INSERT INTO issue ${tx(row)}`;
 
 			const children = (await tx`
-				SELECT id, title FROM issue WHERE parentId = ${old.id}
+				SELECT id, title FROM issue
+				WHERE parentId = ${old.id} AND deletedAt IS NULL
 			`) as Pick<tables["issue"], "id" | "title">[];
 			await tx`
 				UPDATE issue SET parentId = NULL, updatedAt = ${now}, updatedBy = ${caller.userId}

@@ -179,7 +179,7 @@ export const deleteLabel = base
 			const items = (await tx`
 				SELECT issue.id, issue.title FROM issue_label
 				JOIN issue ON issue.id = issue_label.issueId
-				WHERE issue_label.labelId = ${old.id}
+				WHERE issue_label.labelId = ${old.id} AND issue.deletedAt IS NULL
 			`) as Pick<tables["issue"], "id" | "title">[];
 			const deleted =
 				await tx`DELETE FROM label WHERE id = ${old.id} RETURNING id`;
@@ -223,9 +223,9 @@ export const setIssueLabels = base
 	)
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
-		const found = (await sql`SELECT * FROM issue WHERE id = ${input.id}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const found = (
+			await sql`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!found) throw new ORPCError("NOT_FOUND");
 		await requireProjectPermission(
 			context.headers,
@@ -238,7 +238,7 @@ export const setIssueLabels = base
 		// in between can't leave a label from somewhere else on the item.
 		const change = await sql.begin(async (tx) => {
 			const issue = (
-				await tx`SELECT id, title, projectId FROM issue WHERE id = ${found.id}`
+				await tx`SELECT id, title, projectId FROM issue WHERE id = ${found.id} AND deletedAt IS NULL`
 			)[0] as Pick<tables["issue"], "id" | "title" | "projectId"> | undefined;
 			if (!issue) throw new ORPCError("NOT_FOUND");
 

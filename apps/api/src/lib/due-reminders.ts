@@ -38,6 +38,7 @@ async function remind(now: number) {
 		JOIN project p ON p.id = i.projectId
 		LEFT JOIN due_reminder r ON r.issueId = i.id AND r.userId = i.assignee
 		WHERE i.assignee IS NOT NULL
+			AND i.deletedAt IS NULL
 			AND i.dueDate IN (${today}, ${tomorrow})
 			AND s."group" NOT IN ('completed', 'cancelled')
 			AND p.archivedAt IS NULL

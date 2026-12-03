@@ -8,10 +8,6 @@ import {
 	requireProjectPermission,
 	requireUser,
 } from "../lib/access";
-import {
-	attachmentKeysOfIssue,
-	removeAttachmentFiles,
-} from "../lib/attachments";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
@@ -79,7 +75,7 @@ async function requireValidParent(
 		});
 	}
 	const parent = (
-		await sql`SELECT id, projectId, parentId FROM issue WHERE id = ${parentId}`
+		await sql`SELECT id, projectId, parentId FROM issue WHERE id = ${parentId} AND deletedAt IS NULL`
 	)[0] as Pick<tables["issue"], "id" | "projectId" | "parentId"> | undefined;
 	if (!parent || parent.projectId !== projectId) {
 		throw new ORPCError("BAD_REQUEST", {
@@ -315,7 +311,7 @@ export const updateIssue = base
 		if (placement) requireValidPlacement(input.id, placement);
 
 		const found = (
-			await sql`SELECT projectId FROM issue WHERE id = ${input.id}`
+			await sql`SELECT projectId FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`
 		)[0] as Pick<tables["issue"], "projectId"> | undefined;
 		if (!found) throw new ORPCError("NOT_FOUND");
 
@@ -331,12 +327,12 @@ export const updateIssue = base
 		// Moving an item gives it a new id, so its project can't change under us.
 		const result = await sql.begin("IMMEDIATE", async (tx) => {
 			const oldIssue = (
-				(await tx`SELECT * FROM issue WHERE id = ${input.id}`) as tables["issue"][]
+				(await tx`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`) as tables["issue"][]
 			)[0];
 			if (!oldIssue) throw new ORPCError("NOT_FOUND");
 			const reread = async () =>
 				(
-					(await tx`SELECT * FROM issue WHERE id = ${input.id}`) as tables["issue"][]
+					(await tx`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`) as tables["issue"][]
 				)[0] as tables["issue"];
 
 			const next = {
@@ -612,9 +608,9 @@ export const deleteIssue = base
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
 
-		const issue = (await sql`SELECT * FROM issue WHERE id = ${input.id}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const issue = (
+			await sql`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!issue) throw new ORPCError("NOT_FOUND");
 
 		await requireProjectPermission(
@@ -623,30 +619,36 @@ export const deleteIssue = base
 			"content:write",
 		);
 
-		// Sub-items stay, as top-level items, rather than pointing at something gone.
-		const { detached, files } = await sql.begin("IMMEDIATE", async (tx) => {
-			const files = await attachmentKeysOfIssue(tx, issue.id);
+		// The item goes to the trash with its comments, links and files, so it can be
+		// restored. Sub-items stay, as top-level items, rather than pointing at
+		// something that's gone from the board.
+		const detached = await sql.begin("IMMEDIATE", async (tx) => {
 			const current = (await tx`
-				SELECT cycleId FROM issue WHERE id = ${issue.id}
+				SELECT cycleId FROM issue WHERE id = ${issue.id} AND deletedAt IS NULL
 			`) as Pick<tables["issue"], "cycleId">[];
+			if (current.length === 0) throw new ORPCError("NOT_FOUND");
 			await freezeCompleted(
 				tx,
 				current.map((row) => row.cycleId),
 			);
 			const children = (await tx`
-				SELECT id, title FROM issue WHERE parentId = ${issue.id}
+				SELECT id, title FROM issue
+				WHERE parentId = ${issue.id} AND deletedAt IS NULL
 			`) as Pick<tables["issue"], "id" | "title">[];
+			const now = Date.now();
 			await tx`
 				UPDATE issue SET
 					parentId = NULL,
-					updatedAt = ${Date.now()},
+					updatedAt = ${now},
 					updatedBy = ${caller.userId}
 				WHERE parentId = ${issue.id}
 			`;
-			await tx`DELETE FROM issue WHERE id = ${issue.id}`;
-			return { detached: children, files };
+			await tx`
+				UPDATE issue SET deletedAt = ${now}, deletedBy = ${caller.userId}
+				WHERE id = ${issue.id}
+			`;
+			return children;
 		});
-		await removeAttachmentFiles(files);
 		for (const child of detached) {
 			eventBus.emit({
 				type: "issue.updated",
@@ -718,6 +720,8 @@ export const createIssue = base
 			updatedAt: Date.now(),
 			createdBy: caller.userId,
 			updatedBy: caller.userId,
+			deletedAt: null,
+			deletedBy: null,
 		};
 
 		let issue: tables["issue"];
@@ -806,9 +810,9 @@ export const createIssue = base
 export const duplicateIssue = base
 	.input(v.object({ id: v.string() }))
 	.handler(async ({ input, context }) => {
-		const found = (await sql`SELECT * FROM issue WHERE id = ${input.id}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const found = (
+			await sql`SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!found) throw new ORPCError("NOT_FOUND");
 		const { caller, project } = await requireProjectPermission(
 			context.headers,
@@ -821,7 +825,7 @@ export const duplicateIssue = base
 			async (tx) => {
 				// Read again inside the lock, so the copy matches the item as it is now.
 				const original = (
-					await tx`SELECT * FROM issue WHERE id = ${found.id}`
+					await tx`SELECT * FROM issue WHERE id = ${found.id} AND deletedAt IS NULL`
 				)[0] as tables["issue"] | undefined;
 				if (!original) throw new ORPCError("NOT_FOUND");
 				const [state] = (await tx`
@@ -870,6 +874,8 @@ export const duplicateIssue = base
 					updatedAt: now,
 					createdBy: caller.userId,
 					updatedBy: caller.userId,
+					deletedAt: null,
+					deletedBy: null,
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
 				if (labels.length > 0) {

@@ -48,6 +48,7 @@ export const findIssueActivity = base
 			LEFT JOIN auth_user ON auth_user.id = activity_logs.actorId
 			LEFT JOIN issue related
 				ON related.id = json_extract(activity_logs.metadata, '$.relatedId')
+				AND related.deletedAt IS NULL
 			WHERE activity_logs.entityType = 'issue'
 				AND activity_logs.entityId = ${issue.id}
 			ORDER BY activity_logs.createdAt ASC, activity_logs.rowid ASC

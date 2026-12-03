@@ -25,7 +25,11 @@ export type InboxItem = tables["notification"] & {
 // items at once. The item must still exist and be readable by the person asking.
 function readable(userId: string, isInstanceAdmin: boolean) {
 	return sql`
-		EXISTS (
+		NOT EXISTS (
+			SELECT 1 FROM issue i
+			WHERE i.id = notification.issueId AND i.deletedAt IS NOT NULL
+		)
+		AND EXISTS (
 			SELECT 1 FROM project p
 			WHERE p.id = notification.projectId
 				AND (

@@ -141,6 +141,8 @@ function describe(event: StoredEvent): Pick<ChatMessage, "action" | "detail"> {
 		}
 		case "issue.deleted":
 			return { action: "deleted", detail: "" };
+		case "issue.restored":
+			return { action: "restored", detail: "from the trash" };
 		case "issue.moved":
 			return { action: "moved", detail: `here from ${text(p.oldValue)}` };
 		case "issue.label_added":
