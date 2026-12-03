@@ -151,6 +151,10 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 				to: row.field && FIELDS_WITH_VALUE.has(row.field) ? row.newValue : null,
 			};
 			break;
+		case "issue.moved":
+			// The item's old and new keys.
+			details = { from: row.oldValue, to: row.newValue };
+			break;
 		case "issue.relation_added":
 		case "issue.relation_removed":
 			details = {

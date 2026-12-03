@@ -284,8 +284,8 @@ function createServer(api: Api, appUrl: string) {
 			children,
 		] = await Promise.all([
 			projectContext(issue.projectId),
-			allPages(api.comments.find, { issueId: key }),
-			api.issueRelations.find({ issueId: key }),
+			allPages(api.comments.find, { issueId: issue.id }),
+			api.issueRelations.find({ issueId: issue.id }),
 			api.labels.find({ projectId: issue.projectId }),
 			issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
 			issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
@@ -976,6 +976,29 @@ function createServer(api: Api, appUrl: string) {
 	);
 
 	server.registerTool(
+		"move_work_item",
+		{
+			description:
+				"Move a work item to another project in the same workspace. It gets a new key from that project, and its old key keeps finding it. Comments, activity, links, attachments and related items come along. It lands in the state of the same kind, keeps only labels the target has by the same name, and leaves its cycle, module and parent behind. Its sub-items stay where they are, as top-level items. An assignee or watcher who isn't a member of the target project is dropped.",
+			inputSchema: {
+				key: Key,
+				project: ProjectKey.describe(
+					'The key of the project to move it to, like "ABC"',
+				),
+			},
+		},
+		({ key, project }) =>
+			respond(async () => {
+				const issue = await api.issue.find({ issueId: key });
+				const moved = await api.issue.move({
+					id: issue.id,
+					projectId: project,
+				});
+				return workItem(moved.id);
+			}),
+	);
+
+	server.registerTool(
 		"add_comment",
 		{
 			description:
@@ -984,8 +1007,17 @@ function createServer(api: Api, appUrl: string) {
 		},
 		({ key, body }) =>
 			respond(async () => {
-				const comment = await api.comments.create({ issueId: key, body });
-				return { key, createdAt: date(comment.createdAt), body: comment.body };
+				// Finding it first follows the key of an item that moved.
+				const issue = await api.issue.find({ issueId: key });
+				const comment = await api.comments.create({
+					issueId: issue.id,
+					body,
+				});
+				return {
+					key: issue.id,
+					createdAt: date(comment.createdAt),
+					body: comment.body,
+				};
 			}),
 	);
 

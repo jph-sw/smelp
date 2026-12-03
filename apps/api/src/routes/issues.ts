@@ -10,6 +10,7 @@ import {
 	resolveViewer,
 } from "../lib/access";
 import { Day } from "../lib/day";
+import { movedIssueIds } from "../lib/issue-redirect";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
 import { base } from "../orpc";
@@ -399,7 +400,11 @@ export const searchIssues = base
 
 		const pattern = `%${escapeLike(query)}%`;
 		const match = ftsQuery(query);
-		const isKey = sql`lower(issue.id) = lower(${query})`;
+		// A moved item's old key finds it too.
+		const isKey = sql`(lower(issue.id) = lower(${query})
+			OR issue.id IN (
+				SELECT issueId FROM issue_key_redirect WHERE lower(oldId) = lower(${query})
+			))`;
 		const titleLike = sql`issue.title LIKE ${pattern} ESCAPE '!'`;
 		// bm25 weighs a word in the title ten times one in a comment. Lower is better.
 		const hits = match
@@ -494,7 +499,9 @@ export const resolveIssueKeys = base
 		const viewer = await resolveViewer(context.headers);
 		if (input.keys.length === 0) return [];
 
-		const rows = (await sql`
+		// An old key of a moved item links to it too, under the key in the text.
+		const moved = await movedIssueIds(input.keys);
+		const found = (await sql`
 			SELECT
 				issue.id,
 				issue.title,
@@ -504,8 +511,13 @@ export const resolveIssueKeys = base
 				state.color AS stateColor
 			FROM issue
 			JOIN state ON state.id = issue.state
-			WHERE issue.id IN ${sql(input.keys)}
+			WHERE issue.id IN ${sql([...new Set([...input.keys, ...moved.values()])])}
 		`) as (WorkItemKeyLink & Pick<tables["issue"], "projectId">)[];
+		const byId = new Map(found.map((row) => [row.id, row]));
+		const rows = input.keys.flatMap((key) => {
+			const row = byId.get(moved.get(key) ?? key);
+			return row ? [{ ...row, id: key }] : [];
+		});
 
 		const readable = await readableProjectIds(
 			viewer,

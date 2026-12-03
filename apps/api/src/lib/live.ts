@@ -75,6 +75,14 @@ eventBus.onAny(async (event) => {
 	await Promise.resolve();
 	await notificationsIdle();
 	await deliver(live);
+	// A moved item also leaves its old project's board, and its old key's page.
+	if (event.type === "issue.moved") {
+		await deliver({
+			...live,
+			projectId: event.payload.oldProjectId,
+			itemIds: [event.payload.oldValue],
+		});
+	}
 });
 
 export function openLiveStreamCount() {

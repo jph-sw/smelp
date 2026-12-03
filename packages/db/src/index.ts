@@ -36,6 +36,7 @@ import {
 	ISSUE_TYPES,
 	type issue,
 } from "../types/tables/issue";
+import type { issue_key_redirect } from "../types/tables/issue_key_redirect";
 import type { issue_link } from "../types/tables/issue_link";
 import type { issue_relation } from "../types/tables/issue_relation";
 import type { issue_watcher } from "../types/tables/issue_watcher";
@@ -247,6 +248,7 @@ export type tables = {
 	issue: issue;
 	issue_relation: issue_relation;
 	issue_watcher: issue_watcher;
+	issue_key_redirect: issue_key_redirect;
 	state: state;
 	comment: comment;
 	notification: notification;

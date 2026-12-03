@@ -178,6 +178,9 @@ export const deleteIssue = ({ id }: { id: string }) =>
 export const duplicateIssue = ({ id }: { id: string }) =>
 	orpc.issue.duplicate({ id });
 
+export const moveIssue = (input: { id: string; projectId: string }) =>
+	orpc.issue.move(input);
+
 export const linksQueryOptions = ({ issueId }: { issueId: string }) =>
 	queryOptions({
 		queryKey: ["links", issueId],

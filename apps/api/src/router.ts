@@ -95,6 +95,7 @@ import {
 	findIssue,
 	updateIssue,
 } from "./routes/issue";
+import { moveIssue } from "./routes/issue-move";
 import {
 	addIssueRelation,
 	findIssueRelations,
@@ -278,6 +279,7 @@ export const router = {
 		update: updateIssue,
 		delete: deleteIssue,
 		duplicate: duplicateIssue,
+		move: moveIssue,
 		watchers: findWatchers,
 		setWatching,
 		setLabels: setIssueLabels,

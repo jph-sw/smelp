@@ -15,6 +15,7 @@ import {
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
+import { currentIssueId } from "../lib/issue-redirect";
 import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
 import {
@@ -251,7 +252,9 @@ async function logInitialFields(
 export const findIssue = base
 	.input(v.object({ issueId: v.string() }))
 	.handler(async ({ input, context }) => {
-		await requireIssueRead(context.headers, input.issueId);
+		// An old key of a moved item finds it at its new key.
+		const issueId = await currentIssueId(input.issueId);
+		await requireIssueRead(context.headers, issueId);
 
 		const issue = (
 			await sql`
@@ -262,7 +265,7 @@ export const findIssue = base
 				FROM issue
 				LEFT JOIN auth_user creator ON creator.id = issue.createdBy
 				LEFT JOIN auth_user updater ON updater.id = issue.updatedBy
-				WHERE issue.id = ${input.issueId}
+				WHERE issue.id = ${issueId}
 			`
 		)[0] as
 			| (tables["issue"] & {
