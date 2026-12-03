@@ -1,9 +1,11 @@
 import { defaultCollisionDetection } from "@dnd-kit/collision";
+import { KeyboardSensor, PointerSensor } from "@dnd-kit/dom";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
+import type { MenuController } from "@ui-sdk/react/menu";
 import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
 import { formatPoints, formatShortPoints } from "#/lib/points";
@@ -40,6 +42,18 @@ const inPointerColumn: typeof defaultCollisionDetection = (input) => {
 	return defaultCollisionDetection(input);
 };
 
+// The card is a link, so Enter opens it, as it does in the list. Space still
+// picks it up to move with the arrow keys.
+const sensors = [
+	PointerSensor,
+	KeyboardSensor.configure({
+		keyboardCodes: {
+			...KeyboardSensor.defaults.keyboardCodes,
+			start: ["Space"],
+		},
+	}),
+];
+
 export function IssueItem({
 	issue,
 	column,
@@ -51,6 +65,7 @@ export function IssueItem({
 	overdue = false,
 	states,
 	onMove,
+	moveMenu,
 }: {
 	issue: IssueCard;
 	/** The state whose column shows it, which differs from its own while dragged. */
@@ -68,6 +83,8 @@ export function IssueItem({
 	 */
 	states?: tables["state"][];
 	onMove?: (stateId: string) => void;
+	/** Opens the move menu from outside, as S does. */
+	moveMenu?: MenuController;
 }) {
 	const { ref, isDragging } = useSortable({
 		id: issue.id,
@@ -76,12 +93,17 @@ export function IssueItem({
 		type: "issue",
 		accept: "issue",
 		collisionDetector: inPointerColumn,
+		sensors,
 		disabled: !draggable,
 	});
 	const canMove = Boolean(draggable && states && onMove);
 
 	return (
-		<div className="relative">
+		<div
+			className="relative"
+			data-card-id={issue.id}
+			data-card-state={issue.state}
+		>
 			<Link
 				to="/$id/browse/$issueId"
 				params={{ id: workspaceId, issueId: issue.id }}
@@ -140,7 +162,7 @@ export function IssueItem({
 				)}
 			</Link>
 			{canMove && states && onMove && (
-				<DropdownMenu>
+				<DropdownMenu controller={moveMenu}>
 					<DropdownMenuTrigger
 						render={
 							<Button
