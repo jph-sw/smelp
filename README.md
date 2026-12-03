@@ -118,7 +118,7 @@ All of these are optional. Put them in `.env`, which [`.env.example`](.env.examp
 | `MAX_ATTACHMENT_MB` | Largest file that can be attached to a work item or comment, in megabytes. Defaults to `25`. |
 | `ATTACHMENTS_PATH` | Where attached files are stored. Defaults to an `attachments` folder next to the database, which is on the `smelp-data` volume in Docker. Keep it on a persistent volume. |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API from another site. The web app doesn't need this. |
-| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | `true` lets webhooks send to this machine and private networks, which are refused by default so nobody can use smelp to reach inside your network. |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | `true` lets webhooks (and push notifications) send to this machine and private networks, which are refused by default so nobody can use smelp to reach inside your network. |
 | `WEBHOOK_DELIVERY_RETENTION_DAYS` | How many days finished deliveries stay in a webhook's log. Defaults to `14`. |
 
 ### Email
@@ -136,6 +136,12 @@ Email turns on when `SMTP_HOST`, `SMTP_FROM` and `APP_URL` are all set. Invites 
 | `SMTP_REQUIRE_TLS` | `false` allows an unencrypted connection, for a local relay |
 
 To check your settings, use **Send test email** at `/ceo`. Self-signed certificates on mail servers are rejected.
+
+### Push notifications
+
+People can turn on browser push notifications in their account settings, per browser. smelp then shows a system notification for mentions and assignments (each kind can be switched on or off), even with smelp in a background tab, and clicking it opens the item. There is nothing to configure: smelp makes its VAPID keys the first time someone turns push on and keeps them in the database, so back the database up and subscriptions keep working after a restore.
+
+Browsers only allow push on HTTPS, or on `localhost` while trying smelp out, so put smelp behind HTTPS first (see above). smelp sends each notification through the browser's push service (Google's for Chrome and Edge, Mozilla's for Firefox, Apple's for Safari), so the server needs outbound HTTPS to the internet. Set `APP_URL` to an `https://` address so push services know whose notifications they carry.
 
 ### Sign in with OpenID Connect
 

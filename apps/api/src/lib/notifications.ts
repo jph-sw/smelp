@@ -9,6 +9,7 @@ import {
 	type NotificationChannel,
 	preferencesOf,
 } from "./notification-preferences";
+import { pushTo } from "./push";
 import { RateLimiter } from "./rate-limit";
 import { watcherIds } from "./watchers";
 
@@ -273,6 +274,65 @@ async function notify(event: DomainEvent) {
 		if (immediate.length > 0)
 			track(emailAbout(immediate, draft, event, actorName));
 	}
+
+	const pushes = deliveries.flatMap(({ draft, recipients }) =>
+		wanting(recipients, draft.type, "push").map(({ id }) => ({
+			userId: id,
+			draft,
+		})),
+	);
+	if (pushes.length > 0) track(pushAbout(pushes, event, actorName));
+}
+
+// The comment a notification is about, as plain text, cut to length.
+async function excerptOf(draft: Draft, length: number) {
+	if (!draft.commentId) return undefined;
+	const comment = (
+		await sql`SELECT body FROM comment WHERE id = ${draft.commentId}`
+	)[0] as Pick<tables["comment"], "body"> | undefined;
+	if (!comment) return undefined;
+	return (await readableBody(comment.body, draft.projectId)).slice(0, length);
+}
+
+async function pushAbout(
+	pushes: { userId: string; draft: Draft }[],
+	event: DomainEvent,
+	actorName: string,
+) {
+	try {
+		// Drafts of one event share their comment, so it's read once.
+		const excerpts = new Map<string, Promise<string | undefined>>();
+		const excerptFor = (draft: Draft) => {
+			if (!draft.commentId) return undefined;
+			let excerpt = excerpts.get(draft.commentId);
+			if (!excerpt) {
+				excerpt = excerptOf(draft, 200);
+				excerpts.set(draft.commentId, excerpt);
+			}
+			return excerpt;
+		};
+		await pushTo(
+			await Promise.all(
+				pushes.map(async ({ userId, draft }) => ({
+					userId,
+					message: {
+						title: describe(draft.type, actorName, draft.title),
+						body: await excerptFor(draft),
+						url: `/${event.workspaceId}/browse/${draft.issueId}${
+							draft.commentId
+								? `?comment=${encodeURIComponent(draft.commentId)}`
+								: ""
+						}`,
+						tag: draft.issueId,
+					},
+				})),
+			),
+		);
+	} catch (error) {
+		utils.logger.error(
+			`Couldn't push a notification: ${error instanceof Error ? error.message : error}`,
+		);
+	}
 }
 
 // At most this many emails per person per hour. Extras are dropped quietly: the
@@ -297,18 +357,7 @@ async function emailAbout(
 		);
 		if (to.length === 0) return;
 
-		let excerpt: string | undefined;
-		if (draft.commentId) {
-			const comment = (
-				await sql`SELECT body FROM comment WHERE id = ${draft.commentId}`
-			)[0] as Pick<tables["comment"], "body"> | undefined;
-			if (comment) {
-				excerpt = (await readableBody(comment.body, draft.projectId)).slice(
-					0,
-					500,
-				);
-			}
-		}
+		const excerpt = await excerptOf(draft, 500);
 		const summary = describe(draft.type, actorName, draft.title);
 		await Promise.all(
 			to.map(async (recipient) => {

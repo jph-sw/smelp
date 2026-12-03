@@ -56,6 +56,7 @@ import type { notification } from "../types/tables/notification";
 import type { notification_preference } from "../types/tables/notification_preference";
 import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
+import type { push_subscription } from "../types/tables/push_subscription";
 import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
@@ -267,6 +268,7 @@ export type tables = {
 	notification_preference: notification_preference;
 	email_digest: email_digest;
 	email_digest_entry: email_digest_entry;
+	push_subscription: push_subscription;
 	attachment: attachment;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;
