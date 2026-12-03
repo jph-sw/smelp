@@ -1,4 +1,5 @@
 import {
+	Calendar03Icon,
 	KanbanIcon,
 	LeftToRightListBulletIcon,
 } from "@hugeicons/core-free-icons";
@@ -9,14 +10,15 @@ import { projectQueryOptions } from "#/lib/data/project";
 import { DynamicIcon } from "../dynamic-icon";
 import { Button } from "../ui/button";
 
-export type ProjectView = "board" | "list";
+export type ProjectView = "board" | "list" | "calendar";
 
 const VIEWS = [
 	{ value: "board", label: "Board", icon: KanbanIcon },
 	{ value: "list", label: "List", icon: LeftToRightListBulletIcon },
+	{ value: "calendar", label: "Calendar", icon: Calendar03Icon },
 ] as const;
 
-// Switches the work items page between board and list, keeping its filters.
+// Switches the work items page between board, list and calendar, keeping its filters.
 function ViewToggle({
 	projectId,
 	workspaceId,
@@ -41,7 +43,7 @@ function ViewToggle({
 							params={{ id: workspaceId, projectId }}
 							search={(previous) => ({
 								...previous,
-								view: option.value === "list" ? "list" : undefined,
+								view: option.value === "board" ? undefined : option.value,
 							})}
 							activeOptions={{ exact: true }}
 							replace
@@ -64,7 +66,7 @@ export function ProjectHeader({
 }: {
 	projectId: string;
 	workspaceId: string;
-	/** Shows the board/list toggle, on the work items page. */
+	/** Shows the board/list/calendar toggle, on the work items page. */
 	view?: ProjectView;
 	/** Which tab is open: the work items, the cycles, the modules or the insights. */
 	section?: "items" | "cycles" | "modules" | "insights";
