@@ -238,6 +238,28 @@ describe("uploading", () => {
 		expect(readdirSync(attachmentsPath())).not.toContain("evil.txt");
 	});
 
+	// Bun 1.3.10 and older cut a file part of 8 bytes or fewer at its first zero byte,
+	// and dropped its name when the file started with one.
+	test("keeps every byte and the name of a tiny binary file", async () => {
+		for (const [name, bytes] of [
+			["four.bin", [0x92, 0x00, 0xc0, 0x52]],
+			["zero-first.bin", [0x00, 0x96, 0xe2, 0x15, 0x62]],
+		] as const) {
+			const content = new Uint8Array(bytes);
+			const response = await upload(
+				member,
+				new File([content], name, { type: "application/octet-stream" }),
+				{ issueId },
+			);
+			expect(response.status).toBe(201);
+			const saved = await readSaved(response);
+			expect(saved.name).toBe(name);
+			expect(saved.size).toBe(content.byteLength);
+			const onDisk = path.join(attachmentsPath(), await keyOf(saved.id));
+			expect(await Bun.file(onDisk).bytes()).toEqual(content);
+		}
+	});
+
 	test.skipIf(process.platform === "win32")(
 		"files are readable only by the server's user",
 		async () => {
