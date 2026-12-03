@@ -162,33 +162,33 @@ describe("exporting a project's work items", () => {
 
 	test("an empty project exports valid empty files", async () => {
 		await admin.client.project.create({
-			id: "EMPTY",
+			id: "EXPE",
 			name: "Empty",
 			description: "",
 			access: "private",
 			icon: "AppWindowIcon",
 			workspaceId: WORKSPACE,
 		});
-		const json = await exportAs(admin, "json", {}, "EMPTY");
+		const json = await exportAs(admin, "json", {}, "EXPE");
 		expect(await json.json()).toEqual([]);
-		const csv = await exportAs(admin, "csv", {}, "EMPTY");
+		const csv = await exportAs(admin, "csv", {}, "EXPE");
 		expect(parseCsv(await csv.text())).toHaveLength(1);
 	});
 
 	test("a project bigger than a page streams every item once", async () => {
 		await admin.client.project.create({
-			id: "BIG",
+			id: "EXPB",
 			name: "Big",
 			description: "",
 			access: "private",
 			icon: "AppWindowIcon",
 			workspaceId: WORKSPACE,
 		});
-		const [state] = await admin.client.states.find({ projectId: "BIG" });
+		const [state] = await admin.client.states.find({ projectId: "EXPB" });
 		const now = Date.now();
 		const count = 1203;
 		const rows = Array.from({ length: count }, (_, index) => ({
-			id: `BIG-${index + 1}`,
+			id: `EXPB-${index + 1}`,
 			state: state?.id,
 			title: `Item ${index + 1}`,
 			description: "",
@@ -196,19 +196,21 @@ describe("exporting a project's work items", () => {
 			priority: "none",
 			rank: String(index).padStart(5, "0"),
 			workspaceId: WORKSPACE,
-			projectId: "BIG",
+			projectId: "EXPB",
 			createdAt: now,
 			updatedAt: now,
 		}));
 		for (let start = 0; start < count; start += 100) {
 			await sql`INSERT INTO issue ${sql(rows.slice(start, start + 100))}`;
 		}
-		const items = (await (await exportAs(admin, "json", {}, "BIG")).json()) as {
+		const items = (await (
+			await exportAs(admin, "json", {}, "EXPB")
+		).json()) as {
 			key: string;
 		}[];
 		expect(items.map((item) => item.key)).toEqual(rows.map((row) => row.id));
 		const csv = parseCsv(
-			await (await exportAs(admin, "csv", {}, "BIG")).text(),
+			await (await exportAs(admin, "csv", {}, "EXPB")).text(),
 		);
 		expect(csv).toHaveLength(count + 1);
 	});
