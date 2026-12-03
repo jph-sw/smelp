@@ -624,6 +624,50 @@ describe("working on an item", () => {
 		expect(byKey[0].title).toBe("Searchable needle");
 	});
 
+	test("search takes filters, and skips a workspace that doesn't know a name", async () => {
+		const searcher = await createUser("FilterSearch");
+		const searchAgent = await connect(searcher.token);
+		for (const [name, key] of [
+			["Filter one", "FLTA"],
+			["Filter two", "FLTB"],
+		] as const) {
+			const workspace = await value(searchAgent, "create_workspace", { name });
+			await value(searchAgent, "create_project", {
+				workspace: workspace.id,
+				key,
+				name,
+			});
+		}
+		const bug = await value(searchAgent, "create_work_item", {
+			project: "FLTA",
+			title: "Filtered crash",
+			type: "bug",
+		});
+		await value(searchAgent, "create_work_item", {
+			project: "FLTB",
+			title: "Filtered chore",
+		});
+		const label = await searcher.client.labels.create({
+			projectId: "FLTA",
+			name: "Crashy",
+			color: "#3366ff",
+		});
+		await searcher.client.issue.setLabels({
+			id: bug.key,
+			labelIds: [label.id],
+		});
+
+		for (const query of ["Filtered type:bug", "label:crashy"]) {
+			const found = await value(searchAgent, "search_work_items", { query });
+			expect(found.map((item: { key: string }) => item.key)).toEqual([bug.key]);
+		}
+		const unknown = await call(searchAgent, "search_work_items", {
+			query: "label:nope",
+		});
+		expect(unknown.isError).toBe(true);
+		expect(unknown.text).toContain("No project here has a label named");
+	});
+
 	test("reorders the backlog, and a project's search follows that order", async () => {
 		const keys: string[] = [];
 		for (const title of ["Ordered one", "Ordered two", "Ordered three"]) {

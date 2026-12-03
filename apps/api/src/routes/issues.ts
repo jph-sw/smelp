@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { Auth } from "@smelp/auth";
 import { DB, type IssueCard, type tables } from "@smelp/db";
 import type { SQL } from "bun";
@@ -13,6 +14,11 @@ import { Day } from "../lib/day";
 import { movedIssueIds } from "../lib/issue-redirect";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
+import {
+	hasFilters,
+	parseSearchQuery,
+	type SearchFilters,
+} from "../lib/search-query";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -247,6 +253,22 @@ export type SearchResult = Pick<
 // Members of a project, in any role, find its issues. Being in the workspace alone
 // isn't enough. Instance admins also find public projects' issues, but never a
 // private project's unless they're in it: searching shouldn't reach past that.
+// Returned in an object: a bare query is a thenable, so awaiting it would run it.
+async function readableProject(workspaceId: string, userId: string) {
+	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
+	return {
+		readable: sql`project.workspaceId = ${workspaceId}
+		AND (
+			(${isInstanceAdmin} = 1 AND project.access = 'public')
+			OR EXISTS (
+				SELECT 1 FROM auth_space_member
+				WHERE auth_space_member.spaceId = project.spaceId
+					AND auth_space_member.userId = ${userId}
+			)
+		)`,
+	};
+}
+
 async function findReadableIssues(
 	workspaceId: string,
 	userId: string,
@@ -254,7 +276,7 @@ async function findReadableIssues(
 	orderBy: SQL.Query<unknown> = sql`issue.updatedAt DESC`,
 	join: SQL.Query<unknown> = sql``,
 ) {
-	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
+	const { readable } = await readableProject(workspaceId, userId);
 
 	const rows = (await sql`
 		SELECT
@@ -276,15 +298,7 @@ async function findReadableIssues(
 		JOIN state ON state.id = issue.state
 		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
 		${join}
-		WHERE project.workspaceId = ${workspaceId}
-			AND (
-				(${isInstanceAdmin} = 1 AND project.access = 'public')
-				OR EXISTS (
-					SELECT 1 FROM auth_space_member
-					WHERE auth_space_member.spaceId = project.spaceId
-						AND auth_space_member.userId = ${userId}
-				)
-			)
+		WHERE ${readable}
 			AND ${matches}
 		ORDER BY ${orderBy}
 		LIMIT ${SEARCH_LIMIT}
@@ -376,9 +390,137 @@ async function searchMatches(
 	});
 }
 
+const FINISHED = sql`state."group" IN ('completed', 'cancelled')`;
+const NO_ASSIGNEE = ["none", "unassigned"];
+
+const anyOf = (
+	values: string[],
+	condition: (value: string) => SQL.Query<unknown>,
+) =>
+	sql`(${values.map(condition).reduce((all, one) => sql`${all} OR ${one}`)})`;
+
+// A workspace member by display name, full name or email, ignoring case.
+const membersNamed = (workspaceSpaceId: string, name: string) => sql`
+	SELECT auth_user.id FROM auth_user
+	JOIN auth_space_member member
+		ON member.userId = auth_user.id AND member.spaceId = ${workspaceSpaceId}
+	WHERE lower(auth_user.displayName) = lower(${name})
+		OR lower(auth_user.fullName) = lower(${name})
+		OR lower(auth_user.email) = lower(${name})`;
+
+function filterConditions(
+	filters: SearchFilters,
+	{
+		workspaceSpaceId,
+		userId,
+		today,
+	}: { workspaceSpaceId: string; userId: string; today: string },
+): SQL.Query<unknown>[] {
+	const conditions: SQL.Query<unknown>[] = [];
+	if (filters.assignee.length > 0) {
+		conditions.push(
+			anyOf(filters.assignee, (name) =>
+				name.toLowerCase() === "me"
+					? sql`issue.assignee = ${userId}`
+					: NO_ASSIGNEE.includes(name.toLowerCase())
+						? sql`issue.assignee IS NULL`
+						: sql`issue.assignee IN (${membersNamed(workspaceSpaceId, name)})`,
+			),
+		);
+	}
+	if (filters.label.length > 0) {
+		conditions.push(
+			anyOf(
+				filters.label,
+				(name) => sql`EXISTS (
+					SELECT 1 FROM issue_label
+					JOIN label ON label.id = issue_label.labelId
+					WHERE issue_label.issueId = issue.id
+						AND lower(label.name) = lower(${name})
+				)`,
+			),
+		);
+	}
+	if (filters.state.length > 0) {
+		conditions.push(
+			anyOf(filters.state, (name) => sql`lower(state.name) = lower(${name})`),
+		);
+	}
+	if (filters.type.length > 0) {
+		conditions.push(anyOf(filters.type, (type) => sql`issue.type = ${type}`));
+	}
+	if (filters.priority.length > 0) {
+		conditions.push(
+			anyOf(filters.priority, (priority) => sql`issue.priority = ${priority}`),
+		);
+	}
+	if (filters.project.length > 0) {
+		conditions.push(
+			anyOf(
+				filters.project,
+				(key) => sql`lower(issue.projectId) = lower(${key})`,
+			),
+		);
+	}
+	if (filters.is.includes("open")) conditions.push(sql`NOT ${FINISHED}`);
+	if (filters.is.includes("overdue")) {
+		conditions.push(
+			sql`issue.dueDate IS NOT NULL AND issue.dueDate < ${today} AND NOT ${FINISHED}`,
+		);
+	}
+	return conditions;
+}
+
+// A name that matches nothing the caller can see is more likely a typo than a
+// filter that should find nothing, so it's reported instead.
+async function unknownNames(
+	filters: SearchFilters,
+	workspaceSpaceId: string,
+	readable: SQL.Query<unknown>,
+): Promise<string[]> {
+	const exists = async (query: SQL.Query<unknown>) =>
+		((await sql`SELECT EXISTS (${query}) AS found`) as { found: number }[])[0]
+			?.found === 1;
+	const checks = [
+		...filters.assignee
+			.filter((name) => !["me", ...NO_ASSIGNEE].includes(name.toLowerCase()))
+			.map(async (name) =>
+				(await exists(membersNamed(workspaceSpaceId, name)))
+					? null
+					: `No member of this workspace is named “${name}”.`,
+			),
+		...filters.label.map(async (name) =>
+			(await exists(sql`
+				SELECT 1 FROM label JOIN project ON project.id = label.projectId
+				WHERE ${readable} AND lower(label.name) = lower(${name})`))
+				? null
+				: `No project here has a label named “${name}”.`,
+		),
+		...filters.state.map(async (name) =>
+			(await exists(sql`
+				SELECT 1 FROM state JOIN project ON project.id = state.projectId
+				WHERE ${readable} AND lower(state.name) = lower(${name})`))
+				? null
+				: `No project here has a state named “${name}”.`,
+		),
+		...filters.project.map(async (key) =>
+			(await exists(sql`
+				SELECT 1 FROM project
+				WHERE ${readable} AND lower(project.id) = lower(${key})`))
+				? null
+				: `No project here has the key “${key}”.`,
+		),
+	];
+	return (await Promise.all(checks)).filter(
+		(error): error is string => error !== null,
+	);
+}
+
 // Finds an exact key, a title containing the text, or the text's words anywhere
-// in an item's title, description or comments. By default the key comes first,
-// then title matches, each ranked by bm25 and then by the newest change.
+// in an item's title, description or comments, narrowed by any filters in the
+// query (see parseSearchQuery). By default the key comes first, then title
+// matches, each ranked by bm25 and then by the newest change. `today` is the
+// caller's calendar day, for is:overdue; it defaults to the server's UTC day.
 export const searchIssues = base
 	.input(
 		v.object({
@@ -386,17 +528,37 @@ export const searchIssues = base
 			query: v.pipe(v.string(), v.maxLength(200)),
 			projectId: v.optional(v.string()),
 			order: v.optional(v.picklist(["updated", "rank"])),
+			today: v.optional(Day),
 		}),
 	)
 	.handler(async ({ input, context }) => {
-		const { caller } = await requireWorkspacePermission(
+		const { caller, workspace } = await requireWorkspacePermission(
 			context.headers,
 			input.workspaceId,
 			"space:read",
 		);
 
-		const query = input.query.trim();
-		if (query.length < 2) return [];
+		const {
+			text: query,
+			filters,
+			errors,
+		} = parseSearchQuery(input.query.trim());
+		const filtered = hasFilters(filters);
+		if (!filtered && query.length < 2 && errors.length === 0) return [];
+		if (filtered) {
+			errors.push(
+				...(await unknownNames(
+					filters,
+					workspace.spaceId,
+					(
+						await readableProject(input.workspaceId, caller.userId)
+					).readable,
+				)),
+			);
+		}
+		if (errors.length > 0) {
+			throw new ORPCError("BAD_REQUEST", { message: errors.join(" ") });
+		}
 
 		const pattern = `%${escapeLike(query)}%`;
 		const match = ftsQuery(query);
@@ -421,12 +583,22 @@ export const searchIssues = base
 					WHERE issue_search MATCH ${`title : (${match})`}
 				) title_hit ON title_hit.issueId = issue.id`
 			: sql``;
-		const textMatch = match
-			? sql`(${isKey} OR ${titleLike} OR hit.issueId IS NOT NULL)`
-			: sql`(${isKey} OR ${titleLike})`;
-		const matches = input.projectId
-			? sql`issue.projectId = ${input.projectId} AND ${textMatch}`
-			: textMatch;
+		const conditions = filterConditions(filters, {
+			workspaceSpaceId: workspace.spaceId,
+			userId: caller.userId,
+			today: input.today ?? new Date().toISOString().slice(0, 10),
+		});
+		if (query !== "") {
+			conditions.push(
+				match
+					? sql`(${isKey} OR ${titleLike} OR hit.issueId IS NOT NULL)`
+					: sql`(${isKey} OR ${titleLike})`,
+			);
+		}
+		if (input.projectId) {
+			conditions.push(sql`issue.projectId = ${input.projectId}`);
+		}
+		const matches = conditions.reduce((all, one) => sql`${all} AND ${one}`);
 		const orderBy =
 			input.order === "rank"
 				? sql`issue.rank, issue.id`
