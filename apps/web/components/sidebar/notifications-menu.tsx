@@ -36,6 +36,8 @@ function describe(item: InboxItem) {
 			return "assigned you";
 		case "mention":
 			return "mentioned you on";
+		case "reply":
+			return "replied to your comment on";
 		case "comment":
 			return "commented on";
 		case "status_changed":
@@ -49,7 +51,7 @@ function describe(item: InboxItem) {
 
 // Older rows of other kinds can still hold a comment they aren't about.
 const linkedCommentId = (item: InboxItem) =>
-	item.type === "mention" || item.type === "comment"
+	item.type === "mention" || item.type === "reply" || item.type === "comment"
 		? (item.commentId ?? undefined)
 		: undefined;
 

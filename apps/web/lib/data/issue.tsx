@@ -255,8 +255,11 @@ export const updateLink = (input: {
 
 export const deleteLink = ({ id }: { id: string }) => orpc.links.delete({ id });
 
-export const createComment = (input: { issueId: string; body: string }) =>
-	orpc.comments.create(input);
+export const createComment = (input: {
+	issueId: string;
+	body: string;
+	replyToId?: string;
+}) => orpc.comments.create(input);
 
 export const updateComment = (input: { commentId: string; body: string }) =>
 	orpc.comments.update(input);

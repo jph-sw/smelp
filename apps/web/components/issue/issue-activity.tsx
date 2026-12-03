@@ -1,3 +1,5 @@
+import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
 import {
 	useMutation,
@@ -139,6 +141,12 @@ export function IssueActivity({
 	const [composer, setComposer] = useState(0);
 	const [view, setView] = useActivityView();
 	const [filterPickedAt, setFilterPickedAt] = useState<string | null>(null);
+	const [replyToId, setReplyToId] = useState<string | null>(null);
+	const commentsById = new Map(
+		comments.map((comment) => [comment.id, comment]),
+	);
+	// Gone when the comment being answered is deleted meanwhile.
+	const replyingTo = replyToId ? commentsById.get(replyToId) : undefined;
 	const [highlightEndedAt, setHighlightEndedAt] = useState<string | null>(null);
 
 	// The location moves ahead of the route's search while a navigation loads, so
@@ -186,6 +194,7 @@ export function IssueActivity({
 		onSuccess: async () => {
 			draftStore.clear();
 			setDraft("");
+			setReplyToId(null);
 			setComposer((n) => n + 1);
 			await Promise.all([
 				refreshComments(),
@@ -250,7 +259,14 @@ export function IssueActivity({
 	});
 
 	const submit = () => {
-		if (draft.trim() && !isAdding) addComment({ issueId, body: draft });
+		if (draft.trim() && !isAdding)
+			addComment({ issueId, body: draft, replyToId: replyingTo?.id });
+	};
+
+	const startReply = (commentId: string) => {
+		setReplyToId(commentId);
+		// A new editor takes focus, keeping the draft.
+		setComposer((n) => n + 1);
 	};
 
 	const filter = displayedActivityFilter(view.filter, {
@@ -284,13 +300,37 @@ export function IssueActivity({
 				submit();
 			}}
 		>
+			{replyingTo && (
+				<div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+					<span className="min-w-0 truncate">
+						Replying to{" "}
+						<span className="font-medium text-foreground">
+							{replyingTo.authorName ?? "a former member"}
+						</span>
+					</span>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Cancel reply"
+						onClick={() => setReplyToId(null)}
+					>
+						<HugeiconsIcon icon={Cancel01Icon} />
+					</Button>
+				</div>
+			)}
 			<RichTextEditor
 				key={composer}
 				value={draft}
 				issueId={issueId}
 				canUpload={canWrite}
+				autoFocus={composer > 0 && replyingTo !== undefined}
 				mentions={{ members, currentUserId: userId }}
-				aria-label="Add a comment"
+				aria-label={
+					replyingTo
+						? `Reply to ${replyingTo.authorName ?? "a former member"}`
+						: "Add a comment"
+				}
 				placeholder="Add a comment. Type @ to mention someone, / for formatting."
 				className={composerBox}
 				onChange={(markdown) => {
@@ -300,7 +340,7 @@ export function IssueActivity({
 				onSubmit={submit}
 			/>
 			<Button type="submit" disabled={!draft.trim() || isAdding}>
-				Comment
+				{replyingTo ? "Reply" : "Comment"}
 			</Button>
 		</form>
 	);
@@ -363,6 +403,10 @@ export function IssueActivity({
 							currentUserId={userId}
 							members={members}
 							canReact={!readOnly}
+							repliedTo={
+								entry.replyToId ? commentsById.get(entry.replyToId) : undefined
+							}
+							onReply={readOnly ? undefined : () => startReply(entry.id)}
 							onToggleReaction={(emoji, reacted) =>
 								react({ commentId: entry.id, emoji, reacted })
 							}

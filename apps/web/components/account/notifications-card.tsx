@@ -17,6 +17,7 @@ type Channel = keyof NotificationPreferences[Kind];
 
 const KINDS: { kind: Kind; label: string; channels?: Channel[] }[] = [
 	{ kind: "mention", label: "Mentions" },
+	{ kind: "reply", label: "Replies to your comments" },
 	{ kind: "assigned", label: "Assigned to you" },
 	{ kind: "comment", label: "Comments on items you watch" },
 	{ kind: "status_changed", label: "State changes on items you watch" },

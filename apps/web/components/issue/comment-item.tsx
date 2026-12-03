@@ -1,12 +1,15 @@
 import {
 	Delete02Icon,
 	Link01Icon,
+	MessageCircleReplyIcon,
 	PencilEdit01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
 import { useMutation } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { commentExcerpt } from "#/lib/comment-excerpt";
 import { updateComment } from "#/lib/data/issue";
 import { toastError } from "#/lib/errors";
 import type { ReactionEmoji } from "#/lib/reactions";
@@ -46,6 +49,42 @@ export function Timestamp({ time }: { time: number }) {
 		>
 			{formatRelativeTime(time)}
 		</time>
+	);
+}
+
+export type RepliedComment = Pick<
+	tables["comment"],
+	"id" | "body" | "authorId"
+> & { authorName: string | null };
+
+// The comment a reply answers, quoted on one line. It can be pages away, so the
+// quote links to it the way a shared link to a comment does.
+function ReplyQuote({
+	comment,
+	members,
+}: {
+	comment: RepliedComment;
+	members: ProjectMember[];
+}) {
+	const names = new Map(
+		members.map((member) => [member.userId, member.displayName]),
+	);
+	const author = comment.authorName ?? "a former member";
+	return (
+		<Link
+			from="/$id/browse/$issueId"
+			to="."
+			search={{ comment: comment.id }}
+			// A link to the comment already in the URL still reveals it again.
+			state={(state) => ({ ...state, openedAt: Date.now() })}
+			replace
+			className="mt-1 mb-1.5 flex min-w-0 gap-1.5 rounded-sm border-l-2 pl-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+		>
+			<span className="shrink-0">
+				Replying to <span className="font-medium">{author}</span>
+			</span>
+			<span className="truncate">{commentExcerpt(comment.body, names)}</span>
+		</Link>
 	);
 }
 
@@ -97,6 +136,8 @@ export function CommentItem({
 	currentUserId,
 	members,
 	canReact,
+	repliedTo,
+	onReply,
 	isRemoving,
 	onDelete,
 	onEdited,
@@ -119,6 +160,10 @@ export function CommentItem({
 	currentUserId: string | undefined;
 	members: ProjectMember[];
 	canReact: boolean;
+	/** The earlier comment this one answers, when it's still there. */
+	repliedTo: RepliedComment | undefined;
+	/** Missing when the viewer can't comment. */
+	onReply: (() => void) | undefined;
 	onToggleReaction: (emoji: ReactionEmoji, reacted: boolean) => void;
 	isRemoving: boolean;
 	onDelete: () => void;
@@ -199,6 +244,16 @@ export function CommentItem({
 								<HugeiconsIcon icon={Link01Icon} />
 							</Button>
 						)}
+						{onReply && !editing && (
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label="Reply to comment"
+								onClick={onReply}
+							>
+								<HugeiconsIcon icon={MessageCircleReplyIcon} />
+							</Button>
+						)}
 						{canReact && !editing && (
 							<ReactionPicker
 								reactions={comment.reactions}
@@ -220,6 +275,7 @@ export function CommentItem({
 						)}
 					</div>
 				</div>
+				{repliedTo && <ReplyQuote comment={repliedTo} members={members} />}
 				{editing ? (
 					<form
 						className="mt-1 space-y-2"
