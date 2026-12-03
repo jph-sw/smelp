@@ -957,7 +957,8 @@ describe("due date reminders", () => {
 		};
 		const inbox = async () =>
 			(await person.client.notifications.find({ workspaceId })).notifications;
-		return { owner, person, due, inbox, done };
+		const archive = () => owner.client.project.archive({ projectId });
+		return { owner, person, due, inbox, done, archive };
 	};
 	// In the server's own time zone, like the reminders.
 	const localTime = (year: number, month: number, day: number, hour: number) =>
@@ -1039,6 +1040,21 @@ describe("due date reminders", () => {
 		await owner.client.issue.update({ id: issue.id, dueDate: "2034-03-12" });
 		await remind(localTime(2034, 3, 11, 10));
 		await waitForMail(2);
+	});
+
+	test("an archived project's items are not reminded about", async () => {
+		const { person, due, inbox, archive } = await setup();
+		await person.client.auth.updateNotificationPreferences({
+			due_soon: { email: true },
+		});
+		await due("Shelved", "2035-03-11");
+		await archive();
+
+		await remind(localTime(2035, 3, 10, 10));
+		expect(received.length).toBe(0);
+		expect((await inbox()).filter(({ type }) => type === "due_soon")).toEqual(
+			[],
+		);
 	});
 });
 
