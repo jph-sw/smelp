@@ -18,7 +18,7 @@ function serve(overrides: Record<string, RpcHandler> = {}) {
 			emailEnabled: true,
 			secureCookies: false,
 		}),
-		"auth/signInOptions": () => ({ oidc: null }),
+		"auth/signInOptions": () => ({ providers: [] }),
 		"instance/publicWorkspaces": () => [],
 		"workspaces/find": () => [{ id: "team", name: "Team" }],
 		...overrides,
@@ -83,6 +83,28 @@ describe("sign in", () => {
 
 		expect(await screen.findByText("Enter your password.")).toBeTruthy();
 		expect(api.inputsTo("auth/signIn")).toEqual([]);
+	});
+
+	test("each single sign-on provider gets its own button", async () => {
+		serve({
+			"auth/signInOptions": () => ({
+				providers: [
+					{ id: "default", label: "Sign in with Authentik" },
+					{ id: "google", label: "Sign in with Google" },
+				],
+			}),
+		});
+		await renderApp("/signin?redirect=/team&invite=abc");
+		const authentik = await screen.findByRole("link", {
+			name: "Sign in with Authentik",
+		});
+		const google = screen.getByRole("link", { name: "Sign in with Google" });
+		expect(authentik.getAttribute("href")).toBe(
+			"/api/auth/oidc/default/start?invite=abc&next=%2Fteam",
+		);
+		expect(google.getAttribute("href")).toBe(
+			"/api/auth/oidc/google/start?invite=abc&next=%2Fteam",
+		);
 	});
 
 	test("a signed-in visitor goes straight to the page asked for", async () => {

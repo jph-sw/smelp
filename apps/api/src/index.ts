@@ -147,6 +147,10 @@ const server = Bun.serve({
 		"/api/auth/oidc/start": (request) => oidcStart(request, clientIp(request)),
 		"/api/auth/oidc/callback": (request) =>
 			oidcCallback(request, clientIp(request)),
+		"/api/auth/oidc/:provider/start": (request) =>
+			oidcStart(request, clientIp(request), request.params.provider),
+		"/api/auth/oidc/:provider/callback": (request) =>
+			oidcCallback(request, clientIp(request), request.params.provider),
 		"/api/attachments": (request) =>
 			uploadAttachment(request, clientIp(request)),
 		"/api/attachments/:id": (request) =>

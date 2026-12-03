@@ -30,6 +30,10 @@ const CLIENT_SECRET = "oidc-test-secret";
 const EMAIL_DOMAIN = "oidc-test.example.test";
 const PASSWORD = "oidc-test-password-1";
 const KEY_ID = "oidc-test-key";
+// A second provider, served by the same fake under /second with its own client.
+const SECOND_PREFIX = "/second";
+const SECOND_CLIENT_ID = "oidc-second-client";
+const SECOND_CLIENT_SECRET = "oidc-second-secret";
 
 type Scenario = {
 	sub: string;
@@ -76,12 +80,19 @@ async function startProvider() {
 		hostname: "127.0.0.1",
 		async fetch(request) {
 			const url = new URL(request.url);
-			if (url.pathname === "/.well-known/openid-configuration") {
+			const second = url.pathname.startsWith(`${SECOND_PREFIX}/`);
+			const self = second ? `${issuer}${SECOND_PREFIX}` : issuer;
+			const clientId = second ? SECOND_CLIENT_ID : CLIENT_ID;
+			const clientSecret = second ? SECOND_CLIENT_SECRET : CLIENT_SECRET;
+			const path = second
+				? url.pathname.slice(SECOND_PREFIX.length)
+				: url.pathname;
+			if (path === "/.well-known/openid-configuration") {
 				return Response.json({
-					issuer,
-					authorization_endpoint: `${issuer}/authorize`,
-					token_endpoint: `${issuer}/token`,
-					jwks_uri: `${issuer}/jwks`,
+					issuer: self,
+					authorization_endpoint: `${self}/authorize`,
+					token_endpoint: `${self}/token`,
+					jwks_uri: `${self}/jwks`,
 					response_types_supported: ["code"],
 					subject_types_supported: ["public"],
 					id_token_signing_alg_values_supported: ["RS256"],
@@ -89,9 +100,9 @@ async function startProvider() {
 					code_challenge_methods_supported: ["S256"],
 				});
 			}
-			if (url.pathname === "/jwks") return Response.json({ keys: [publicJwk] });
+			if (path === "/jwks") return Response.json({ keys: [publicJwk] });
 
-			if (url.pathname === "/authorize") {
+			if (path === "/authorize") {
 				const state = url.searchParams.get("state") ?? "";
 				const scenario = scenarios.get(state);
 				if (!scenario) return new Response("unknown login", { status: 400 });
@@ -110,7 +121,7 @@ async function startProvider() {
 				});
 			}
 
-			if (url.pathname === "/token" && request.method === "POST") {
+			if (path === "/token" && request.method === "POST") {
 				// RFC 6749 has both parts form-encoded before they are joined.
 				const basic = (request.headers.get("authorization") ?? "").replace(
 					/^Basic /,
@@ -119,7 +130,7 @@ async function startProvider() {
 				const [id, secret] = atob(basic)
 					.split(":")
 					.map((part) => decodeURIComponent(part));
-				if (id !== CLIENT_ID || secret !== CLIENT_SECRET) {
+				if (id !== clientId || secret !== clientSecret) {
 					return Response.json({ error: "invalid_client" }, { status: 401 });
 				}
 				const form = new URLSearchParams(await request.text());
@@ -147,8 +158,8 @@ async function startProvider() {
 						alg: scenario.hmac ? "HS256" : "RS256",
 						kid: KEY_ID,
 					})
-					.setIssuer(scenario.issuer ?? issuer)
-					.setAudience(scenario.audience ?? CLIENT_ID)
+					.setIssuer(scenario.issuer ?? self)
+					.setAudience(scenario.audience ?? clientId)
 					.setSubject(scenario.sub)
 					.setIssuedAt(Math.floor(Date.now() / 1000) - 3600)
 					.setExpirationTime(
@@ -205,11 +216,19 @@ type Outcome = {
 };
 
 // Start and visit the provider, which hands back the address to return to.
-async function begin(scenario: Scenario, query = "") {
-	const started = await oidcStart(
-		new Request(`http://app.test/api/auth/oidc/start${query}`),
-		nextIp(),
-	);
+async function begin(scenario: Scenario, query = "", providerId?: string) {
+	const started = providerId
+		? await oidcStart(
+				new Request(
+					`http://app.test/api/auth/oidc/${providerId}/start${query}`,
+				),
+				nextIp(),
+				providerId,
+			)
+		: await oidcStart(
+				new Request(`http://app.test/api/auth/oidc/start${query}`),
+				nextIp(),
+			);
 	expect(started.status).toBe(302);
 	const authorizeUrl = new URL(started.headers.get("location") ?? "");
 	const state = authorizeUrl.searchParams.get("state") ?? "";
@@ -227,9 +246,17 @@ async function begin(scenario: Scenario, query = "") {
 // Start, visit the provider, and come back to the callback, like a browser would.
 async function signInWith(
 	scenario: Scenario,
-	options: { query?: string; cookie?: "keep" | "drop" | string } = {},
+	options: {
+		query?: string;
+		cookie?: "keep" | "drop" | string;
+		provider?: string;
+	} = {},
 ): Promise<Outcome> {
-	const { callbackUrl, loginCookie } = await begin(scenario, options.query);
+	const { callbackUrl, loginCookie } = await begin(
+		scenario,
+		options.query,
+		options.provider,
+	);
 	return await finishAt(callbackUrl, loginCookie, options.cookie);
 }
 
@@ -249,9 +276,14 @@ async function finishAt(
 	if (authToken) cookies.push(`auth_session=${encodeURIComponent(authToken)}`);
 	const headers = new Headers();
 	if (cookies.length > 0) headers.set("cookie", cookies.join("; "));
+	// Routed the way the server routes it: by the provider id in the path.
+	const providerId = new URL(callbackUrl).pathname.match(
+		/^\/api\/auth\/oidc\/([^/]+)\/callback$/,
+	)?.[1];
 	const response = await oidcCallback(
 		new Request(callbackUrl, { headers }),
 		nextIp(),
+		...(providerId ? [providerId] : []),
 	);
 	const location = response.headers.get("location") ?? "";
 	const session = cookieOf(response, "auth_session");
@@ -267,7 +299,7 @@ async function finishAt(
 }
 
 // Someone signed in presses "Link": the server starts the flow for their session.
-async function beginLink(token: string, scenario: Scenario) {
+async function beginLink(token: string, scenario: Scenario, provider?: string) {
 	const resHeaders = new Headers();
 	const client = createRouterClient(router, {
 		context: {
@@ -276,7 +308,9 @@ async function beginLink(token: string, scenario: Scenario) {
 			resHeaders,
 		},
 	});
-	const { url } = await client.auth.startOidcLink();
+	const { url } = await client.auth.startOidcLink(
+		provider ? { provider } : undefined,
+	);
 	const authorizeUrl = new URL(url);
 	const state = authorizeUrl.searchParams.get("state") ?? "";
 	scenarios.set(state, scenario);
@@ -297,8 +331,9 @@ async function linkIdentity(
 	token: string,
 	scenario: Scenario,
 	authToken: string | undefined = token,
+	provider?: string,
 ) {
-	const link = await beginLink(token, scenario);
+	const link = await beginLink(token, scenario, provider);
 	return await finishAt(link.callbackUrl, link.loginCookie, "keep", authToken);
 }
 
@@ -367,6 +402,11 @@ const ENV_KEYS = [
 	"OIDC_CLIENT_ID",
 	"OIDC_CLIENT_SECRET",
 	"OIDC_BUTTON_LABEL",
+	"OIDC_PROVIDERS",
+	"OIDC_SECOND_ISSUER_URL",
+	"OIDC_SECOND_CLIENT_ID",
+	"OIDC_SECOND_CLIENT_SECRET",
+	"OIDC_SECOND_BUTTON_LABEL",
 	"APP_URL",
 	"SECURE_COOKIES",
 ];
@@ -378,6 +418,8 @@ beforeAll(async () => {
 	process.env.OIDC_CLIENT_ID = CLIENT_ID;
 	process.env.OIDC_CLIENT_SECRET = CLIENT_SECRET;
 	process.env.OIDC_BUTTON_LABEL = "Sign in with Testprovider";
+	// The rest of the file is a single-provider install, configured as before.
+	delete process.env.OIDC_PROVIDERS;
 	process.env.APP_URL = "https://smelp.example.test";
 	process.env.SECURE_COOKIES = "false";
 	resetOidcCache();
@@ -420,7 +462,9 @@ const verified = (sub: string, email: string, extra: Partial<Scenario> = {}) =>
 describe("setup", () => {
 	test("the sign-in options tell the web app about the button, and nothing else", async () => {
 		const status = await clientFor().auth.signInOptions();
-		expect(status.oidc).toEqual({ label: "Sign in with Testprovider" });
+		expect(status).toEqual({
+			providers: [{ id: "default", label: "Sign in with Testprovider" }],
+		});
 		expect(JSON.stringify(status)).not.toContain(CLIENT_SECRET);
 	});
 
@@ -473,7 +517,7 @@ describe("setup", () => {
 		const saved = process.env.OIDC_CLIENT_SECRET;
 		delete process.env.OIDC_CLIENT_SECRET;
 		try {
-			expect((await clientFor().auth.signInOptions()).oidc).toBeNull();
+			expect((await clientFor().auth.signInOptions()).providers).toEqual([]);
 			const start = await oidcStart(
 				new Request("http://app.test/api/auth/oidc/start"),
 				nextIp(),
@@ -493,7 +537,7 @@ describe("setup", () => {
 		const saved = process.env.OIDC_ISSUER_URL;
 		process.env.OIDC_ISSUER_URL = "http://idp.example.test";
 		try {
-			expect((await clientFor().auth.signInOptions()).oidc).toBeNull();
+			expect((await clientFor().auth.signInOptions()).providers).toEqual([]);
 		} finally {
 			process.env.OIDC_ISSUER_URL = saved;
 		}
@@ -708,7 +752,7 @@ describe("linking from account settings", () => {
 		const person = await passwordUser("link");
 		const sub = unique("sub");
 		const options = await clientFor(person.token).auth.linkedAccounts();
-		expect(options.linkable).toEqual({ name: "Testprovider" });
+		expect(options.linkable).toEqual([{ id: "default", name: "Testprovider" }]);
 
 		// The provider's email is a different one, and isn't even verified.
 		const result = await linkIdentity(person.token, {
@@ -724,7 +768,7 @@ describe("linking from account settings", () => {
 		]);
 		expect(
 			(await clientFor(person.token).auth.linkedAccounts()).linkable,
-		).toBeNull();
+		).toEqual([]);
 
 		const signedIn = await signInWith({ sub });
 		expect(await sessionUser(signedIn.sessionToken)).toBe(person.id);
@@ -761,7 +805,7 @@ describe("linking from account settings", () => {
 			).rejects.toMatchObject({ code: "BAD_REQUEST" });
 			expect(
 				(await clientFor(person.token).auth.linkedAccounts()).linkable,
-			).toBeNull();
+			).toEqual([]);
 		} finally {
 			process.env.OIDC_CLIENT_SECRET = saved;
 		}
@@ -1292,18 +1336,20 @@ describe("account settings", () => {
 		const person = await linkedUser("unlink");
 		const client = clientFor(person.token);
 
-		expect(await client.auth.linkedAccounts()).toEqual({
+		const before = await client.auth.linkedAccounts();
+		expect(before).toEqual({
 			hasPassword: true,
-			linkable: null,
-			providers: [{ label: "Testprovider" }],
+			linkable: [],
+			providers: [{ id: expect.any(String), label: "Testprovider" }],
 		});
+		const id = before.providers[0]?.id ?? "";
 
-		await client.auth.unlinkOidc();
+		await client.auth.unlinkOidc({ id });
 		const after = await client.auth.linkedAccounts();
 		expect(after.providers).toEqual([]);
 		// And it can be linked again.
-		expect(after.linkable).toEqual({ name: "Testprovider" });
-		await expect(client.auth.unlinkOidc()).rejects.toMatchObject({
+		expect(after.linkable).toEqual([{ id: "default", name: "Testprovider" }]);
+		await expect(client.auth.unlinkOidc({ id })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
@@ -1315,8 +1361,11 @@ describe("account settings", () => {
 			const result = await signInWith(verified(unique("sub"), email));
 			const client = clientFor(result.sessionToken);
 
-			expect((await client.auth.linkedAccounts()).hasPassword).toBe(false);
-			await expect(client.auth.unlinkOidc()).rejects.toMatchObject({
+			const accounts = await client.auth.linkedAccounts();
+			expect(accounts.hasPassword).toBe(false);
+			await expect(
+				client.auth.unlinkOidc({ id: accounts.providers[0]?.id ?? "" }),
+			).rejects.toMatchObject({
 				code: "BAD_REQUEST",
 			});
 			expect((await client.auth.linkedAccounts()).providers).toHaveLength(1);
@@ -1387,7 +1436,9 @@ describe("account settings", () => {
 	});
 
 	test("needs a session", async () => {
-		await expect(clientFor().auth.unlinkOidc()).rejects.toMatchObject({
+		await expect(
+			clientFor().auth.unlinkOidc({ id: "x" }),
+		).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
 		await expect(clientFor().auth.linkedAccounts()).rejects.toMatchObject({
@@ -1399,9 +1450,210 @@ describe("account settings", () => {
 		const a = await linkedUser("own-a");
 		const b = await linkedUser("own-b");
 
-		await clientFor(b.token).auth.unlinkOidc();
+		const [aLink] = (await clientFor(a.token).auth.linkedAccounts()).providers;
+		await expect(
+			clientFor(b.token).auth.unlinkOidc({ id: aLink?.id ?? "" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(await identitiesOf(a.id)).toHaveLength(1);
+
+		const [bLink] = (await clientFor(b.token).auth.linkedAccounts()).providers;
+		await clientFor(b.token).auth.unlinkOidc({ id: bLink?.id ?? "" });
 		expect(await identitiesOf(b.id)).toHaveLength(0);
 		expect(await identitiesOf(a.id)).toHaveLength(1);
-		expect(await identitiesOf(a.id)).toHaveLength(1);
+	});
+});
+
+describe("several providers", () => {
+	const secondIssuer = () => `${issuer}${SECOND_PREFIX}`;
+
+	beforeAll(() => {
+		process.env.OIDC_PROVIDERS = "second";
+		process.env.OIDC_SECOND_ISSUER_URL = secondIssuer();
+		process.env.OIDC_SECOND_CLIENT_ID = SECOND_CLIENT_ID;
+		process.env.OIDC_SECOND_CLIENT_SECRET = SECOND_CLIENT_SECRET;
+		process.env.OIDC_SECOND_BUTTON_LABEL = "Sign in with Second";
+		resetOidcCache();
+	});
+
+	afterAll(() => {
+		for (const key of ENV_KEYS.filter((key) => key.includes("SECOND"))) {
+			delete process.env[key];
+		}
+		delete process.env.OIDC_PROVIDERS;
+		resetOidcCache();
+	});
+
+	test("the sign-in options list a button for each, the old settings first", async () => {
+		expect(await clientFor().auth.signInOptions()).toEqual({
+			providers: [
+				{ id: "default", label: "Sign in with Testprovider" },
+				{ id: "second", label: "Sign in with Second" },
+			],
+		});
+	});
+
+	test("each provider starts with its own client and callback", async () => {
+		const response = await oidcStart(
+			new Request("http://app.test/api/auth/oidc/second/start"),
+			nextIp(),
+			"second",
+		);
+		const url = new URL(response.headers.get("location") ?? "");
+		expect(url.origin + url.pathname).toBe(`${secondIssuer()}/authorize`);
+		expect(url.searchParams.get("client_id")).toBe(SECOND_CLIENT_ID);
+		expect(url.searchParams.get("redirect_uri")).toBe(
+			"https://smelp.example.test/api/auth/oidc/second/callback",
+		);
+
+		// The default provider keeps the callback installs already registered.
+		const viaDefault = await oidcStart(
+			new Request("http://app.test/api/auth/oidc/default/start"),
+			nextIp(),
+			"default",
+		);
+		const defaultUrl = new URL(viaDefault.headers.get("location") ?? "");
+		expect(defaultUrl.searchParams.get("client_id")).toBe(CLIENT_ID);
+		expect(defaultUrl.searchParams.get("redirect_uri")).toBe(
+			"https://smelp.example.test/api/auth/oidc/callback",
+		);
+	});
+
+	test("each signs in the account linked to it, even with the same sub", async () => {
+		const sub = unique("shared-sub");
+		const a = await passwordUser("multi-a");
+		const b = await passwordUser("multi-b");
+		expect((await linkIdentity(a.token, verified(sub, a.email))).oidc).toBe(
+			"linked",
+		);
+		expect(
+			(await linkIdentity(b.token, verified(sub, b.email), b.token, "second"))
+				.oidc,
+		).toBe("linked");
+		expect(await identitiesOf(b.id)).toEqual([
+			{ providerId: `oidc:${secondIssuer()}`, accountId: sub },
+		]);
+
+		const viaDefault = await signInWith({ sub });
+		expect(await sessionUser(viaDefault.sessionToken)).toBe(a.id);
+		const viaSecond = await signInWith({ sub }, { provider: "second" });
+		expect(viaSecond.callbackUrl).toStartWith(
+			"https://smelp.example.test/api/auth/oidc/second/callback?",
+		);
+		expect(await sessionUser(viaSecond.sessionToken)).toBe(b.id);
+	});
+
+	test("a login started with one provider can't finish at another's callback", async () => {
+		const person = await linkedUser("mixup");
+		const { callbackUrl, loginCookie } = await begin({ sub: person.sub });
+		const elsewhere = new URL(callbackUrl);
+		elsewhere.pathname = "/api/auth/oidc/second/callback";
+
+		const result = await finishAt(elsewhere.href, loginCookie);
+		expect(result.error).toBe("failed");
+		expect(result.sessionToken).toBeUndefined();
+		// And the state is used up, so it can't be replayed at the right one either.
+		const replay = await finishAt(callbackUrl, loginCookie);
+		expect(replay.error).toBe("failed");
+	});
+
+	test("account settings offer each provider, and a second link can be unlinked without a password", async () => {
+		await setSignupOpen(true);
+		try {
+			const email = `${unique("two-links")}@${EMAIL_DOMAIN}`;
+			const made = await signInWith(verified(unique("sub"), email));
+			const token = made.sessionToken ?? "";
+			const client = clientFor(token);
+			expect((await client.auth.linkedAccounts()).linkable).toEqual([
+				{ id: "second", name: "Second" },
+			]);
+
+			const linked = await linkIdentity(
+				token,
+				verified(unique("sub"), email),
+				token,
+				"second",
+			);
+			expect(linked.oidc).toBe("linked");
+			const accounts = await client.auth.linkedAccounts();
+			expect(accounts.hasPassword).toBe(false);
+			expect(accounts.linkable).toEqual([]);
+			expect(accounts.providers.map((p) => p.label).sort()).toEqual([
+				"Second",
+				"Testprovider",
+			]);
+
+			const [first, second] = accounts.providers;
+			await client.auth.unlinkOidc({ id: first?.id ?? "" });
+			// The last one is now the only way in.
+			await expect(
+				client.auth.unlinkOidc({ id: second?.id ?? "" }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect((await client.auth.linkedAccounts()).providers).toHaveLength(1);
+		} finally {
+			await setSignupOpen(false);
+		}
+	});
+
+	test("an unknown provider has no endpoints and can't be linked", async () => {
+		const start = await oidcStart(
+			new Request("http://app.test/api/auth/oidc/nope/start"),
+			nextIp(),
+			"nope",
+		);
+		expect(start.status).toBe(404);
+		const callback = await oidcCallback(
+			new Request("http://app.test/api/auth/oidc/nope/callback?state=x"),
+			nextIp(),
+			"nope",
+		);
+		expect(callback.status).toBe(404);
+		const person = await passwordUser("link-unknown");
+		await expect(
+			clientFor(person.token).auth.startOidcLink({ provider: "nope" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
+	test("named providers work without the old settings, which then have no endpoint", async () => {
+		const saved = process.env.OIDC_ISSUER_URL;
+		delete process.env.OIDC_ISSUER_URL;
+		try {
+			expect((await clientFor().auth.signInOptions()).providers).toEqual([
+				{ id: "second", label: "Sign in with Second" },
+			]);
+			const legacy = await oidcStart(
+				new Request("http://app.test/api/auth/oidc/start"),
+				nextIp(),
+			);
+			expect(legacy.status).toBe(404);
+			const person = await linkedUser("only-named");
+			expect(person.sub).toBeTruthy();
+			expect(await identitiesOf(person.id)).toEqual([
+				{ providerId: `oidc:${secondIssuer()}`, accountId: person.sub },
+			]);
+		} finally {
+			process.env.OIDC_ISSUER_URL = saved;
+		}
+	});
+
+	test("a bad id, a repeated id or a repeated issuer leaves that provider off", async () => {
+		const savedProviders = process.env.OIDC_PROVIDERS;
+		try {
+			process.env.OIDC_PROVIDERS = "second, Bad_Id, second, copy";
+			process.env.OIDC_COPY_ISSUER_URL = issuer;
+			process.env.OIDC_COPY_CLIENT_ID = CLIENT_ID;
+			process.env.OIDC_COPY_CLIENT_SECRET = CLIENT_SECRET;
+			expect(
+				(await clientFor().auth.signInOptions()).providers.map((p) => p.id),
+			).toEqual(["default", "second"]);
+		} finally {
+			for (const key of [
+				"OIDC_COPY_ISSUER_URL",
+				"OIDC_COPY_CLIENT_ID",
+				"OIDC_COPY_CLIENT_SECRET",
+			]) {
+				delete process.env[key];
+			}
+			process.env.OIDC_PROVIDERS = savedProviders;
+		}
 	});
 });

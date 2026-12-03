@@ -7,11 +7,14 @@ import { requireSession } from "../../lib/access";
 import { useSecureCookies } from "../../lib/cookies";
 import {
 	beginOidcLogin,
+	DEFAULT_PROVIDER,
 	finishOidcLogin,
 	type LinkTarget,
-	oidcConfig,
+	type OidcConfig,
 	oidcCookieName,
+	oidcProvider,
 	oidcProviderId,
+	oidcProviders,
 	safeLocalPath,
 } from "../../lib/oidc";
 import {
@@ -58,9 +61,13 @@ const clearLoginCookie = (headers: Headers, state: string | null) => {
 		deleteCookie(headers, oidcCookieName(state), { path: COOKIE_PATH });
 };
 
-// The browser comes here from the sign-in button and is sent on to the provider.
-export async function oidcStart(request: Request, ip: string) {
-	const config = oidcConfig();
+// The browser comes here from a sign-in button and is sent on to that provider.
+export async function oidcStart(
+	request: Request,
+	ip: string,
+	providerId = DEFAULT_PROVIDER,
+) {
+	const config = oidcProvider(providerId);
 	if (!config || request.method !== "GET") {
 		return new Response("Not found", { status: 404 });
 	}
@@ -98,8 +105,12 @@ export async function oidcStart(request: Request, ip: string) {
 }
 
 // The provider sends the browser back here with a code.
-export async function oidcCallback(request: Request, ip: string) {
-	const config = oidcConfig();
+export async function oidcCallback(
+	request: Request,
+	ip: string,
+	providerId = DEFAULT_PROVIDER,
+) {
+	const config = oidcProvider(providerId);
 	if (!config || request.method !== "GET") {
 		return new Response("Not found", { status: 404 });
 	}
@@ -165,7 +176,7 @@ async function finishLink(
 	headers: Headers,
 	target: LinkTarget,
 	sub: string,
-	config: NonNullable<ReturnType<typeof oidcConfig>>,
+	config: OidcConfig,
 ) {
 	const token = getCookie(request.headers, "auth_session");
 	const current = token ? await auth.validateAuthSessionToken(token) : null;
@@ -182,127 +193,150 @@ async function finishLink(
 }
 
 // Public: the sign-in and sign-up pages need this before anyone is signed in. It
-// only says whether the button shows, and what it says.
-export const findSignInOptions = base.handler(async () => {
-	const config = oidcConfig();
-	return { oidc: config ? { label: config.label } : null };
-});
+// only says which buttons show, and what they say.
+export const findSignInOptions = base.handler(async () => ({
+	providers: oidcProviders().map(({ id, label }) => ({ id, label })),
+}));
 
 // "Sign in with Authentik" names the provider "Authentik".
 const providerName = (label: string) =>
 	label.replace(/^Sign in with\s+/i, "") || "SSO";
 
-// Starts adding the provider to the signed-in person's account. It's an RPC call and
+// Starts adding a provider to the signed-in person's account. It's an RPC call and
 // not a link to follow, so it can't be triggered from another site: the session
 // cookie isn't sent on cross-site POSTs. Who it applies to, and which session, are
 // taken from the session here and kept on the server with the state.
-export const startOidcLink = base.handler(async ({ context }) => {
-	const config = oidcConfig();
-	if (!config) {
-		throw new ORPCError("BAD_REQUEST", {
-			message: "Single sign-on isn't set up on this server.",
-		});
-	}
-	const session = await requireSession(context.headers);
-	enforceRateLimit(linkStartsByUser, session.userId);
+export const startOidcLink = base
+	.input(v.optional(v.object({ provider: v.optional(v.string()) })))
+	.handler(async ({ input, context }) => {
+		// Without a provider, the first one, which is the only one on most installs.
+		const config = input?.provider
+			? oidcProvider(input.provider)
+			: (oidcProviders()[0] ?? null);
+		if (!config) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "That single sign-on provider isn't set up on this server.",
+			});
+		}
+		const session = await requireSession(context.headers);
+		enforceRateLimit(linkStartsByUser, session.userId);
 
-	const existing = await sql`
-		SELECT 1 FROM auth_account
-		WHERE userId = ${session.userId} AND providerId = ${oidcProviderId(config)}
-	`;
-	if (existing.length > 0) {
-		throw new ORPCError("BAD_REQUEST", {
-			message: "Your account is already linked to this provider.",
-		});
-	}
+		const existing = await sql`
+			SELECT 1 FROM auth_account
+			WHERE userId = ${session.userId} AND providerId = ${oidcProviderId(config)}
+		`;
+		if (existing.length > 0) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "Your account is already linked to this provider.",
+			});
+		}
 
-	let login: Awaited<ReturnType<typeof beginOidcLogin>>;
-	try {
-		login = await beginOidcLogin(config, {
-			invite: null,
-			next: null,
-			link: { userId: session.userId, sessionId: session.id },
+		let login: Awaited<ReturnType<typeof beginOidcLogin>>;
+		try {
+			login = await beginOidcLogin(config, {
+				invite: null,
+				next: null,
+				link: { userId: session.userId, sessionId: session.id },
+			});
+		} catch {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: "The sign-in provider can't be reached right now.",
+			});
+		}
+		setCookie(context.resHeaders, oidcCookieName(login.state), login.binding, {
+			httpOnly: true,
+			secure: useSecureCookies(),
+			sameSite: "lax",
+			path: COOKIE_PATH,
+			maxAge: 10 * 60,
 		});
-	} catch {
-		throw new ORPCError("SERVICE_UNAVAILABLE", {
-			message: "The sign-in provider can't be reached right now.",
-		});
-	}
-	setCookie(context.resHeaders, oidcCookieName(login.state), login.binding, {
-		httpOnly: true,
-		secure: useSecureCookies(),
-		sameSite: "lax",
-		path: COOKIE_PATH,
-		maxAge: 10 * 60,
+		return { url: login.url };
 	});
-	return { url: login.url };
-});
 
 // Which sign-in methods the signed-in person has.
 export const findLinkedAccounts = base.handler(async ({ context }) => {
 	const session = await requireSession(context.headers);
-	const config = oidcConfig();
+	const configs = oidcProviders();
 
 	const rows = (await sql`
-		SELECT providerId, password FROM auth_account WHERE userId = ${session.userId}
-	`) as { providerId: string; password: string | null }[];
+		SELECT id, providerId, password FROM auth_account WHERE userId = ${session.userId}
+	`) as { id: string; providerId: string; password: string | null }[];
 
-	const current = config ? oidcProviderId(config) : null;
+	const configFor = (providerId: string) =>
+		configs.find((config) => oidcProviderId(config) === providerId);
 	return {
-		// Set when this provider is on and the person hasn't linked it yet.
-		linkable:
-			config && !rows.some((row) => row.providerId === current)
-				? { name: providerName(config.label) }
-				: null,
+		// The providers that are on and that the person hasn't linked yet.
+		linkable: configs
+			.filter(
+				(config) =>
+					!rows.some((row) => row.providerId === oidcProviderId(config)),
+			)
+			.map((config) => ({ id: config.id, name: providerName(config.label) })),
 		hasPassword: rows.some(
 			(row) => row.providerId === "password" && row.password !== null,
 		),
 		providers: rows
 			.filter((row) => row.providerId.startsWith("oidc:"))
-			.map((row) => ({
-				// Links to a provider that was since replaced are still listed, so
-				// they can be removed.
-				label:
-					row.providerId === current
-						? providerName(config?.label ?? "")
+			.map((row) => {
+				const config = configFor(row.providerId);
+				return {
+					id: row.id,
+					// Links to a provider that was since removed are still listed, so
+					// they can be removed too.
+					label: config
+						? providerName(config.label)
 						: "A previous single sign-on provider",
-			})),
+				};
+			}),
 	};
 });
 
 // Removing the only way to sign in would lock the person out, so it needs a
-// password. That's decided inside the delete, not before it.
-export const unlinkOidc = base.handler(async ({ context }) => {
-	const session = await requireSession(context.headers);
+// password or another linked provider. That's decided inside the delete, not before
+// it, so two unlinks at once can't each count on the other's link.
+export const unlinkOidc = base
+	.input(v.object({ id: v.pipe(v.string(), v.maxLength(100)) }))
+	.handler(async ({ input, context }) => {
+		const session = await requireSession(context.headers);
+		const userId = session.userId;
 
-	const removed = await sql`
-		DELETE FROM auth_account
-		WHERE userId = ${session.userId}
-			AND providerId LIKE 'oidc:%'
-			AND EXISTS (
-				SELECT 1 FROM auth_account AS password_account
-				WHERE password_account.userId = ${session.userId}
-					AND password_account.providerId = 'password'
-					AND password_account.password IS NOT NULL
-			)
-		RETURNING id
-	`;
-	if (removed.length > 0) return { success: true };
+		const removed = await sql`
+			DELETE FROM auth_account
+			WHERE id = ${input.id}
+				AND userId = ${userId}
+				AND providerId LIKE 'oidc:%'
+				AND (
+					EXISTS (
+						SELECT 1 FROM auth_account AS password_account
+						WHERE password_account.userId = ${userId}
+							AND password_account.providerId = 'password'
+							AND password_account.password IS NOT NULL
+					)
+					OR EXISTS (
+						SELECT 1 FROM auth_account AS other_link
+						WHERE other_link.userId = ${userId}
+							AND other_link.providerId LIKE 'oidc:%'
+							AND other_link.id <> ${input.id}
+					)
+				)
+			RETURNING id
+		`;
+		if (removed.length > 0) return { success: true };
 
-	const linked = await sql`
-		SELECT 1 FROM auth_account
-		WHERE userId = ${session.userId} AND providerId LIKE 'oidc:%'
-	`;
-	if (linked.length === 0) {
-		throw new ORPCError("NOT_FOUND", {
-			message: "No linked account to remove.",
+		const linked = await sql`
+			SELECT 1 FROM auth_account
+			WHERE id = ${input.id} AND userId = ${userId} AND providerId LIKE 'oidc:%'
+		`;
+		if (linked.length === 0) {
+			throw new ORPCError("NOT_FOUND", {
+				message: "No linked account to remove.",
+			});
+		}
+		throw new ORPCError("BAD_REQUEST", {
+			message:
+				"This is the only way you can sign in, because your account has no password.",
 		});
-	}
-	throw new ORPCError("BAD_REQUEST", {
-		message:
-			"This is the only way you can sign in, because your account has no password.",
 	});
-});
 
 // For people whose account was made through a provider and who have no password
 // yet. Changing an

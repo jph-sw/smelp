@@ -69,7 +69,7 @@ function RouteComponent() {
 			{user && <NotificationsCard />}
 			{user && <EmailDigestCard />}
 			{user && <CalendarFeedCard />}
-			{(accounts.providers.length > 0 || accounts.linkable) && (
+			{(accounts.providers.length > 0 || accounts.linkable.length > 0) && (
 				<SignInMethodsCard accounts={accounts} />
 			)}
 			{/* Someone who only signs in through a provider has no password to change. */}

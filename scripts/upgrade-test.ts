@@ -585,10 +585,15 @@ try {
 	}
 
 	// Sign-in options and email verification: an old account counts as verified.
-	const options = await rpc<{ oidc: unknown }>("auth/signInOptions");
+	// Older releases answer { oidc }, newer ones { providers }.
+	const options = await rpc<{ oidc?: unknown; providers?: unknown[] }>(
+		"auth/signInOptions",
+	);
 	if (!missing(options.status)) {
 		check(
-			options.status === 200 && options.data.oidc === null,
+			options.status === 200 &&
+				!options.data.oidc &&
+				(options.data.providers ?? []).length === 0,
 			"sign-in options answer, with SSO off",
 		);
 	}
