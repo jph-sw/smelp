@@ -72,7 +72,12 @@ type FullExport = {
 	items: {
 		key: string;
 		title: string;
-		comments: { id: string; author: string; body: string }[];
+		comments: {
+			id: string;
+			author: string;
+			body: string;
+			replyTo: string | null;
+		}[];
 		relations: { kind: string; item: string }[];
 		links: { url: string; title: string | null }[];
 		watchers: string[];
@@ -150,7 +155,11 @@ beforeAll(async () => {
 		body: "Looks good",
 	});
 	commentId = comment.id;
-	await guest.client.comments.create({ issueId: first, body: "Agreed" });
+	await guest.client.comments.create({
+		issueId: first,
+		body: "Agreed",
+		replyToId: comment.id,
+	});
 	await admin.client.issueRelations.add({
 		issueId: first,
 		relatedId: second,
@@ -206,9 +215,9 @@ describe("exporting a whole project", () => {
 		expect(data.items.map((item) => item.key)).toEqual(keys);
 
 		const [first, second] = data.items;
-		expect(first?.comments.map((c) => [c.author, c.body])).toEqual([
-			["fx-admin-1", "Looks good"],
-			["fx-guest-2", "Agreed"],
+		expect(first?.comments.map((c) => [c.author, c.body, c.replyTo])).toEqual([
+			["fx-admin-1", "Looks good", null],
+			["fx-guest-2", "Agreed", commentId],
 		]);
 		expect(first?.links).toMatchObject([
 			{ url: "https://example.com/spec", title: "Spec" },

@@ -178,6 +178,8 @@ export const createComment = base
 		v.object({
 			issueId: v.string(),
 			body: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(10_000)),
+			// The id of an earlier comment on the same item that this one answers.
+			replyToId: v.optional(v.nullable(v.string())),
 		}),
 	)
 	.handler(async ({ input, context }) => {
@@ -191,6 +193,18 @@ export const createComment = base
 			{ write: true },
 		);
 
+		if (input.replyToId) {
+			const [parent] = await sql`
+				SELECT id FROM comment
+				WHERE id = ${input.replyToId} AND issueId = ${issue.id}
+			`;
+			if (!parent) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: "The comment you replied to is no longer on this item.",
+				});
+			}
+		}
+
 		const comment: tables["comment"] = {
 			id: crypto.randomUUID(),
 			issueId: issue.id,
@@ -198,6 +212,7 @@ export const createComment = base
 			body: input.body,
 			createdAt: Date.now(),
 			editedAt: null,
+			replyToId: input.replyToId ?? null,
 		};
 		await sql`INSERT INTO comment ${sql(comment)}`;
 		await watch(issue.id, [caller.userId]);

@@ -880,6 +880,7 @@ export function buildPlan<I extends ImportIssue>(
 							: full,
 					createdAt: comment.createdAt ?? created,
 					editedAt: null,
+					replyToId: null,
 				});
 			}
 

@@ -28,6 +28,8 @@ export type ExportedComment = {
 	body: string;
 	createdAt: string;
 	editedAt: string | null;
+	/** The id of the earlier comment on the same item this one answers. */
+	replyTo: string | null;
 };
 
 export type ExportedRelation = {
@@ -146,14 +148,14 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 	const page = JSON.stringify(ids);
 	const comments = (await sql`
 		SELECT comment.id, comment.issueId, comment.body, comment.createdAt,
-			comment.editedAt, author.displayName AS author
+			comment.editedAt, comment.replyToId, author.displayName AS author
 		FROM comment
 		LEFT JOIN auth_user author ON author.id = comment.authorId
 		WHERE comment.issueId IN (SELECT value FROM json_each(${page}))
 		ORDER BY comment.createdAt, comment.rowid
 	`) as (Pick<
 		tables["comment"],
-		"id" | "issueId" | "body" | "createdAt" | "editedAt"
+		"id" | "issueId" | "body" | "createdAt" | "editedAt" | "replyToId"
 	> & { author: string | null })[];
 	// A relation shows on both of its items, as the item page does, and one to an
 	// item in a project the viewer can't read is left out, as if not there.
@@ -236,6 +238,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 				body: comment.body,
 				createdAt: new Date(comment.createdAt).toISOString(),
 				editedAt: iso(comment.editedAt),
+				replyTo: comment.replyToId,
 			}),
 		),
 		relations: (byItem.relations.get(id) ?? []).map(

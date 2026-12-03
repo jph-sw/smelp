@@ -4,6 +4,7 @@ export type NotificationType =
 	| "due_soon"
 	| "intake_report"
 	| "mention"
+	| "reply"
 	| "status_changed";
 
 export type notification = {

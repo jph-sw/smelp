@@ -8,6 +8,7 @@ export type NotificationChannel = tables["notification_preference"]["channel"];
 const TYPES: Record<NotificationType, true> = {
 	mention: true,
 	assigned: true,
+	reply: true,
 	comment: true,
 	status_changed: true,
 	due_soon: true,
@@ -15,8 +16,8 @@ const TYPES: Record<NotificationType, true> = {
 };
 export const NOTIFICATION_TYPES = Object.keys(TYPES) as NotificationType[];
 
-// Push is for what needs you now, so it starts on only for mentions and
-// assignments. It reaches only browsers someone has turned it on in.
+// Push is for what needs you now, so it starts on only for mentions, replies
+// and assignments. It reaches only browsers someone has turned it on in.
 const CHANNEL_DEFAULTS: Record<NotificationChannel, boolean> = {
 	inbox: true,
 	email: false,
@@ -25,7 +26,7 @@ const CHANNEL_DEFAULTS: Record<NotificationChannel, boolean> = {
 export const NOTIFICATION_CHANNELS = Object.keys(
 	CHANNEL_DEFAULTS,
 ) as NotificationChannel[];
-const PUSHED_BY_DEFAULT: NotificationType[] = ["mention", "assigned"];
+const PUSHED_BY_DEFAULT: NotificationType[] = ["mention", "reply", "assigned"];
 
 const isDefault = (type: NotificationType, channel: NotificationChannel) =>
 	channel === "push"

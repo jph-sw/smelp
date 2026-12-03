@@ -520,6 +520,104 @@ describe("mentions", () => {
 	});
 });
 
+describe("replies", () => {
+	test("tell the author of the comment they answer, even one who stopped watching", async () => {
+		const issue = await alice.client.issue.create(newIssue("Reply"));
+		const question = await carol.client.comments.create({
+			issueId: issue.id,
+			body: "Which version?",
+		});
+		await carol.client.issue.setWatching({
+			issueId: issue.id,
+			watching: false,
+		});
+		await settle();
+		await alice.client.notifications.markReadForIssue({ issueId: issue.id });
+
+		const answer = await bob.client.comments.create({
+			issueId: issue.id,
+			body: "The latest one.",
+			replyToId: question.id,
+		});
+		expect(answer.replyToId).toBe(question.id);
+		await settle();
+
+		expect(await forIssue(carol, issue.id)).toEqual([
+			expect.objectContaining({
+				type: "reply",
+				actorId: bob.id,
+				commentId: answer.id,
+				readAt: null,
+			}),
+		]);
+		// alice watches it as its creator and hears about it as a comment.
+		expect((await forIssue(alice, issue.id))[0]).toMatchObject({
+			type: "comment",
+			readAt: null,
+		});
+		expect(await forIssue(bob, issue.id)).toHaveLength(0);
+	});
+
+	test("replying to your own comment tells nobody new, and a mention outranks a reply", async () => {
+		const issue = await alice.client.issue.create(newIssue("Self reply"));
+		const first = await bob.client.comments.create({
+			issueId: issue.id,
+			body: "first",
+		});
+		await bob.client.comments.create({
+			issueId: issue.id,
+			body: "second",
+			replyToId: first.id,
+		});
+		await settle();
+		expect(await forIssue(bob, issue.id)).toHaveLength(0);
+
+		await carol.client.comments.create({
+			issueId: issue.id,
+			body: `${mention(bob)} agreed`,
+			replyToId: first.id,
+		});
+		await settle();
+		expect((await forIssue(bob, issue.id))[0]?.type).toBe("mention");
+	});
+
+	test("answer only a comment on the same item, and outlive the one they answer", async () => {
+		const issue = await alice.client.issue.create(newIssue("Replied to"));
+		const other = await alice.client.issue.create(newIssue("Elsewhere"));
+		const elsewhere = await alice.client.comments.create({
+			issueId: other.id,
+			body: "over here",
+		});
+		await expect(
+			bob.client.comments.create({
+				issueId: issue.id,
+				body: "lost",
+				replyToId: elsewhere.id,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+		const question = await alice.client.comments.create({
+			issueId: issue.id,
+			body: "?",
+		});
+		const answer = await bob.client.comments.create({
+			issueId: issue.id,
+			body: "!",
+			replyToId: question.id,
+		});
+		const listed = await bob.client.comments.find({ issueId: issue.id });
+		expect(listed.items.find(({ id }) => id === answer.id)?.replyToId).toBe(
+			question.id,
+		);
+
+		await alice.client.comments.delete({ id: question.id });
+		const after = await bob.client.comments.find({ issueId: issue.id });
+		expect(after.items).toEqual([
+			expect.objectContaining({ id: answer.id, replyToId: null }),
+		]);
+	});
+});
+
 describe("who can read the item", () => {
 	test("people outside a private project aren't notified", async () => {
 		const issue = await alice.client.issue.create(newIssue("Secret", PRIVATE));
@@ -938,6 +1036,7 @@ describe("preferences", () => {
 		expect(await user.client.auth.notificationPreferences()).toEqual({
 			mention: { inbox: true, email: false, push: true },
 			assigned: { inbox: true, email: false, push: true },
+			reply: { inbox: true, email: false, push: true },
 			comment: { inbox: true, email: false, push: false },
 			status_changed: { inbox: true, email: false, push: false },
 			due_soon: { inbox: true, email: false, push: false },
