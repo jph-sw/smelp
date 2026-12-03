@@ -2,6 +2,42 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.21.0 (2026-12-03)
+
+A features release: live updates, saved views and grouping on the board, a command palette and keyboard editing, imports from GitHub, GitLab and Linear, more forges, outbound webhooks, two-factor and passkeys, scheduled backups, and a `smelp` command-line client.
+
+- **Live updates:** the board, list and item pages refetch what teammates and agents change as it happens, including workspace member and project deletion changes.
+- **Board and list:**
+  - Save filters as personal or shared views, listed in the sidebar.
+  - Group items by assignee, parent, priority or module, as collapsible swimlanes on the board and sections with counts in the list.
+  - Board columns show point totals and an optional WIP limit per state.
+  - Edit assignee, priority, due date and labels inline in the list, and select rows to change or delete them in bulk.
+  - See modules and cycles on a timeline, and items on a calendar by due date.
+- **Keyboard:** Cmd/Ctrl+K opens a command palette to jump anywhere and run actions. J/K move through list rows, board cards and, from an item page, to the next or previous item. S, A, P, L and I change state, assignee, priority and labels on an item, a list row or a board card.
+- **Search:** searches cover descriptions and comments, show a snippet of where they matched, and take filters like `assignee:me`, `label:`, `state:` and `is:overdue`, with suggestions as you type.
+- **Work items:** duplicate an item, move it to another project (its old key redirects), and start new items from per-project templates.
+- **Reports:** people outside a project can send reports into a triage queue on its board, and a project admin can let signed-out visitors send them too.
+- **Insights:** a project Insights page shows flow and workload from state history.
+- **Projects:** pick a project lead and a default assignee for new items.
+- **Forges:** a project can connect several GitHub repositories, and Gitea, Forgejo and GitLab repositories link branches, commits and pull or merge requests to items. Linked items move when a pull request opens or merges, and unlink when it stops mentioning them.
+- **Import and export:** import a GitHub repository's issues, a GitLab project's issues or a Linear CSV export from the import settings. Export a project's items as CSV or JSON, as a zip of Markdown files, or the whole project as one JSON file.
+- **Notifications:** choose per kind whether a notification reaches the inbox and email, get email as a daily or weekly digest, turn on browser push for mentions and assignments, and get a reminder the day before and the day an assigned item is due. A per-user calendar feed lists due dates and cycles.
+- **Webhooks:** projects and workspaces send signed webhooks for work item events, with a delivery log, and can post to Slack, Discord, Mattermost or ntfy. Webhooks refuse private addresses unless `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` is set.
+- **Sign-in:** set up TOTP two-factor with recovery codes, sign in with a passkey, and configure several OIDC providers with `OIDC_PROVIDERS`, each with its own button.
+- **Backups:** take backups on a schedule and keep the newest N, copy each to S3-compatible storage, and take or download one from the instance admin page.
+- **CLI:** a `smelp` command-line client lists, creates, shows, starts and opens items, and signs in through the browser. Each GitHub release attaches its binaries and checksums.
+- **MCP tools:** agents can create and update cycles, modules and labels, add and remove relations and links, read their inbox, an item's activity and attachments, and see an item's pull requests, branches and commits in `get_work_item`.
+- **Fixed:**
+  - An ended cycle keeps its velocity when its items change later.
+  - Pull request activity, links and notifications name the forge they came from.
+  - A full export keeps comments and links in the order they were added.
+  - Tiny binary uploads keep their bytes and name.
+  - A failed title save puts the old title back.
+  - Project keys take only uppercase letters and digits, like `ABC` or `WEB2`.
+  - Only the open project tab is marked as the current page.
+
+Upgrading runs 22 database changes automatically. Most add tables and columns. Two rebuild a table, keeping its rows: GitHub repository connections, so a project can have several (each keeps its webhook address and secret), and intake reports. The new search index is filled from every existing item and comment, which can take a moment on a large instance. Existing linked branches, commits and pull requests are marked as coming from the forge of their repository's connection, or GitHub when it's gone. Back up first, as the README describes.
+
 ## 0.20.0 (2026-12-02)
 
 A hardening release: smelp gets faster with large projects, safer to expose to the internet, easier to use with a keyboard and screen reader, and the image runs on arm64.
