@@ -1081,7 +1081,9 @@ describe("jira import: mapping", () => {
 				{ summary: "c", key: "MY_KEY-1", projectName: "Underscore" },
 			]),
 		});
-		const by = Object.fromEntries(plan.projects.map((p) => [p.sourceKey, p.id]));
+		const by = Object.fromEntries(
+			plan.projects.map((p) => [p.sourceKey, p.id]),
+		);
 		expect(by.XQT).not.toBe("XQT");
 		expect(by.XQT).toMatch(/^XQT\d$|^XQ\d\d$/);
 		expect(by.LONGKEY).toMatch(/^[A-Z][A-Z0-9]{1,4}$/);
@@ -1213,7 +1215,9 @@ describe("jira import: awkward exports", () => {
 			]),
 		});
 		expect(plan.errors).toEqual([]);
-		const by = Object.fromEntries(plan.projects.map((p) => [p.sourceKey, p.id]));
+		const by = Object.fromEntries(
+			plan.projects.map((p) => [p.sourceKey, p.id]),
+		);
 		expect(by.ZQQ).toBe("ZQQ");
 		expect(by.ZQ_Q).not.toBe("ZQQ");
 	});

@@ -2,7 +2,8 @@ import { ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
-import type { Plan, PlanContext } from "./import-plan";
+import * as v from "valibot";
+import { type Plan, type PlanContext, STATE_TARGETS } from "./import-plan";
 
 // The database half of every importer: reads what a plan needs to know about the
 // workspace, and writes a plan in one transaction. The importers differ only in how
@@ -13,6 +14,40 @@ const sql = new DB().sqlite;
 // Importing is a bulk change to the whole workspace, so it needs the same right as
 // managing the workspace itself: admins only.
 export const IMPORT_PERMISSION = "space:update";
+
+/** The importer's choices every importer takes, as procedure input. */
+export const MappingEntries = {
+	projects: v.optional(
+		v.record(
+			v.pipe(v.string(), v.maxLength(300)),
+			v.object({
+				include: v.optional(v.boolean()),
+				id: v.optional(v.pipe(v.string(), v.maxLength(20))),
+				name: v.optional(v.pipe(v.string(), v.maxLength(200))),
+				access: v.optional(v.picklist(["public", "private"])),
+			}),
+		),
+	),
+	statuses: v.optional(
+		v.record(v.pipe(v.string(), v.maxLength(300)), v.picklist(STATE_TARGETS)),
+	),
+	users: v.optional(
+		v.record(
+			v.pipe(v.string(), v.maxLength(300)),
+			v.nullable(v.pipe(v.string(), v.maxLength(100))),
+		),
+	),
+	// Dates stay loose here, so a bad one comes back as a dry-run error.
+	sprints: v.optional(
+		v.record(
+			v.pipe(v.string(), v.maxLength(64)),
+			v.object({
+				startDate: v.pipe(v.string(), v.maxLength(10)),
+				endDate: v.pipe(v.string(), v.maxLength(10)),
+			}),
+		),
+	),
+};
 
 type Reader = (
 	strings: TemplateStringsArray,

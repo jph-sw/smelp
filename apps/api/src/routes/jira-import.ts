@@ -4,44 +4,19 @@ import { requireWorkspacePermission } from "../lib/access";
 import {
 	applyPlan,
 	IMPORT_PERMISSION,
+	MappingEntries,
 	previewPlan,
 } from "../lib/import-apply";
-import { STATE_TARGETS } from "../lib/import-plan";
 import { JiraCsvError, LIMITS, parseJiraCsv } from "../lib/jira-csv";
-import { buildJiraPlan, JIRA_PROFILE, type JiraMapping } from "../lib/jira-plan";
+import {
+	buildJiraPlan,
+	JIRA_PROFILE,
+	type JiraMapping,
+} from "../lib/jira-plan";
 import { base } from "../orpc";
 
 const MappingInput = v.object({
-	projects: v.optional(
-		v.record(
-			v.pipe(v.string(), v.maxLength(100)),
-			v.object({
-				include: v.optional(v.boolean()),
-				id: v.optional(v.pipe(v.string(), v.maxLength(20))),
-				name: v.optional(v.pipe(v.string(), v.maxLength(200))),
-				access: v.optional(v.picklist(["public", "private"])),
-			}),
-		),
-	),
-	statuses: v.optional(
-		v.record(v.pipe(v.string(), v.maxLength(300)), v.picklist(STATE_TARGETS)),
-	),
-	users: v.optional(
-		v.record(
-			v.pipe(v.string(), v.maxLength(300)),
-			v.nullable(v.pipe(v.string(), v.maxLength(100))),
-		),
-	),
-	// Dates stay loose here, so a bad one comes back as a dry-run error.
-	sprints: v.optional(
-		v.record(
-			v.pipe(v.string(), v.maxLength(64)),
-			v.object({
-				startDate: v.pipe(v.string(), v.maxLength(10)),
-				endDate: v.pipe(v.string(), v.maxLength(10)),
-			}),
-		),
-	),
+	...MappingEntries,
 	jiraBaseUrl: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
 });
 
