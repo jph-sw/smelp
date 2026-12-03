@@ -282,6 +282,9 @@ export const updateIssue = base
 			state: v.optional(v.string()),
 			title: v.optional(Title),
 			description: v.optional(Description),
+			// The description the edit started from. When it no longer matches, the
+			// write is refused, so someone else's newer text isn't silently replaced.
+			baseDescription: v.optional(v.string()),
 			type: v.optional(IssueType),
 			priority: v.optional(IssuePriority),
 			assignee: v.optional(v.nullable(NonEmpty)),
@@ -366,6 +369,18 @@ export const updateIssue = base
 				dueDate: next.dueDate !== oldIssue.dueDate,
 				estimate: next.estimate !== oldIssue.estimate,
 			};
+
+			if (
+				changed.description &&
+				input.baseDescription !== undefined &&
+				input.baseDescription !== oldIssue.description
+			) {
+				throw new ORPCError("CONFLICT", {
+					message:
+						"Someone else changed this description while you were editing it, so your edit wasn't saved.",
+					data: { description: oldIssue.description },
+				});
+			}
 
 			if (!Object.values(changed).some(Boolean)) {
 				// Reordering the backlog isn't an edit of the item: nothing is logged,

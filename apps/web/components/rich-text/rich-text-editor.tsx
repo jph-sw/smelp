@@ -56,7 +56,8 @@ function findUpload(editor: Editor, uploadId: string) {
 //
 // With `onCommit`, it edits in place: leaving it, Ctrl+Enter or leaving the page
 // hands back the Markdown when it changed, and Escape goes back to the last
-// committed value.
+// committed value. `onCommit` also gets the `value` the edit started from, so a
+// save can be refused when that value changed meanwhile.
 // Without, it reports every change through `onChange`, as in a form, and
 // Ctrl+Enter and Escape call `onSubmit` and `onCancel`.
 //
@@ -87,7 +88,7 @@ export function RichTextEditor({
 	canUpload?: boolean;
 	placeholder?: string;
 	onChange?: (markdown: string) => void;
-	onCommit?: (markdown: string) => void;
+	onCommit?: (markdown: string, base: string) => void;
 	onSubmit?: () => void;
 	onCancel?: () => void;
 	mentions?: { members: ProjectMember[]; currentUserId: string | undefined };
@@ -153,9 +154,10 @@ export function RichTextEditor({
 		}
 		const markdown = toMarkdown(editor);
 		if (markdown === committed.current) return;
+		const base = known.current;
 		committed.current = markdown;
 		known.current = markdown;
-		onCommit(markdown);
+		onCommit(markdown, base);
 	};
 
 	const upload = async (editor: Editor, file: File, issueId: string) => {

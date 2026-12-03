@@ -10,7 +10,10 @@ import { useEffect, useRef } from "react";
 import { IssueAttachments } from "#/components/issue/attachments";
 import { CopyItemMenu } from "#/components/issue/copy-item-menu";
 import { IssueActivity } from "#/components/issue/issue-activity";
-import { IssueDescription } from "#/components/issue/issue-description";
+import {
+	descriptionConflict,
+	IssueDescription,
+} from "#/components/issue/issue-description";
 import { IssueLinks } from "#/components/issue/issue-links";
 import { IssueProperties } from "#/components/issue/issue-properties";
 import { IssueRelations } from "#/components/issue/issue-relations";
@@ -256,12 +259,12 @@ function RouteComponent() {
 		onError: (e) => toastError(e, "Couldn't join the project."),
 	});
 
-	const { mutate: update } = useMutation({
+	const { mutate: update, mutateAsync: updateAsync } = useMutation({
 		mutationFn: (changes: Omit<Parameters<typeof updateIssue>[0], "id">) =>
 			updateIssue({ id: issue.id, ...changes }),
 		// Shown at once, so a saved description doesn't flash its old text before
 		// the refetch below.
-		onMutate: async (changes) => {
+		onMutate: async ({ baseDescription: _base, ...changes }) => {
 			const { queryKey } = issueQueryOptions({ issueId: issue.id });
 			await queryClient.cancelQueries({ queryKey });
 			let patch: Patch | undefined;
@@ -274,7 +277,10 @@ function RouteComponent() {
 			return { patch };
 		},
 		onError: (e, _changes, context) => {
-			toastError(e, "Couldn't save your change.");
+			// The description shows its own warning, with both texts.
+			if (descriptionConflict(e) === null) {
+				toastError(e, "Couldn't save your change.");
+			}
 			const patch = context?.patch;
 			if (!patch) return;
 			queryClient.setQueryData(
@@ -417,7 +423,9 @@ function RouteComponent() {
 								value={issue.description}
 								canWrite={canWrite}
 								mentions={{ members, currentUserId: user?.id }}
-								onSave={(description) => update({ description })}
+								onSave={(description, base) =>
+									updateAsync({ description, baseDescription: base })
+								}
 							/>
 						</div>
 						<SubItems

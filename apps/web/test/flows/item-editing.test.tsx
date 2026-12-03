@@ -94,7 +94,7 @@ describe("editing a work item", () => {
 
 		await waitFor(() =>
 			expect(api.inputsTo("issue/update")).toEqual([
-				{ id: "WEB-1", description: "Steps to reproduce" },
+				{ id: "WEB-1", description: "Steps to reproduce", baseDescription: "" },
 			]),
 		);
 	});
