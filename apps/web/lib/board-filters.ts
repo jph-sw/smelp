@@ -1,4 +1,5 @@
 import type { tables } from "@smelp/db";
+import { type GroupBy, isGroupBy } from "./board-grouping";
 import { isDueThisWeek, isOverdue } from "./due-date";
 import { isListSort, type ListSort } from "./issue-list-sort";
 import { type IssuePriority, isIssuePriority } from "./issue-priorities";
@@ -94,7 +95,11 @@ export function parseBoardFilters(
 }
 
 // Without "view", the page shows the board, so existing links keep working.
-export type BoardSearch = BoardFilters & { view?: "list"; sort?: ListSort };
+export type BoardSearch = BoardFilters & {
+	view?: "list";
+	sort?: ListSort;
+	group?: GroupBy;
+};
 
 export const parseBoardSearch = (
 	search: Record<string, unknown>,
@@ -102,6 +107,7 @@ export const parseBoardSearch = (
 	...parseBoardFilters(search),
 	view: search.view === "list" ? "list" : undefined,
 	sort: isListSort(search.sort) ? search.sort : undefined,
+	group: isGroupBy(search.group) ? search.group : undefined,
 });
 
 const boardSearchKey = (projectId: string) => `smelp.board-search.${projectId}`;

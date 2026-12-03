@@ -346,6 +346,12 @@ describe("parseBoardSearch", () => {
 		expect(parseBoardFilters({ sort: "due" })).not.toHaveProperty("sort");
 		expect(isFiltered(parseBoardSearch({ sort: "due" }))).toBe(false);
 	});
+
+	test("keeps a grouping it knows, which isn't a filter", () => {
+		expect(parseBoardSearch({ group: "assignee" }).group).toBe("assignee");
+		expect(parseBoardSearch({ group: "state" }).group).toBeUndefined();
+		expect(isFiltered(parseBoardSearch({ group: "module" }))).toBe(false);
+	});
 });
 
 describe("remembered board search", () => {

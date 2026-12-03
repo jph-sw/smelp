@@ -103,17 +103,27 @@ export function placementIn(columns: Columns, cardId: string) {
 }
 
 /**
- * The items with one moved before the server answers: into its new state, and
- * to a rank that sorts it into place. The patch undoes just that move.
+ * The items with one moved before the server answers: into its new state, with
+ * any other fields the move sets, like the assignee of the swimlane it was
+ * dropped in, and to a rank that sorts it into place. The patch undoes just
+ * that move.
  */
 export function moveProvisionally<T extends Ranked & { state: string }>(
 	items: readonly T[],
 	id: string,
-	move: { state?: string; placement?: Placement; now: number },
+	move: {
+		state?: string;
+		fields?: Partial<T>;
+		placement?: Placement;
+		now: number;
+	},
 ) {
 	const rank = move.placement && provisionalRank(items, id, move.placement);
+	const changesFields = move.fields && Object.keys(move.fields).length > 0;
 	const changed = applyPatchTo(items, id, {
-		...(move.state && { state: move.state, updatedAt: move.now }),
+		...move.fields,
+		...(move.state && { state: move.state }),
+		...((move.state || changesFields) && { updatedAt: move.now }),
 		...(rank && { rank }),
 	});
 	return { ...changed, items: changed.items.sort(byRank) };
