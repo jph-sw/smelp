@@ -21,6 +21,8 @@ export type project = {
 	boardOpensOnCurrentCycle: number;
 	/** 1 when signed-in people outside the project may send reports to its triage queue; 0 otherwise. */
 	intake: number;
+	/** 1 when visitors who aren't signed in may send reports too, while intake is on; 0 otherwise. */
+	anonymousIntake: number;
 };
 
 export type project_background = {

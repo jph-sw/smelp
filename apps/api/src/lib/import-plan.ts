@@ -963,6 +963,7 @@ export function buildPlan<I extends ImportIssue>(
 				backgroundImage: null,
 				boardOpensOnCurrentCycle: 0,
 				intake: 0,
+				anonymousIntake: 0,
 			},
 			counter: {
 				projectId: p.id,
