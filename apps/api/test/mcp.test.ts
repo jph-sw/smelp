@@ -703,7 +703,8 @@ describe("working on an item", () => {
 
 	test("search takes filters, and skips a workspace that doesn't know a name", async () => {
 		const searcher = await createUser("FilterSearch");
-		const searchAgent = await connect(searcher.token);
+		// Its own address, so these calls stay out of the shared rate limit.
+		const searchAgent = await connect(searcher.token, "198.18.5.6");
 		for (const [name, key] of [
 			["Filter one", "FLTA"],
 			["Filter two", "FLTB"],
@@ -720,7 +721,7 @@ describe("working on an item", () => {
 			title: "Filtered crash",
 			type: "bug",
 		});
-		await value(searchAgent, "create_work_item", {
+		const chore = await value(searchAgent, "create_work_item", {
 			project: "FLTB",
 			title: "Filtered chore",
 		});
@@ -737,6 +738,33 @@ describe("working on an item", () => {
 		for (const query of ["Filtered type:bug", "label:crashy"]) {
 			const found = await value(searchAgent, "search_work_items", { query });
 			expect(found.map((item: { key: string }) => item.key)).toEqual([bug.key]);
+		}
+		await searcher.client.cycles.create({
+			projectId: "FLTA",
+			name: "Filter sprint",
+			startDate: "2026-11-01",
+			endDate: "2026-11-14",
+		});
+		await searcher.client.modules.create({
+			projectId: "FLTA",
+			name: "Filter module",
+		});
+		await value(searchAgent, "update_work_item", {
+			key: bug.key,
+			cycle: "Filter sprint",
+			module: "Filter module",
+		});
+		const today = new Date().toISOString().slice(0, 10);
+		for (const [query, keys] of [
+			['cycle:"filter sprint"', [bug.key]],
+			['module:"Filter module"', [bug.key]],
+			[`Filtered -type:bug created:>=${today}`, [chore.key]],
+			["Filtered -cycle:none", [bug.key]],
+		] as const) {
+			const found = await value(searchAgent, "search_work_items", { query });
+			expect(found.map((item: { key: string }) => item.key).sort()).toEqual([
+				...keys,
+			]);
 		}
 		const unknown = await call(searchAgent, "search_work_items", {
 			query: "label:nope",

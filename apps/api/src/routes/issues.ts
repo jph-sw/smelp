@@ -16,6 +16,7 @@ import { movedIssueIds } from "../lib/issue-redirect";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
 import {
+	type DateBound,
 	hasFilters,
 	parseSearchQuery,
 	type SearchFilters,
@@ -461,6 +462,26 @@ async function searchMatches(
 
 const FINISHED = sql`state."group" IN ('completed', 'cancelled')`;
 const NO_ASSIGNEE = ["none", "unassigned"];
+const NO_VALUE = ["none"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Days are whole UTC days; timestamps are milliseconds.
+function onDay(column: SQL.Query<unknown>, { op, day }: DateBound) {
+	const start = Date.parse(`${day}T00:00:00Z`);
+	const end = start + DAY_MS;
+	switch (op) {
+		case "<":
+			return sql`${column} < ${start}`;
+		case "<=":
+			return sql`${column} < ${end}`;
+		case ">":
+			return sql`${column} >= ${end}`;
+		case ">=":
+			return sql`${column} >= ${start}`;
+		default:
+			return sql`(${column} >= ${start} AND ${column} < ${end})`;
+	}
+}
 
 const anyOf = (
 	values: string[],
@@ -531,6 +552,38 @@ function filterConditions(
 			),
 		);
 	}
+	if (filters.cycle.length > 0) {
+		conditions.push(
+			anyOf(filters.cycle, (name) =>
+				name.toLowerCase() === "current"
+					? sql`issue.cycleId IN (
+						SELECT id FROM cycle WHERE startDate <= ${today} AND endDate >= ${today}
+					)`
+					: NO_VALUE.includes(name.toLowerCase())
+						? sql`issue.cycleId IS NULL`
+						: sql`issue.cycleId IN (
+							SELECT id FROM cycle WHERE lower(name) = lower(${name})
+						)`,
+			),
+		);
+	}
+	if (filters.module.length > 0) {
+		conditions.push(
+			anyOf(filters.module, (name) =>
+				NO_VALUE.includes(name.toLowerCase())
+					? sql`issue.moduleId IS NULL`
+					: sql`issue.moduleId IN (
+						SELECT id FROM module WHERE lower(name) = lower(${name})
+					)`,
+			),
+		);
+	}
+	for (const bound of filters.created) {
+		conditions.push(onDay(sql`issue.createdAt`, bound));
+	}
+	for (const bound of filters.updated) {
+		conditions.push(onDay(sql`issue.updatedAt`, bound));
+	}
 	if (filters.is.includes("open")) conditions.push(sql`NOT ${FINISHED}`);
 	if (filters.is.includes("overdue")) {
 		conditions.push(
@@ -572,6 +625,24 @@ async function unknownNames(
 				? null
 				: `No project here has a state named “${name}”.`,
 		),
+		...filters.cycle
+			.filter((name) => !["current", ...NO_VALUE].includes(name.toLowerCase()))
+			.map(async (name) =>
+				(await exists(sql`
+					SELECT 1 FROM cycle JOIN project ON project.id = cycle.projectId
+					WHERE ${readable} AND lower(cycle.name) = lower(${name})`))
+					? null
+					: `No project here has a cycle named “${name}”.`,
+			),
+		...filters.module
+			.filter((name) => !NO_VALUE.includes(name.toLowerCase()))
+			.map(async (name) =>
+				(await exists(sql`
+					SELECT 1 FROM module JOIN project ON project.id = module.projectId
+					WHERE ${readable} AND lower(module.name) = lower(${name})`))
+					? null
+					: `No project here has a module named “${name}”.`,
+			),
 		...filters.project.map(async (key) =>
 			(await exists(sql`
 				SELECT 1 FROM project
@@ -589,7 +660,8 @@ async function unknownNames(
 // in an item's title, description or comments, narrowed by any filters in the
 // query (see parseSearchQuery). By default the key comes first, then title
 // matches, each ranked by bm25 and then by the newest change. `today` is the
-// caller's calendar day, for is:overdue; it defaults to the server's UTC day.
+// caller's calendar day, for is:overdue and cycle:current; it defaults to the
+// server's UTC day.
 export const searchIssues = base
 	.input(
 		v.object({
@@ -610,20 +682,19 @@ export const searchIssues = base
 		const {
 			text: query,
 			filters,
+			exclude,
 			errors,
 		} = parseSearchQuery(input.query.trim());
-		const filtered = hasFilters(filters);
+		const filtered = hasFilters(filters) || hasFilters(exclude);
 		if (!filtered && query.length < 2 && errors.length === 0) return [];
 		if (filtered) {
-			errors.push(
-				...(await unknownNames(
-					filters,
-					workspace.spaceId,
-					(
-						await readableProject(input.workspaceId, caller.userId)
-					).readable,
-				)),
+			const { readable } = await readableProject(
+				input.workspaceId,
+				caller.userId,
 			);
+			for (const set of [filters, exclude]) {
+				errors.push(...(await unknownNames(set, workspace.spaceId, readable)));
+			}
 		}
 		if (errors.length > 0) {
 			throw new ORPCError("BAD_REQUEST", { message: errors.join(" ") });
@@ -652,11 +723,19 @@ export const searchIssues = base
 					WHERE issue_search MATCH ${`title : (${match})`}
 				) title_hit ON title_hit.issueId = issue.id`
 			: sql``;
-		const conditions = filterConditions(filters, {
+		const filterContext = {
 			workspaceSpaceId: workspace.spaceId,
 			userId: caller.userId,
 			today: input.today ?? new Date().toISOString().slice(0, 10),
-		});
+		};
+		// A comparison with NULL, like no cycle at all, is NULL, and NOT NULL
+		// would drop the row; an excluded filter it doesn't match must keep it.
+		const conditions = [
+			...filterConditions(filters, filterContext),
+			...filterConditions(exclude, filterContext).map(
+				(condition) => sql`NOT COALESCE((${condition}), 0)`,
+			),
+		];
 		if (query !== "") {
 			conditions.push(
 				match

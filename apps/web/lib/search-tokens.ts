@@ -10,6 +10,10 @@ export const SEARCH_KEYS = [
 	"type",
 	"priority",
 	"project",
+	"cycle",
+	"module",
+	"created",
+	"updated",
 	"is",
 ] as const;
 
@@ -29,23 +33,30 @@ const MAX_SUGGESTIONS = 6;
 
 /**
  * Completions for the word being typed at the end of a search: a filter's key
- * once two letters of it are typed, or its value after the colon. Labels and
- * states belong to projects, so they're typed out rather than suggested.
+ * once two letters of it are typed, or its value after the colon. Labels,
+ * states, cycle and module names belong to projects, and dates are any day,
+ * so they're typed out rather than suggested.
  */
 export function searchTokenSuggestions(
 	text: string,
 	{ members, projects }: Sources,
 ): TokenSuggestion[] {
-	const word = text.match(LAST_WORD)?.[0];
-	if (!word) return [];
-	const before = text.slice(0, text.length - word.length);
+	const typedWord = text.match(LAST_WORD)?.[0];
+	if (!typedWord) return [];
+	// A leading minus excludes the filter, like -label:bug, and stays put.
+	const minus = typedWord.startsWith("-") ? "-" : "";
+	const word = typedWord.slice(minus.length);
+	const before = text.slice(0, text.length - typedWord.length);
 	const colon = word.indexOf(":");
 
 	if (colon === -1) {
 		if (word.length < 2) return [];
 		return SEARCH_KEYS.filter(
 			(key) => key.startsWith(word.toLowerCase()) && key !== word,
-		).map((key) => ({ token: `${key}:`, text: `${before}${key}:` }));
+		).map((key) => ({
+			token: `${minus}${key}:`,
+			text: `${before}${minus}${key}:`,
+		}));
 	}
 
 	const key = word.slice(0, colon).toLowerCase();
@@ -64,7 +75,11 @@ export function searchTokenSuggestions(
 						? ["open", "overdue"]
 						: key === "project"
 							? projects
-							: [];
+							: key === "cycle"
+								? ["current", "none"]
+								: key === "module"
+									? ["none"]
+									: [];
 	return [...new Set(values)]
 		.filter((value) => {
 			const lower = value.toLowerCase();
@@ -72,7 +87,7 @@ export function searchTokenSuggestions(
 		})
 		.slice(0, MAX_SUGGESTIONS)
 		.map((value) => {
-			const token = `${key}:${quoted(value)}`;
+			const token = `${minus}${key}:${quoted(value)}`;
 			return { token, text: `${before}${token} ` };
 		});
 }

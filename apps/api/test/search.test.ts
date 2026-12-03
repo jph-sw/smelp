@@ -705,3 +705,105 @@ describe("issues.search filters", () => {
 		await rejects("label:hush", "No project here has a label", alphaMember);
 	});
 });
+
+describe("issues.search by cycle, module and dates, and excluding", () => {
+	const PREFIX = "Planned";
+	const ids: Record<string, string> = {};
+	const at = (day: string) => Date.parse(`${day}T12:00:00Z`);
+
+	const find = (query: string, today?: string) =>
+		owner.client.issues.search({ workspaceId: WORKSPACE, query, today });
+	const expectIds = async (query: string, names: string[], today?: string) =>
+		expect(idsOf(await find(query, today))).toEqual(
+			names.map((name) => ids[name] as string).sort(),
+		);
+	const rejects = (query: string, message: string) =>
+		expect(find(query)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(message),
+		});
+
+	beforeAll(async () => {
+		const sprint = await owner.client.cycles.create({
+			projectId: ALPHA,
+			name: "Sprint Nine",
+			startDate: "2026-11-01",
+			endDate: "2026-11-14",
+		});
+		const next = await owner.client.cycles.create({
+			projectId: ALPHA,
+			name: "Sprint Ten",
+			startDate: "2026-11-15",
+			endDate: "2026-11-28",
+		});
+		const billing = await owner.client.modules.create({
+			projectId: ALPHA,
+			name: "Billing",
+		});
+		const items: [string, string | null, string | null, string, string][] = [
+			// name, cycle, module, created, updated
+			["nine billing", sprint.id, billing.id, "2026-10-01", "2026-11-02"],
+			["ten", next.id, null, "2026-10-15", "2026-11-20"],
+			["loose", null, null, "2026-11-01", "2026-11-01"],
+		];
+		for (const [name, cycleId, moduleId, created, updated] of items) {
+			const issue = await createIssue(
+				owner,
+				WORKSPACE,
+				ALPHA,
+				`${PREFIX} ${name}`,
+			);
+			await owner.client.issue.update({ id: issue.id, cycleId, moduleId });
+			await sql`UPDATE issue SET createdAt = ${at(created)}, updatedAt = ${at(updated)}
+				WHERE id = ${issue.id}`;
+			ids[name] = issue.id;
+		}
+	});
+
+	test("cycle: takes a cycle's name, current or none", async () => {
+		await expectIds(`${PREFIX} cycle:"sprint nine"`, ["nine billing"]);
+		await expectIds(`${PREFIX} cycle:current`, ["ten"], "2026-11-20");
+		await expectIds(`${PREFIX} cycle:current`, [], "2026-12-20");
+		await expectIds(`${PREFIX} cycle:none`, ["loose"]);
+	});
+
+	test("module: takes a module's name or none", async () => {
+		await expectIds(`${PREFIX} module:billing`, ["nine billing"]);
+		await expectIds(`${PREFIX} module:none`, ["ten", "loose"]);
+	});
+
+	test("created: and updated: compare whole UTC days, and bounds make a range", async () => {
+		await expectIds(`${PREFIX} created:2026-11-01`, ["loose"]);
+		await expectIds(`${PREFIX} created:<2026-10-15`, ["nine billing"]);
+		await expectIds(`${PREFIX} created:<=2026-10-15`, ["nine billing", "ten"]);
+		await expectIds(`${PREFIX} created:>2026-10-15`, ["loose"]);
+		await expectIds(`${PREFIX} created:>=2026-10-15`, ["ten", "loose"]);
+		await expectIds(`${PREFIX} updated:>=2026-11-02 updated:<2026-11-20`, [
+			"nine billing",
+		]);
+	});
+
+	test("a minus before a filter leaves out what it matches", async () => {
+		await expectIds(`${PREFIX} -module:billing`, ["ten", "loose"]);
+		// An item with no cycle isn't in Sprint Nine, so it stays.
+		await expectIds(`${PREFIX} -cycle:"Sprint Nine"`, ["ten", "loose"]);
+		await expectIds(`${PREFIX} -cycle:none -cycle:"sprint ten"`, [
+			"nine billing",
+		]);
+		await expectIds(`${PREFIX} -created:<2026-10-15`, ["ten", "loose"]);
+		await expectIds(`${PREFIX} cycle:"sprint nine" -module:billing`, []);
+	});
+
+	test("a minus before plain text stays text", async () => {
+		expect(await find("-loose")).toEqual(await find("loose"));
+		await expectIds(`${PREFIX} -loose`, ["loose"]);
+	});
+
+	test("explains a cycle, module or day it can't use", async () => {
+		await rejects("cycle:nope", "No project here has a cycle named “nope”");
+		await rejects("-module:nope", "No project here has a module named “nope”");
+		await rejects("created:yesterday", "created:yesterday isn't a day");
+		await rejects("updated:>2026-02-30", "isn't a day");
+		await rejects("-cycle:", "Give cycle: a value");
+	});
+});

@@ -43,4 +43,18 @@ describe("searchTokenSuggestions", () => {
 		expect(tokens("label:a")).toEqual([]);
 		expect(tokens("foo:bar")).toEqual([]);
 	});
+
+	test("suggests cycle and module values, and keeps a leading minus", () => {
+		expect(tokens("cy")).toEqual(["cycle:"]);
+		expect(tokens("cycle:")).toEqual(["cycle:current", "cycle:none"]);
+		expect(tokens("module:")).toEqual(["module:none"]);
+		expect(tokens("created:")).toEqual([]);
+		expect(searchTokenSuggestions("crash -is:o", sources)).toEqual([
+			{ token: "-is:open", text: "crash -is:open " },
+			{ token: "-is:overdue", text: "crash -is:overdue " },
+		]);
+		expect(searchTokenSuggestions("-mo", sources)).toEqual([
+			{ token: "-module:", text: "-module:" },
+		]);
+	});
 });
