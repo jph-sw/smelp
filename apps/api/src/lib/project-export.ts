@@ -150,7 +150,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 		FROM comment
 		LEFT JOIN auth_user author ON author.id = comment.authorId
 		WHERE comment.issueId IN (SELECT value FROM json_each(${page}))
-		ORDER BY comment.createdAt, comment.id
+		ORDER BY comment.createdAt, comment.rowid
 	`) as (Pick<
 		tables["comment"],
 		"id" | "issueId" | "body" | "createdAt" | "editedAt"
@@ -169,7 +169,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 			WHEN issue_relation.sourceId = ends.issueId THEN issue_relation.targetId
 			ELSE issue_relation.sourceId
 		END
-		ORDER BY issue_relation.createdAt, issue_relation.id
+		ORDER BY issue_relation.createdAt, issue_relation.rowid
 	`) as (Pick<tables["issue_relation"], "type" | "sourceId" | "createdAt"> & {
 		issueId: string;
 		otherId: string;
@@ -188,7 +188,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 		FROM issue_link
 		LEFT JOIN auth_user creator ON creator.id = issue_link.createdBy
 		WHERE issue_link.issueId IN (SELECT value FROM json_each(${page}))
-		ORDER BY issue_link.createdAt, issue_link.id
+		ORDER BY issue_link.createdAt, issue_link.rowid
 	`) as (Pick<
 		tables["issue_link"],
 		"issueId" | "url" | "title" | "createdAt"
@@ -209,7 +209,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 		FROM attachment
 		LEFT JOIN auth_user uploader ON uploader.id = attachment.uploaderId
 		WHERE attachment.issueId IN (SELECT value FROM json_each(${page}))
-		ORDER BY attachment.createdAt, attachment.id
+		ORDER BY attachment.createdAt, attachment.rowid
 	`) as (Pick<
 		tables["attachment"],
 		| "id"
