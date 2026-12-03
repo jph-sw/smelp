@@ -1,26 +1,41 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import * as v from "valibot";
 import { useAppForm } from "#/hooks/form";
 import {
+	type CreateIssueDraft,
+	defaultTemplateFor,
 	deleteCreateIssueDraft,
 	isEmptyCreateIssueDraft,
 	readCreateIssueDraft,
 	saveCreateIssueDraft,
+	switchDraftTemplate,
 } from "#/lib/create-issue-draft";
 import { invalidateCycles } from "#/lib/data/cycle";
+import {
+	type IssueTemplate,
+	issueTemplatesQueryOptions,
+} from "#/lib/data/issue-template";
+import { labelsQueryOptions } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import { projectMembersQueryOptions } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { ISSUE_PRIORITIES } from "#/lib/issue-priorities";
-import { ISSUE_TYPES } from "#/lib/issue-types";
+import { ISSUE_TYPES, type IssueType } from "#/lib/issue-types";
 import { orpc } from "#/lib/orpc";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { Button } from "../ui/button";
-import { Field, FieldGroup } from "../ui/field";
+import { Field, FieldGroup, FieldLabel } from "../ui/field";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "../ui/select";
 import { Switch } from "../ui/switch";
 import { toast } from "../ui/toast";
 import { AssigneeSelect } from "./assignee-select";
@@ -30,6 +45,7 @@ import {
 } from "./create-issue-dialog-store";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
+import { LabelSelect } from "./label-select";
 
 const CreateIssueSchema = v.object({
 	title: v.pipe(
@@ -41,7 +57,11 @@ const CreateIssueSchema = v.object({
 	type: v.picklist(ISSUE_TYPES),
 	priority: v.picklist(ISSUE_PRIORITIES),
 	assignee: v.undefinedable(v.nullable(v.string())),
+	labelIds: v.array(v.string()),
+	templateId: v.undefinedable(v.nullable(v.string())),
 });
+
+const NO_TEMPLATE = "none";
 
 export function CreateIssueForm({
 	params,
@@ -63,6 +83,14 @@ export function CreateIssueForm({
 	const { data: project } = useQuery(
 		projectQueryOptions({ projectId: params.projectId }),
 	);
+	const { data: templates } = useQuery(
+		issueTemplatesQueryOptions({ projectId: params.projectId }),
+	);
+	const { data: labels } = useQuery(
+		labelsQueryOptions({ projectId: params.projectId }),
+	);
+	const templateOf = (id: string | null | undefined): IssueTemplate | null =>
+		templates?.find((template) => template.id === id) ?? null;
 	const defaultAssignee = members?.some(
 		(member) => member.userId === project?.defaultAssigneeUserId,
 	)
@@ -87,7 +115,11 @@ export function CreateIssueForm({
 		},
 		listeners: {
 			onChange: ({ formApi }) => {
-				saveCreateIssueDraft(params, formApi.state.values);
+				saveCreateIssueDraft(
+					params,
+					formApi.state.values,
+					templateOf(formApi.state.values.templateId),
+				);
 			},
 		},
 		onSubmit: async ({ value }) => {
@@ -100,6 +132,8 @@ export function CreateIssueForm({
 			}
 
 			const keepOpen = createAnother;
+			// The next item starts from the template's text again.
+			const freshDescription = templateOf(value.templateId)?.description ?? "";
 			const setText = (title: string, description: string) => {
 				// Focus first, since the description editor ignores a new value
 				// while it has focus.
@@ -108,11 +142,15 @@ export function CreateIssueForm({
 					?.focus();
 				form.setFieldValue("title", title, { dontValidate: true });
 				form.setFieldValue("description", description, { dontValidate: true });
-				saveCreateIssueDraft(params, form.state.values);
+				saveCreateIssueDraft(
+					params,
+					form.state.values,
+					templateOf(form.state.values.templateId),
+				);
 			};
 			// Clear right away so text typed while the create runs starts the
 			// next item.
-			if (keepOpen) setText("", "");
+			if (keepOpen) setText("", freshDescription);
 
 			try {
 				const res = await orpc.issue.create({
@@ -128,6 +166,11 @@ export function CreateIssueForm({
 					workspaceId: params.workspaceId,
 					projectId: params.projectId,
 				});
+				if (value.labelIds.length > 0) {
+					await orpc.issue
+						.setLabels({ id: res.id, labelIds: value.labelIds })
+						.catch((e) => toastError(e, "Couldn't save the labels."));
+				}
 				toast({
 					type: "success",
 					description: `Work item "${res.title}" created.`,
@@ -161,15 +204,50 @@ export function CreateIssueForm({
 			} catch (e) {
 				if (keepOpen) {
 					const { title, description } = form.state.values;
+					const typed = description === freshDescription ? "" : description;
 					setText(
 						[value.title, title].filter(Boolean).join(" "),
-						[value.description, description].filter(Boolean).join("\n\n"),
+						[value.description, typed].filter(Boolean).join("\n\n"),
 					);
 				}
 				toastError(e);
 			}
 		},
 	});
+
+	const applyTemplate = (next: IssueTemplate | null) => {
+		const values = form.state.values;
+		const change = switchDraftTemplate(
+			values,
+			templateOf(values.templateId),
+			next,
+		);
+		for (const [name, value] of Object.entries(change)) {
+			form.setFieldValue(name as keyof CreateIssueDraft, value as never, {
+				dontValidate: true,
+			});
+		}
+	};
+
+	// A fresh draft starts from its type's template once the templates load.
+	useEffect(() => {
+		if (!templates || form.state.values.templateId !== undefined) return;
+		applyTemplate(defaultTemplateFor(templates, form.state.values.type));
+	});
+
+	const changeType = (type: IssueType) => {
+		if (!templates) return;
+		if (templateOf(form.state.values.templateId)?.type === type) return;
+		applyTemplate(defaultTemplateFor(templates, type));
+	};
+
+	const pickTemplate = (id: string) => {
+		const next = templateOf(id);
+		applyTemplate(next);
+		if (next && next.type !== form.state.values.type) {
+			form.setFieldValue("type", next.type, { dontValidate: true });
+		}
+	};
 
 	// The keyboard can submit while the disabled button can't.
 	const submit = () => {
@@ -189,6 +267,39 @@ export function CreateIssueForm({
 					name="title"
 					children={(field) => <field.TextField label="Title" />}
 				/>
+				{templates && templates.length > 0 && (
+					<form.Field
+						name="templateId"
+						children={(field) => (
+							<Field>
+								<FieldLabel>Template</FieldLabel>
+								<Select
+									items={[
+										{ value: NO_TEMPLATE, label: "No template" },
+										...templates.map((template) => ({
+											value: template.id,
+											label: template.name,
+										})),
+									]}
+									value={field.state.value ?? NO_TEMPLATE}
+									onValueChange={(id) => pickTemplate(id as string)}
+								>
+									<SelectTrigger className="w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value={NO_TEMPLATE}>No template</SelectItem>
+										{templates.map((template) => (
+											<SelectItem key={template.id} value={template.id}>
+												{template.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</Field>
+						)}
+					/>
+				)}
 				<form.AppField
 					name="description"
 					children={(field) => (
@@ -213,7 +324,11 @@ export function CreateIssueForm({
 				<form.AppField
 					name="type"
 					children={(field) => (
-						<field.SelectField label="Type" items={ISSUE_TYPE_ITEMS} />
+						<field.SelectField
+							label="Type"
+							items={ISSUE_TYPE_ITEMS}
+							onChange={(type) => changeType(type as IssueType)}
+						/>
 					)}
 				/>
 				<form.AppField
@@ -222,6 +337,25 @@ export function CreateIssueForm({
 						<field.SelectField label="Priority" items={ISSUE_PRIORITY_ITEMS} />
 					)}
 				/>
+				{labels && labels.length > 0 && (
+					<form.Field
+						name="labelIds"
+						children={(field) => (
+							<Field>
+								{/* A FieldLabel would name the popup's search input "Labels". */}
+								<div className="text-xs font-medium text-foreground">
+									Labels
+								</div>
+								<LabelSelect
+									value={field.state.value}
+									labels={labels}
+									className="w-full"
+									onChange={field.handleChange}
+								/>
+							</Field>
+						)}
+					/>
+				)}
 				<form.AppField
 					name="assignee"
 					children={(field) => (
@@ -258,7 +392,10 @@ export function CreateIssueForm({
 				</label>
 				<form.Subscribe
 					selector={(state) => ({
-						hasDraft: !isEmptyCreateIssueDraft(state.values),
+						hasDraft: !isEmptyCreateIssueDraft(
+							state.values,
+							templateOf(state.values.templateId),
+						),
 						isSubmitting: state.isSubmitting,
 					})}
 				>

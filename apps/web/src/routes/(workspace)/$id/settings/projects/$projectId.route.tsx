@@ -4,6 +4,7 @@ import {
 	People,
 	Setting07Icon,
 	Tag01Icon,
+	Task01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
@@ -65,6 +66,15 @@ function RouteComponent() {
 					>
 						<HugeiconsIcon icon={Tag01Icon} className="size-3.5" />
 						Labels
+					</Link>
+					<Link
+						to="/$id/settings/projects/$projectId/templates"
+						params={params}
+						activeOptions={{ exact: true }}
+						className={settingsNavLinkClassName}
+					>
+						<HugeiconsIcon icon={Task01Icon} className="size-3.5" />
+						Templates
 					</Link>
 					<Link
 						to="/$id/settings/projects/$projectId/github"
