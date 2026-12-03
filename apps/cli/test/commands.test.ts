@@ -1,0 +1,231 @@
+import { describe, expect, test } from "bun:test";
+import type { Api } from "../src/api";
+import { CliError, type Deps, type GitResult, run } from "../src/commands";
+
+const STATES = [
+	{ id: "s-backlog", name: "Backlog", group: "backlog", isDefault: 1 },
+	{ id: "s-progress", name: "In Progress", group: "started", isDefault: 0 },
+	{ id: "s-done", name: "Done", group: "completed", isDefault: 0 },
+];
+
+function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
+	const issue = {
+		id: "ABC-12",
+		title: "Copy item key",
+		type: "story",
+		priority: "none",
+		state: "s-backlog",
+		assignee: "u1",
+		parentId: null,
+		description: "Some detail",
+		workspaceId: "team",
+		projectId: "ABC",
+	};
+	const calls: { update: unknown[]; create: unknown[]; git: string[][] } = {
+		update: [],
+		create: [],
+		git: [],
+	};
+	const api = {
+		auth: { me: async () => ({ user: { displayName: "vera" } }) },
+		workspaces: { find: async () => [{ id: "team" }] },
+		issues: {
+			findMine: async () => ({
+				items: [
+					{ id: "ABC-1", stateName: "Todo", title: "Older", updatedAt: 1 },
+					{
+						id: "ABC-2",
+						stateName: "In Progress",
+						title: "Newer",
+						updatedAt: 2,
+					},
+				],
+				next: null,
+			}),
+			find: async () => ({
+				items: [
+					{ id: "ABC-1", state: "s-backlog", title: "Open one" },
+					{ id: "ABC-2", state: "s-done", title: "Done one" },
+				],
+				next: null,
+			}),
+		},
+		states: { find: async () => STATES },
+		project: { find: async () => ({ id: "ABC", workspaceId: "team" }) },
+		projectMembers: {
+			find: async () => [{ userId: "u1", displayName: "vera" }],
+		},
+		issue: {
+			find: async ({ issueId }: { issueId: string }) => {
+				if (issueId !== issue.id) throw new Error(`unexpected ${issueId}`);
+				return issue;
+			},
+			update: async (input: { state?: string }) => {
+				calls.update.push(input);
+				if (input.state) issue.state = input.state;
+				return issue;
+			},
+			create: async (input: unknown) => {
+				calls.create.push(input);
+				return { id: "ABC-13" };
+			},
+		},
+	} as unknown as Api;
+	const output: string[] = [];
+	const opened: string[] = [];
+	const saved: unknown[] = [];
+	const deps: Deps = {
+		config: { url: "https://smelp.test", token: "smelp_abc" },
+		api: () => api,
+		saveConfig: async (config) => {
+			saved.push(config);
+			return "/home/u/.config/smelp/config.json";
+		},
+		removeConfig: async () => {},
+		readToken: async () => "smelp_new\n",
+		git:
+			overrides.git ??
+			((args) => {
+				calls.git.push(args);
+				// No branch of that name exists yet.
+				return {
+					ok: args[0] !== "rev-parse" || args[1] !== "--verify",
+					output: "",
+				};
+			}),
+		openUrl: (url) => opened.push(url),
+		out: (text) => output.push(text),
+	};
+	return { deps, calls, output, opened, saved, issue };
+}
+
+describe("smelp start", () => {
+	test("creates the item's branch and moves it to In Progress", async () => {
+		const { deps, calls, output } = setup();
+		await run(["start", "abc-12"], deps);
+		expect(calls.git).toContainEqual(["switch", "-c", "abc-12-copy-item-key"]);
+		expect(calls.update).toEqual([{ id: "ABC-12", state: "s-progress" }]);
+		expect(output.join("\n")).toContain("Moved ABC-12 to In Progress");
+	});
+
+	test("switches to an existing branch and leaves a started item alone", async () => {
+		const { deps, calls, issue } = setup({
+			git: (args) => {
+				calls.git.push(args);
+				return { ok: true, output: "" };
+			},
+		});
+		issue.state = "s-progress";
+		await run(["start", "ABC-12"], deps);
+		expect(calls.git).toContainEqual(["switch", "abc-12-copy-item-key"]);
+		expect(calls.update).toEqual([]);
+	});
+
+	test("doesn't move the item when git can't switch", async () => {
+		const { deps, calls } = setup({
+			git: (args) => ({
+				ok: args[0] !== "switch" && args[1] !== "--verify",
+				output: "error: local changes would be overwritten",
+			}),
+		});
+		await expect(run(["start", "ABC-12"], deps)).rejects.toThrow(
+			"local changes would be overwritten",
+		);
+		expect(calls.update).toEqual([]);
+	});
+
+	test("refuses outside a git repository", async () => {
+		const { deps, calls } = setup({ git: () => ({ ok: false, output: "" }) });
+		await expect(run(["start", "ABC-12"], deps)).rejects.toThrow(CliError);
+		expect(calls.update).toEqual([]);
+	});
+});
+
+describe("smelp ls", () => {
+	test("lists my items newest first", async () => {
+		const { deps, output } = setup();
+		await run(["ls"], deps);
+		expect(output[0]?.split("\n")).toEqual([
+			"ABC-2  In Progress  Newer",
+			"ABC-1  Todo         Older",
+		]);
+	});
+
+	test("lists a project's open items, or all with --all", async () => {
+		const open = setup();
+		await run(["ls", "abc"], open.deps);
+		expect(open.output[0]).toBe("ABC-1  Backlog  Open one");
+
+		const all = setup();
+		await run(["ls", "ABC", "--all"], all.deps);
+		expect(all.output[0]?.split("\n")).toHaveLength(2);
+	});
+});
+
+describe("smelp new, show and open", () => {
+	test("new creates the item in the default state", async () => {
+		const { deps, calls, output } = setup();
+		await run(["new", "abc", "Fix", "the", "thing", "-t", "bug"], deps);
+		expect(calls.create).toEqual([
+			{
+				projectId: "ABC",
+				workspaceId: "team",
+				title: "Fix the thing",
+				description: "",
+				state: "s-backlog",
+				type: "bug",
+			},
+		]);
+		expect(output[0]).toBe(
+			"Created ABC-13 in Backlog\nhttps://smelp.test/team/browse/ABC-13",
+		);
+	});
+
+	test("new rejects an unknown type", async () => {
+		const { deps } = setup();
+		await expect(
+			run(["new", "ABC", "x", "--type", "chore"], deps),
+		).rejects.toThrow("--type must be one of");
+	});
+
+	test("show prints the item", async () => {
+		const { deps, output } = setup();
+		await run(["show", "ABC-12"], deps);
+		expect(output[0]).toBe(
+			[
+				"ABC-12  Copy item key",
+				"story · Backlog · assigned to vera",
+				"https://smelp.test/team/browse/ABC-12",
+				"",
+				"Some detail",
+			].join("\n"),
+		);
+	});
+
+	test("open opens the item's page", async () => {
+		const { deps, opened } = setup();
+		await run(["open", "ABC-12"], deps);
+		expect(opened).toEqual(["https://smelp.test/team/browse/ABC-12"]);
+	});
+
+	test("a malformed key is refused before any call", async () => {
+		const { deps } = setup();
+		await expect(run(["show", "nope"], deps)).rejects.toThrow("like ABC-12");
+	});
+});
+
+describe("smelp login", () => {
+	test("checks the token and saves it", async () => {
+		const { deps, saved, output } = setup();
+		deps.config = {};
+		await run(["login", "--url", "https://smelp.test/"], deps);
+		expect(saved).toEqual([{ url: "https://smelp.test", token: "smelp_new" }]);
+		expect(output[0]).toContain("as vera");
+	});
+
+	test("commands need a login", async () => {
+		const { deps } = setup();
+		deps.config = {};
+		await expect(run(["ls"], deps)).rejects.toThrow("Not signed in");
+	});
+});
