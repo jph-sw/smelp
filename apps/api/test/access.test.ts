@@ -338,7 +338,7 @@ describe("rate limits", () => {
 			email: user.email,
 			password: PASSWORD,
 		});
-		expect(result.user.email).toBe(user.email);
+		expect(result.user?.email).toBe(user.email);
 	});
 
 	test("a successful sign-in clears failed attempts", async () => {

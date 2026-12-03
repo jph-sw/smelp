@@ -230,7 +230,7 @@ describe("admin reset links", () => {
 			email: user.email,
 			password: NEW_PASSWORD,
 		});
-		expect(result.user.email).toBe(user.email);
+		expect(result.user?.email).toBe(user.email);
 	});
 });
 

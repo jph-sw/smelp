@@ -17,6 +17,7 @@ import {
 	sendPasswordResetEmail,
 } from "../lib/mail";
 import { createPasswordResetLink } from "../lib/password-reset";
+import { removeTwoFactor } from "../lib/two-factor";
 import { version } from "../lib/version";
 import { base } from "../orpc";
 
@@ -69,10 +70,14 @@ export const findInstanceUsers = base.handler(async ({ context }) => {
 	await requireInstanceAdmin(context.headers);
 
 	return (await sql`
-		SELECT id, fullName, displayName, email, role, image, emailVerified, createdAt
+		SELECT id, fullName, displayName, email, role, image, emailVerified, createdAt,
+			EXISTS (
+				SELECT 1 FROM auth_two_factor
+				WHERE auth_two_factor.userId = auth_user.id AND enabledAt IS NOT NULL
+			) AS twoFactorEnabled
 		FROM auth_user
 		ORDER BY createdAt ASC
-	`) as Pick<
+	`) as (Pick<
 		tables["auth_user"],
 		| "id"
 		| "fullName"
@@ -82,8 +87,22 @@ export const findInstanceUsers = base.handler(async ({ context }) => {
 		| "image"
 		| "emailVerified"
 		| "createdAt"
-	>[];
+	> & { twoFactorEnabled: 0 | 1 })[];
 });
+
+// For someone who lost their authenticator and their recovery codes. They sign
+// in with just their password afterwards, and can turn two-factor on again.
+export const resetTwoFactor = base
+	.input(v.object({ userId: v.string() }))
+	.handler(async ({ input, context }) => {
+		await requireInstanceAdmin(context.headers);
+		const user = (
+			await sql`SELECT id FROM auth_user WHERE id = ${input.userId}`
+		)[0];
+		if (!user) throw new ORPCError("NOT_FOUND");
+		await removeTwoFactor(input.userId);
+		return { success: true };
+	});
 
 // For when someone can't get the email, or the admin knows the address is theirs.
 export const markEmailVerifiedByAdmin = base

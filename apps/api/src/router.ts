@@ -57,6 +57,14 @@ import { signIn } from "./routes/auth/signin";
 import { signOut } from "./routes/auth/signout";
 import { signUp } from "./routes/auth/signup";
 import {
+	disableTwoFactor,
+	enableTwoFactor,
+	regenerateRecoveryCodes,
+	startTwoFactorSetup,
+	twoFactorStatus,
+	verifySignInCode,
+} from "./routes/auth/two-factor";
+import {
 	resendEmailVerification,
 	verifyEmail,
 } from "./routes/auth/verify-email";
@@ -92,6 +100,7 @@ import {
 	findInstanceVersion,
 	findPublicWorkspaces,
 	markEmailVerifiedByAdmin,
+	resetTwoFactor,
 	sendTestEmail,
 	updateInstance,
 } from "./routes/instance";
@@ -228,6 +237,7 @@ export const router = {
 		createPasswordReset,
 		sendTestEmail,
 		markEmailVerified: markEmailVerifiedByAdmin,
+		resetTwoFactor,
 	},
 	auth: {
 		signIn,
@@ -256,6 +266,14 @@ export const router = {
 		unsubscribePush,
 		verifyEmail,
 		resendEmailVerification,
+		verifySignInCode,
+		twoFactor: {
+			status: twoFactorStatus,
+			startSetup: startTwoFactorSetup,
+			enable: enableTwoFactor,
+			disable: disableTwoFactor,
+			regenerateRecoveryCodes,
+		},
 	},
 	apiTokens: {
 		find: findApiTokens,

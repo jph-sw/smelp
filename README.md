@@ -17,6 +17,7 @@ smelp is early software. Each release is a git tag, and [CHANGELOG.md](CHANGELOG
 - Signed outbound webhooks, so CI, bots and scripts hear about changes to work items
 - Importing projects from a Jira CSV export
 - Invite links, closed sign-up and password reset that work without a mail server
+- Two-factor sign-in with an authenticator app, with one-time recovery codes
 - An optional public mode, where anyone can read the public projects of public workspaces without an account
 - Optional sign-in with OpenID Connect (Google, GitLab, Authentik, Keycloak and others)
 - Optional email over any SMTP server, with email verification when public sign-up is open
@@ -214,7 +215,7 @@ docker compose cp smelp:/data/backups/smelp-2026-01-31T03-00-00-000Z.sqlite .
 docker compose cp smelp:/data/backups/smelp-2026-01-31T03-00-00-000Z.sqlite.attachments .
 ```
 
-Keep backups private, because they contain password hashes. To back up nightly from cron, use `-T`, since cron has no terminal:
+Keep backups private, because they contain password hashes and two-factor secrets. To back up nightly from cron, use `-T`, since cron has no terminal:
 
 ```
 0 3 * * * cd /path/to/smelp && docker compose exec -T smelp bun run backup
@@ -288,6 +289,8 @@ docker compose exec smelp bun run admin:reset-link you@example.com
 ```
 
 Add what it prints to your smelp address. It works once, for 24 hours.
+
+If you turned on two-factor authentication and lost both your authenticator and your recovery codes, an admin can reset it at `/ceo`. If you're the only admin, add `--reset-two-factor` to the command above, which turns it off for that account as well.
 
 ## Stopping and removing
 

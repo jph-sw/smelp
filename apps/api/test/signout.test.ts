@@ -38,7 +38,9 @@ async function createUser() {
 
 async function signIn(email: string) {
 	const result = await auth.signIn(email, PASSWORD);
-	if (!result) throw new Error("Expected the sign-in to succeed");
+	if (!result || result.twoFactorRequired) {
+		throw new Error("Expected the sign-in to succeed");
+	}
 	const { authSession, authSessionToken } = result.session;
 	return { id: authSession.id, cookie: `auth_session=${authSessionToken}` };
 }
