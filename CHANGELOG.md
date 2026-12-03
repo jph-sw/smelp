@@ -2,6 +2,16 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.22.0 (2026-12-03)
+
+A small features release: an item context menu and a watchers dropdown.
+
+- **Context menu:** right-click a board card or list row, long-press it, or press Shift+F10 or the context-menu key to change its state, assignee, priority or labels, or copy its key, link or branch name. A read-only board or list offers only the copy actions.
+- **Watchers:** the Watch control on an item page opens a dropdown that lists who watches the item, lets you add a project member as a watcher, and starts or stops your own watching.
+- **Fixed:** clicking the X on the create work item dialog closes it at once instead of leaving an empty box for a moment.
+
+Upgrading changes nothing in the database.
+
 ## 0.21.0 (2026-12-03)
 
 A features release: live updates, saved views and grouping on the board, a command palette and keyboard editing, imports from GitHub, GitLab and Linear, more forges, outbound webhooks, two-factor and passkeys, scheduled backups, and a `smelp` command-line client.
