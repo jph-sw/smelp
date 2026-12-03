@@ -13,7 +13,7 @@ import { formatPoints, formatShortPoints } from "#/lib/points";
 import { cn, initials } from "#/lib/utils";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
-import { StateDot } from "../issue/state-dot";
+import { StateItems } from "../issue/item-field-items";
 import { LabelChips } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -22,8 +22,6 @@ import {
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
@@ -186,19 +184,11 @@ export function IssueItem({
 					<DropdownMenuContent align="end" className="min-w-48">
 						<DropdownMenuGroup>
 							<DropdownMenuLabel>Move to</DropdownMenuLabel>
-							<DropdownMenuRadioGroup
+							<StateItems
 								value={issue.state}
-								onValueChange={(stateId) => {
-									if (stateId !== issue.state) onMove(String(stateId));
-								}}
-							>
-								{states.map((state) => (
-									<DropdownMenuRadioItem key={state.id} value={state.id}>
-										<StateDot color={state.color} className="size-2.5" />
-										{state.name}
-									</DropdownMenuRadioItem>
-								))}
-							</DropdownMenuRadioGroup>
+								states={states}
+								onChange={onMove}
+							/>
 						</DropdownMenuGroup>
 					</DropdownMenuContent>
 				</DropdownMenu>
