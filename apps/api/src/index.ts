@@ -13,6 +13,7 @@ import {
 } from "./lib/attachments";
 import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
+import { calendarFeedResponse } from "./lib/calendar-feed";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
 import { projectExportResponse } from "./lib/export";
 import {
@@ -158,6 +159,8 @@ const server = Bun.serve({
 			),
 		"/api/project-backgrounds/:projectId": (request) =>
 			projectBackgroundResponse(request.headers, request.params.projectId),
+		"/ics/:file": (request) =>
+			calendarFeedResponse(request, request.params.file),
 	}),
 });
 

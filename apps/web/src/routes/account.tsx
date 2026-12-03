@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ApiTokensCard } from "#/components/account/api-tokens-card";
+import { CalendarFeedCard } from "#/components/account/calendar-feed-card";
 import { NotificationsCard } from "#/components/account/notifications-card";
 import {
 	ChangePasswordCard,
@@ -63,6 +64,7 @@ function RouteComponent() {
 			</div>
 			{user && <ProfileCard user={user} />}
 			{user && <NotificationsCard />}
+			{user && <CalendarFeedCard />}
 			{(accounts.providers.length > 0 || accounts.linkable) && (
 				<SignInMethodsCard accounts={accounts} />
 			)}
