@@ -53,6 +53,7 @@ import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
 import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
+import type { webhook, webhook_delivery } from "../types/tables/webhook";
 import type { workspace } from "../types/tables/workspace";
 
 export function databasePath() {
@@ -273,6 +274,8 @@ export type tables = {
 	issue_template: issue_template;
 	issue_template_label: issue_template_label;
 	intake_report: intake_report;
+	webhook: webhook;
+	webhook_delivery: webhook_delivery;
 };
 
 export const DEFAULTS = {
@@ -291,6 +294,7 @@ export type {
 } from "../types/tables/github";
 export type { IssuePriority, IssueType } from "../types/tables/issue";
 export type { StateGroup } from "../types/tables/state";
+export type { WebhookDeliveryStatus } from "../types/tables/webhook";
 
 export type ProjectMember = tables["auth_space_member"] &
 	Pick<tables["auth_user"], "fullName" | "displayName" | "image"> & {
