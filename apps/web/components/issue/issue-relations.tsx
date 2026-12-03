@@ -158,6 +158,8 @@ export function IssueRelations({
 				["activity", issueId],
 				// The other item shows the relation too.
 				["issue-relations"],
+				// Boards and lists mark blocked items.
+				["issues"],
 			].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
 		);
 

@@ -84,6 +84,7 @@ function bunRequestHandler<T extends Context>(
 
 export type { LiveEvent } from "./lib/live";
 export type { AppRouter } from "./router";
+export type { Blocker } from "./routes/issues";
 
 const clientIp = (request: Request): string =>
 	clientIpFrom(request, server.requestIP(request)?.address);

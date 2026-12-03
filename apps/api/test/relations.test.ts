@@ -545,3 +545,90 @@ describe("issue relations", () => {
 		).toEqual(related);
 	});
 });
+
+describe("blockers on the board", () => {
+	const blockersOn = async (user: User, projectId: string, issueId: string) => {
+		const { items } = await user.client.issues.find({ projectId });
+		return items.find((item) => item.id === issueId)?.blockedBy;
+	};
+	const stateIn = async (projectId: string, group: string) => {
+		const states = await owner.client.states.find({ projectId });
+		const state = states.find((s) => s.group === group);
+		if (!state) throw new Error(`Expected a ${group} state`);
+		return state.id;
+	};
+
+	test("names each open blocker until it is done", async () => {
+		const blocked = await createIssue(owner, WORKSPACE, ALPHA, "Waiting");
+		const blocker = await createIssue(owner, WORKSPACE, ALPHA, "In the way");
+		const other = await createIssue(owner, WORKSPACE, BETA, "Also in the way");
+		expect(await blockersOn(owner, ALPHA, blocked)).toEqual([]);
+
+		await owner.client.issueRelations.add({
+			issueId: blocker,
+			relatedId: blocked,
+			kind: "blocks",
+		});
+		// Stored from the blocked side, as "blocked by".
+		await owner.client.issueRelations.add({
+			issueId: blocked,
+			relatedId: other,
+			kind: "blocked_by",
+		});
+		expect(await blockersOn(owner, ALPHA, blocked)).toEqual([
+			{ id: blocker, title: "In the way" },
+			{ id: other, title: "Also in the way" },
+		]);
+		// The blocker isn't blocked by what it blocks.
+		expect(await blockersOn(owner, ALPHA, blocker)).toEqual([]);
+
+		await owner.client.issue.update({
+			id: blocker,
+			state: await stateIn(ALPHA, "completed"),
+		});
+		await owner.client.issue.update({
+			id: other,
+			state: await stateIn(BETA, "completed"),
+		});
+		expect(await blockersOn(owner, ALPHA, blocked)).toEqual([]);
+	});
+
+	test("a done item isn't marked blocked", async () => {
+		const done = await createIssue(owner, WORKSPACE, ALPHA, "Shipped anyway");
+		const blocker = await createIssue(owner, WORKSPACE, ALPHA, "Still open");
+		await owner.client.issueRelations.add({
+			issueId: blocker,
+			relatedId: done,
+			kind: "blocks",
+		});
+		await owner.client.issue.update({
+			id: done,
+			state: await stateIn(ALPHA, "completed"),
+		});
+		expect(await blockersOn(owner, ALPHA, done)).toEqual([]);
+	});
+
+	test("leaves out blockers the reader can't see", async () => {
+		const blocked = await createIssue(
+			owner,
+			WORKSPACE,
+			BETA,
+			"Waiting on secret",
+		);
+		const secret = await createIssue(
+			owner,
+			WORKSPACE,
+			SECRET,
+			"Secret blocker",
+		);
+		await owner.client.issueRelations.add({
+			issueId: secret,
+			relatedId: blocked,
+			kind: "blocks",
+		});
+		expect(await blockersOn(owner, BETA, blocked)).toEqual([
+			{ id: secret, title: "Secret blocker" },
+		]);
+		expect(await blockersOn(betaOnly, BETA, blocked)).toEqual([]);
+	});
+});

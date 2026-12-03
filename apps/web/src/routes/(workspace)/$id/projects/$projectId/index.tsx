@@ -284,6 +284,7 @@ function RouteComponent() {
 								issue.assignee ? memberById.get(issue.assignee) : undefined
 							}
 							labels={labelsOf(issue.labelIds)}
+							blockedBy={issue.blockedBy}
 							trail={boardOrder}
 						/>
 					);

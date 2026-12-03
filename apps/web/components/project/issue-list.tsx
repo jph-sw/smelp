@@ -5,6 +5,7 @@ import {
 	Tag01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Blocker } from "@smelp/api";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -57,6 +58,7 @@ import {
 import type { Placement } from "#/lib/rank";
 import { cn, initials } from "#/lib/utils";
 import { AssigneeSelect } from "../issue/assignee-select";
+import { BlockedMarker } from "../issue/blocked-marker";
 import {
 	ISSUE_PRIORITY_ITEMS,
 	IssuePriorityIcon,
@@ -602,7 +604,10 @@ export function IssueList({
 	grouping,
 	selection,
 }: {
-	issues: (IssueCard & { labelIds?: string[] })[];
+	issues: (IssueCard & {
+		labelIds?: string[];
+		blockedBy?: readonly Blocker[];
+	})[];
 	states: tables["state"][];
 	members: ProjectMember[];
 	labels?: Label[];
@@ -904,6 +909,10 @@ export function IssueList({
 						>
 							{issue.title}
 						</Link>
+						<BlockedMarker
+							blockers={issue.blockedBy}
+							className={ABOVE_ROW_LINK}
+						/>
 						{canLabel ? (
 							<RowLabelSelect
 								issueId={issue.id}
