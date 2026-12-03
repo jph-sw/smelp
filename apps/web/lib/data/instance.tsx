@@ -41,3 +41,15 @@ export const resetTwoFactor = ({ userId }: { userId: string }) =>
 	orpc.instance.resetTwoFactor({ userId });
 
 export const sendTestEmail = () => orpc.instance.sendTestEmail();
+
+export const instanceBackupsQueryOptions = queryOptions({
+	queryKey: ["instance-backups"],
+	queryFn: () => orpc.instance.backups(),
+});
+
+export type BackupSchedule = Awaited<
+	ReturnType<typeof orpc.instance.backups>
+>["schedule"];
+
+export const updateInstanceBackups = (input: BackupSchedule) =>
+	orpc.instance.updateBackups(input);

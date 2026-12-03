@@ -100,6 +100,7 @@ import {
 import { findProjectInsights } from "./routes/insights";
 import {
 	createPasswordReset,
+	findInstanceBackups,
 	findInstanceStatus,
 	findInstanceUsers,
 	findInstanceVersion,
@@ -108,6 +109,7 @@ import {
 	resetTwoFactor,
 	sendTestEmail,
 	updateInstance,
+	updateInstanceBackups,
 } from "./routes/instance";
 import {
 	acceptReport,
@@ -243,6 +245,8 @@ export const router = {
 		sendTestEmail,
 		markEmailVerified: markEmailVerifiedByAdmin,
 		resetTwoFactor,
+		backups: findInstanceBackups,
+		updateBackups: updateInstanceBackups,
 	},
 	auth: {
 		signIn,

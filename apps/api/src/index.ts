@@ -29,6 +29,7 @@ import { mcpResponse } from "./lib/mcp";
 import { oauthRoutes } from "./lib/oauth";
 import { logOidcStatus } from "./lib/oidc";
 import { projectBackgroundResponse } from "./lib/project-backgrounds";
+import { startScheduledBackups } from "./lib/scheduled-backups";
 import {
 	setSecurityHeaders,
 	withSecurityHeaders,
@@ -47,6 +48,7 @@ logMailStatus();
 logOidcStatus();
 startWebhookDelivery();
 startEmailDigests();
+startScheduledBackups();
 sweepAttachments()
 	.then((removed) => {
 		if (removed > 0) {

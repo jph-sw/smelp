@@ -202,7 +202,11 @@ Agents name work items by their key, like `ABC-12`, and states and people by nam
 
 ## Backup
 
-Your data is a SQLite database, which includes photos, and a folder of attached files (`/data/attachments`), both on the `smelp-data` Docker volume. This is safe while smelp is running:
+Your data is a SQLite database, which includes photos, and a folder of attached files (`/data/attachments`), both on the `smelp-data` Docker volume.
+
+smelp backs itself up every day at 03:00 UTC and keeps the newest 7 scheduled backups, removing older ones only after a new backup succeeds. An instance admin can change this on the instance admin page (`/ceo`): off, every hour, or every day at a chosen hour, and how many to keep. The same page shows when the last backup ran and whether it worked, and a failed backup is also logged. Scheduled backups are named `smelp-scheduled-<time>.sqlite` under `/data/backups`, on the same disk as your data, so copy them elsewhere as shown below.
+
+To take one by hand, which is safe while smelp is running:
 
 ```sh
 docker compose exec smelp bun run backup
@@ -215,13 +219,7 @@ docker compose cp smelp:/data/backups/smelp-2026-01-31T03-00-00-000Z.sqlite .
 docker compose cp smelp:/data/backups/smelp-2026-01-31T03-00-00-000Z.sqlite.attachments .
 ```
 
-Keep backups private, because they contain password hashes and two-factor secrets. To back up nightly from cron, use `-T`, since cron has no terminal:
-
-```
-0 3 * * * cd /path/to/smelp && docker compose exec -T smelp bun run backup
-```
-
-Old backups aren't removed automatically. Don't copy the database file directly while smelp is running, because the copy can be damaged.
+Keep backups private, because they contain password hashes and two-factor secrets. Backups you take by hand are never removed automatically. Don't copy the database file directly while smelp is running, because the copy can be damaged.
 
 ## Restore
 
