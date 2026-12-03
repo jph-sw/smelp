@@ -331,6 +331,11 @@ function RouteComponent() {
 					onStateChange={
 						canWrite ? (id, state) => moveIssue({ id, state }) : undefined
 					}
+					onFieldChange={
+						canWrite
+							? (id, changes) => moveIssue({ id, ...changes })
+							: undefined
+					}
 					reorder={
 						canWrite && firstIssue && lastIssue
 							? {

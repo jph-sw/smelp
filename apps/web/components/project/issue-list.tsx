@@ -36,10 +36,19 @@ import {
 	reverseListSort,
 	sortIssues,
 } from "#/lib/issue-list-sort";
-import { ISSUE_PRIORITY_INFO } from "#/lib/issue-priorities";
+import {
+	ISSUE_PRIORITY_INFO,
+	type IssuePriority,
+	isIssuePriority,
+} from "#/lib/issue-priorities";
 import type { Placement } from "#/lib/rank";
 import { cn, initials } from "#/lib/utils";
-import { IssuePriorityIcon } from "../issue/issue-priority-icon";
+import { AssigneeSelect } from "../issue/assignee-select";
+import {
+	ISSUE_PRIORITY_ITEMS,
+	IssuePriorityIcon,
+} from "../issue/issue-priority-icon";
+import { DueDateProperty } from "../issue/issue-properties";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { StateDot } from "../issue/state-dot";
 import { GroupLabel } from "../kanban/swimlane";
@@ -56,6 +65,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import {
 	Select,
 	SelectContent,
@@ -76,6 +86,12 @@ import {
 type ListSorting = {
 	sort: ListSort | undefined;
 	onChange: (sort: ListSort | undefined) => void;
+};
+
+export type IssueFieldChanges = {
+	assignee?: string | null;
+	priority?: IssuePriority;
+	dueDate?: string | null;
 };
 
 // Top and bottom are the whole project's, so they hold whatever the filters hide.
@@ -102,15 +118,20 @@ const CELL = "px-2 py-1";
 // Cells holding a control drop their padding on phones, so a 44px touch target
 // fits the column.
 const CONTROL_CELL = "max-sm:px-0";
+// A select trigger that reads as the cell's text until you point at it.
+const CELL_TRIGGER =
+	"h-6 w-full min-w-0 justify-center gap-1.5 border-transparent bg-transparent px-1 font-normal shadow-none hover:bg-accent after:hidden sm:-mx-1 sm:w-[calc(100%+0.5rem)] sm:justify-start";
 // Fits the 44px touch target at every width.
 const MOVE_COLUMN = "w-11";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
-// with a tooltip sits above the link and passes its clicks on. The move menu's
-// and state select's clicks stay their own, since their popups open inside the row.
+// with a tooltip sits above the link and passes its clicks on. The cells'
+// controls keep their clicks, since their popups open inside the row.
 function followRowLink(event: ReactMouseEvent<HTMLTableRowElement>) {
 	if (
-		(event.target as Element).closest("button, [role=menu], [role=listbox]")
+		(event.target as Element).closest(
+			"button, input, [role=menu], [role=listbox], [role=dialog]",
+		)
 	) {
 		return;
 	}
@@ -338,10 +359,125 @@ function StateSelect({
 	);
 }
 
+function PrioritySelect({
+	issueId,
+	value,
+	onChange,
+}: {
+	issueId: string;
+	value: IssuePriority;
+	onChange: (priority: IssuePriority) => void;
+}) {
+	const { label } = ISSUE_PRIORITY_INFO[value];
+	return (
+		<span className={cn(ABOVE_ROW_LINK, "block")}>
+			<Select
+				items={ISSUE_PRIORITY_ITEMS}
+				value={value}
+				onValueChange={(next) => {
+					if (next !== value && isIssuePriority(next)) onChange(next);
+				}}
+			>
+				<SelectTrigger
+					aria-label={`Priority of ${issueId}: ${label}`}
+					title={`${label} priority`}
+					className={cn(CELL_TRIGGER, "text-xs")}
+				>
+					<IssuePriorityIcon priority={value} />
+					<span
+						className={cn(
+							"hidden truncate lg:inline",
+							value === "none" && "text-muted-foreground",
+						)}
+					>
+						{value === "none" ? "No priority" : label}
+					</span>
+				</SelectTrigger>
+				<SelectContent align="start" className="min-w-36">
+					{ISSUE_PRIORITY_ITEMS.map((item) => (
+						<SelectItem key={item.value} value={item.value}>
+							<SelectItemIcon>{item.icon}</SelectItemIcon>
+							{item.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</span>
+	);
+}
+
+function DueDateText({
+	dueDate,
+	overdue,
+}: {
+	dueDate: string;
+	overdue: boolean;
+}) {
+	return (
+		<>
+			{formatShortDay(dueDate)}
+			{overdue && <span className="sr-only lg:not-sr-only"> · Overdue</span>}
+		</>
+	);
+}
+
+// The sidebar's date field in a popover, since the column is too narrow for it.
+function DueDatePicker({
+	issueId,
+	dueDate,
+	overdue,
+	onChange,
+}: {
+	issueId: string;
+	dueDate: string | null;
+	overdue: boolean;
+	onChange: (dueDate: string | null) => void;
+}) {
+	return (
+		<span className={cn(ABOVE_ROW_LINK, "block")}>
+			<Popover>
+				<PopoverTrigger
+					aria-label={`Due date of ${issueId}: ${dueDate ? formatDay(dueDate) : "None"}${overdue ? ", overdue" : ""}`}
+					title={
+						dueDate
+							? `${formatDay(dueDate)}${overdue ? " · Overdue" : ""}`
+							: "Set a due date"
+					}
+					render={
+						<Button
+							variant="ghost"
+							size="xs"
+							className={cn(
+								"-mx-1 h-6 w-[calc(100%+0.5rem)] min-w-0 justify-start truncate px-1 font-normal text-muted-foreground",
+								overdue && "font-medium text-destructive",
+							)}
+						/>
+					}
+				>
+					{dueDate ? (
+						<DueDateText dueDate={dueDate} overdue={overdue} />
+					) : (
+						<span className="text-muted-foreground/60">—</span>
+					)}
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-auto p-2 text-sm">
+					<DueDateProperty
+						dueDate={dueDate}
+						overdue={overdue}
+						disabled={false}
+						onChange={onChange}
+					/>
+				</PopoverContent>
+			</Popover>
+		</span>
+	);
+}
+
 // The board's items as a table, in backlog order unless `sorting` says
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
-// `onStateChange`, each row's state is a select. With `grouping`, the rows
+// `onStateChange`, each row's state is a select, and with `onFieldChange` its
+// assignee, priority and due date open pickers too. With `grouping`, the rows
 // fall into sections, each under a header with its count. J and K move focus
 // between rows, Enter opens the focused row's item, and S opens its state.
 export function IssueList({
@@ -353,6 +489,7 @@ export function IssueList({
 	sorting,
 	reorder,
 	onStateChange,
+	onFieldChange,
 	grouping,
 }: {
 	issues: (IssueCard & { labelIds?: string[] })[];
@@ -363,6 +500,7 @@ export function IssueList({
 	sorting?: ListSorting;
 	reorder?: ListReorder;
 	onStateChange?: (issueId: string, stateId: string) => void;
+	onFieldChange?: (issueId: string, changes: IssueFieldChanges) => void;
 	grouping?: { by: GroupBy; groups: IssueGroup[] };
 }) {
 	const rows = sortIssues(issues, sorting?.sort, { states, members });
@@ -633,60 +771,93 @@ export function IssueList({
 						</span>
 					)}
 				</TableCell>
-				<TableCell className={cn(COLUMNS.assignee.className, CELL)}>
-					<span
-						className={cn(
-							ABOVE_ROW_LINK,
-							"flex w-fit max-w-full items-center gap-2",
-						)}
-						title={
-							assignee ? `Assigned to ${assignee.displayName}` : "Unassigned"
-						}
-					>
-						{assignee ? (
-							<>
-								<Avatar size="sm">
-									<AvatarImage src={assignee.image ?? undefined} alt="" />
-									<AvatarFallback>
-										{initials(assignee.displayName)}
-									</AvatarFallback>
-								</Avatar>
-								<span className="hidden truncate text-xs lg:inline">
-									{assignee.displayName}
-								</span>
-							</>
-						) : (
-							<span className="hidden text-xs text-muted-foreground lg:inline">
-								Unassigned
-							</span>
-						)}
-					</span>
-				</TableCell>
-				<TableCell className={cn(COLUMNS.priority.className, CELL)}>
-					{issue.priority !== "none" && (
-						<span className="flex min-w-0 items-center gap-1.5 text-xs">
-							<IssuePriorityIcon priority={issue.priority} />
-							<span className="hidden truncate lg:inline">
-								{ISSUE_PRIORITY_INFO[issue.priority].label}
-							</span>
+				<TableCell
+					className={cn(COLUMNS.assignee.className, CELL, CONTROL_CELL)}
+				>
+					{onFieldChange ? (
+						<span className={cn(ABOVE_ROW_LINK, "block")}>
+							<AssigneeSelect
+								value={issue.assignee}
+								members={members}
+								label={`Assignee of ${issue.id}`}
+								className={cn(
+									CELL_TRIGGER,
+									"text-xs",
+									!issue.assignee && "text-muted-foreground",
+								)}
+								nameClassName="hidden lg:inline"
+								onChange={(assignee) => onFieldChange(issue.id, { assignee })}
+							/>
 						</span>
-					)}
-				</TableCell>
-				<TableCell className={cn(COLUMNS.due.className, CELL)}>
-					{issue.dueDate && (
+					) : (
 						<span
 							className={cn(
 								ABOVE_ROW_LINK,
-								"block w-fit max-w-full truncate text-xs text-muted-foreground",
-								overdue && "font-medium text-destructive",
+								"flex w-fit max-w-full items-center gap-2",
 							)}
-							title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
+							title={
+								assignee ? `Assigned to ${assignee.displayName}` : "Unassigned"
+							}
 						>
-							{formatShortDay(issue.dueDate)}
-							{overdue && (
-								<span className="sr-only lg:not-sr-only"> · Overdue</span>
+							{assignee ? (
+								<>
+									<Avatar size="sm">
+										<AvatarImage src={assignee.image ?? undefined} alt="" />
+										<AvatarFallback>
+											{initials(assignee.displayName)}
+										</AvatarFallback>
+									</Avatar>
+									<span className="hidden truncate text-xs lg:inline">
+										{assignee.displayName}
+									</span>
+								</>
+							) : (
+								<span className="hidden text-xs text-muted-foreground lg:inline">
+									Unassigned
+								</span>
 							)}
 						</span>
+					)}
+				</TableCell>
+				<TableCell className={cn(COLUMNS.priority.className, CELL)}>
+					{onFieldChange ? (
+						<PrioritySelect
+							issueId={issue.id}
+							value={issue.priority}
+							onChange={(priority) => onFieldChange(issue.id, { priority })}
+						/>
+					) : (
+						issue.priority !== "none" && (
+							<span className="flex min-w-0 items-center gap-1.5 text-xs">
+								<IssuePriorityIcon priority={issue.priority} />
+								<span className="hidden truncate lg:inline">
+									{ISSUE_PRIORITY_INFO[issue.priority].label}
+								</span>
+							</span>
+						)
+					)}
+				</TableCell>
+				<TableCell className={cn(COLUMNS.due.className, CELL)}>
+					{onFieldChange ? (
+						<DueDatePicker
+							issueId={issue.id}
+							dueDate={issue.dueDate}
+							overdue={overdue}
+							onChange={(dueDate) => onFieldChange(issue.id, { dueDate })}
+						/>
+					) : (
+						issue.dueDate && (
+							<span
+								className={cn(
+									ABOVE_ROW_LINK,
+									"block w-fit max-w-full truncate text-xs text-muted-foreground",
+									overdue && "font-medium text-destructive",
+								)}
+								title={`${formatDay(issue.dueDate)}${overdue ? " · Overdue" : ""}`}
+							>
+								<DueDateText dueDate={issue.dueDate} overdue={overdue} />
+							</span>
+						)
 					)}
 				</TableCell>
 				{moving && (

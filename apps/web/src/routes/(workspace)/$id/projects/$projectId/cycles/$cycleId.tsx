@@ -22,7 +22,10 @@ import {
 import { CyclePlanner } from "#/components/cycle/cycle-planner";
 import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-store";
 import { ArchivedBanner } from "#/components/project/archived-banner";
-import { IssueList } from "#/components/project/issue-list";
+import {
+	type IssueFieldChanges,
+	IssueList,
+} from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import {
 	AlertDialog,
@@ -220,23 +223,23 @@ function RouteComponent() {
 			? nextCycle(cycles)
 			: null;
 
-	const { mutate: changeState } = useMutation({
-		mutationFn: ({ id, state }: { id: string; state: string }) =>
-			updateIssue({ id, state }),
-		onMutate: async ({ id, state }) => {
+	const { mutate: changeItem } = useMutation({
+		mutationFn: (input: { id: string; state?: string } & IssueFieldChanges) =>
+			updateIssue(input),
+		onMutate: async ({ id, ...changes }) => {
 			const { queryKey } = issuesQueryOptions({ projectId });
 			await queryClient.cancelQueries({ queryKey });
 			let patch: Patch | undefined;
 			queryClient.setQueryData(queryKey, (current) => {
 				if (!current) return current;
-				const patched = applyPatchTo(current, id, { state });
+				const patched = applyPatchTo(current, id, changes);
 				patch = patched.patch;
 				return patched.items;
 			});
 			return { patch };
 		},
 		onError: (e, { id }, context) => {
-			toastError(e, "Couldn't change the state.");
+			toastError(e, "Couldn't save the change.");
 			const patch = context?.patch;
 			if (!patch) return;
 			queryClient.setQueryData(
@@ -433,7 +436,12 @@ function RouteComponent() {
 					members={members}
 					workspaceId={workspaceId}
 					onStateChange={
-						canWrite ? (id, state) => changeState({ id, state }) : undefined
+						canWrite ? (id, state) => changeItem({ id, state }) : undefined
+					}
+					onFieldChange={
+						canWrite
+							? (id, changes) => changeItem({ id, ...changes })
+							: undefined
 					}
 				/>
 			)}
