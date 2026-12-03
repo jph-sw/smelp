@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ProjectMember, tables } from "@smelp/db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -7,6 +7,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import type { Label } from "#/lib/data/label";
 import { act, cleanup, render, screen, userEvent, waitFor } from "#/test/dom";
 import { type IssueFieldChanges, IssueList } from "./issue-list";
 
@@ -24,6 +25,7 @@ const members = [
 const issues = [
 	{
 		id: "WEB-1",
+		projectId: "web",
 		title: "Ship the list",
 		type: "task",
 		state: "todo",
@@ -35,6 +37,7 @@ const issues = [
 	},
 	{
 		id: "WEB-2",
+		projectId: "web",
 		title: "Polish the list",
 		type: "task",
 		state: "todo",
@@ -46,8 +49,14 @@ const issues = [
 	},
 ] as tables["issue"][];
 
+const labels = [
+	{ id: "label-bug", projectId: "web", name: "Bug", color: "#ff0000" },
+	{ id: "label-ui", projectId: "web", name: "UI", color: "#0000ff" },
+] as Label[];
+
 async function renderList(
 	onFieldChange?: (issueId: string, changes: IssueFieldChanges) => void,
+	projectLabels: Label[] = [],
 ) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
@@ -59,6 +68,7 @@ async function renderList(
 				issues={issues}
 				states={states}
 				members={members}
+				labels={projectLabels}
 				workspaceId="team"
 				onFieldChange={onFieldChange}
 			/>
@@ -75,7 +85,7 @@ async function renderList(
 		</QueryClientProvider>,
 	);
 	await screen.findByText(issues[0].title);
-	return { router, user: userEvent.setup() };
+	return { router, queryClient, user: userEvent.setup() };
 }
 
 describe("IssueList inline fields", () => {
@@ -173,6 +183,56 @@ describe("IssueList field shortcuts", () => {
 	test("A, P and I do nothing without onFieldChange", async () => {
 		const { user } = await renderList();
 		await user.keyboard("japi");
+		expect(screen.queryByRole("listbox")).toBeNull();
+	});
+
+	test("L opens the focused row's labels, and a label picked by keyboard is saved", async () => {
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () =>
+			Response.json({ json: null })) as unknown as typeof fetch);
+		try {
+			const { queryClient, user } = await renderList(() => {}, labels);
+			queryClient.setQueryData(["issues", "web"], issues);
+			await user.keyboard("jjl");
+			await screen.findByRole("option", { name: "UI" });
+			await user.keyboard("UI{Enter}");
+			await waitFor(() => expect(fetchSpy.mock.calls.length).toBe(1));
+			const request = fetchSpy.mock.calls[0]?.[0] as Request;
+			expect(request.url).toContain("issue/setLabels");
+			expect((await request.json()).json).toEqual({
+				id: "WEB-2",
+				labelIds: ["label-ui"],
+			});
+			const cached = queryClient.getQueryData<
+				(tables["issue"] & { labelIds?: string[] })[]
+			>(["issues", "web"]);
+			expect(cached?.find((issue) => issue.id === "WEB-2")?.labelIds).toEqual([
+				"label-ui",
+			]);
+			await user.keyboard("{Escape}");
+			await waitFor(() => expect(focusedRow()).toBe("WEB-2"));
+			expect(document.activeElement?.tagName).toBe("A");
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("each row's labels open from the row", async () => {
+		const { user } = await renderList(() => {}, labels);
+		await user.click(
+			screen.getByRole("combobox", { name: "Labels of WEB-1: No labels" }),
+		);
+		expect(await screen.findByRole("option", { name: "Bug" })).toBeTruthy();
+	});
+
+	test("L does nothing without onFieldChange or without labels", async () => {
+		const { user } = await renderList(undefined, labels);
+		expect(screen.queryByRole("combobox", { name: /^Labels of/ })).toBeNull();
+		await user.keyboard("jl");
+		expect(screen.queryByRole("listbox")).toBeNull();
+		cleanup();
+		const second = await renderList(() => {});
+		expect(screen.queryByRole("combobox", { name: /^Labels of/ })).toBeNull();
+		await second.user.keyboard("jl");
 		expect(screen.queryByRole("listbox")).toBeNull();
 	});
 });

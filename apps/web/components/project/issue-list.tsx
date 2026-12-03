@@ -2,6 +2,7 @@ import {
 	ArrowDown02Icon,
 	ArrowUp02Icon,
 	MoreHorizontal,
+	Tag01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
@@ -34,7 +35,7 @@ import {
 	groupKeyOf,
 	type IssueGroup,
 } from "#/lib/board-grouping";
-import type { Label } from "#/lib/data/label";
+import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
 import {
@@ -61,6 +62,7 @@ import {
 } from "../issue/issue-priority-icon";
 import { DueDateProperty } from "../issue/issue-properties";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
+import { LabelsContent, labelListItems } from "../issue/label-select";
 import { StateDot } from "../issue/state-dot";
 import { GroupLabel } from "../kanban/swimlane";
 import { LabelChips, labelLookup } from "../label/label-chips";
@@ -487,6 +489,67 @@ function DueDatePicker({
 	);
 }
 
+// The labels picker for a row, saved straight to the item. Its trigger shows
+// the row's chips where there's room, and otherwise a tag icon that appears on
+// hover, so empty rows stay quiet.
+function RowLabelSelect({
+	issueId,
+	projectId,
+	value,
+	labels,
+	controller,
+}: {
+	issueId: string;
+	projectId: string;
+	value: Label[];
+	labels: Label[];
+	controller: SelectController<string, true>;
+}) {
+	const { mutate: setLabels } = useSetIssueLabels({ issueId, projectId });
+	const names = value.map((label) => label.name).join(", ");
+	return (
+		<span className={cn(ABOVE_ROW_LINK, "flex shrink-0")}>
+			<Select
+				multiple
+				modal={false}
+				presentation="auto"
+				items={labelListItems(labels)}
+				value={value.map((label) => label.id)}
+				onValueChange={(next) => setLabels(next)}
+				itemToLabel={(id) =>
+					labels.find((label) => label.id === id)?.name ?? "Deleted label"
+				}
+				controller={controller}
+			>
+				<SelectTrigger
+					aria-label={`Labels of ${issueId}: ${names || "No labels"}`}
+					title={names || "Add labels"}
+					className={cn(
+						CELL_TRIGGER,
+						"w-auto gap-1 px-1 sm:mx-0 sm:w-auto",
+						value.length === 0 &&
+							"text-muted-foreground group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-fine:opacity-0",
+					)}
+				>
+					{value.length > 0 && (
+						<LabelChips
+							labels={value}
+							max={2}
+							className="hidden flex-nowrap lg:flex"
+						/>
+					)}
+					<HugeiconsIcon
+						icon={Tag01Icon}
+						aria-hidden
+						className={cn("size-3.5", value.length > 0 && "lg:hidden")}
+					/>
+				</SelectTrigger>
+				<LabelsContent labels={labels} />
+			</Select>
+		</span>
+	);
+}
+
 type RowField = "state" | "assignee" | "priority";
 
 // I assigns the focused row's item to the signed-in user, when they're a member.
@@ -516,12 +579,13 @@ function AssignToMeShortcut({
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
 // `onStateChange`, each row's state is a select, and with `onFieldChange` its
-// assignee, priority and due date open pickers too. With `grouping`, the rows
+// assignee, priority and due date open pickers too, as do its labels, which
+// save straight to the item, when the project has any. With `grouping`, the rows
 // fall into sections, each under a header with its count. With `selection`,
 // each row has a checkbox, shift-clicking one picks the range from the last one
 // clicked, and the header's checkbox picks every row shown. J and K move focus
-// between rows, Enter opens the focused row's item, S, A and P open its state,
-// assignee and priority, I assigns it to you and X picks it.
+// between rows, Enter opens the focused row's item, S, A, P and L open its
+// state, assignee, priority and labels, I assigns it to you and X picks it.
 export function IssueList({
 	issues,
 	states,
@@ -661,6 +725,19 @@ export function IssueList({
 	const openByKey = (field: RowField) => (id: string) => {
 		picker(id, field).open();
 	};
+	// Labels pick many, so their pickers are a kind of their own.
+	const [labelPickers] = useState(
+		() => new Map<string, SelectController<string, true>>(),
+	);
+	const labelPicker = (id: string) => {
+		let controller = labelPickers.get(id);
+		if (!controller) {
+			controller = createSelectController<string, true>();
+			labelPickers.set(id, controller);
+		}
+		return controller;
+	};
+	const canLabel = onFieldChange !== undefined && labels.length > 0;
 	useItemShortcuts({
 		ids: rowIds,
 		focusedId: focusedRowId,
@@ -678,6 +755,7 @@ export function IssueList({
 		subject: "the focused item",
 		onAssignee: openByKey("assignee"),
 		onPriority: openByKey("priority"),
+		onLabels: canLabel ? (id) => labelPicker(id).open() : undefined,
 	});
 
 	// Where a shift-click's range starts: the row last picked or unpicked.
@@ -809,14 +887,24 @@ export function IssueList({
 						>
 							{issue.title}
 						</Link>
-						<LabelChips
-							labels={labelsOf(issue.labelIds ?? [])}
-							max={2}
-							className={cn(
-								ABOVE_ROW_LINK,
-								"hidden shrink-0 flex-nowrap lg:flex",
-							)}
-						/>
+						{canLabel ? (
+							<RowLabelSelect
+								issueId={issue.id}
+								projectId={issue.projectId}
+								value={labelsOf(issue.labelIds ?? [])}
+								labels={labels}
+								controller={labelPicker(issue.id)}
+							/>
+						) : (
+							<LabelChips
+								labels={labelsOf(issue.labelIds ?? [])}
+								max={2}
+								className={cn(
+									ABOVE_ROW_LINK,
+									"hidden shrink-0 flex-nowrap lg:flex",
+								)}
+							/>
+						)}
 						{issue.dueDate && (
 							<span
 								className={cn(
