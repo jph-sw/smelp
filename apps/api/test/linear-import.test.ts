@@ -65,7 +65,11 @@ beforeAll(async () => {
 		"linadmin",
 	);
 	// Matched by name: Linear's export names people, it has no emails.
-	ada = await createUser("ada-linear@example.test", "Ada Lovelace", "Ada");
+	ada = await createUser(
+		"ada-linear@example.test",
+		"Ada Lovelace",
+		"adalinear",
+	);
 	plain = await createUser("lin-plain@example.test", "Plain", "linplain");
 	await admin.client.workspace.create({ name: "Linear import tests" });
 	await addMember(WORKSPACE, ada.id, "member");

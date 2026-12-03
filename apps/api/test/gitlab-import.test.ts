@@ -126,14 +126,22 @@ let plain: User;
 let outsider: User;
 
 beforeAll(async () => {
-	admin = await createUser("gl-admin@example.test", "GitLab Admin", "gladmin");
+	admin = await createUser(
+		"glimp-admin@example.test",
+		"GitLab Admin",
+		"glimpadmin",
+	);
 	// Matched by the full name GitLab gives.
-	wanda = await createUser("wanda@example.test", "Wanda Wombat", "Wanda W");
+	wanda = await createUser(
+		"wanda-glimp@example.test",
+		"Wanda Wombat",
+		"Wanda W",
+	);
 	// Matched by username.
-	otto = await createUser("otto@example.test", "Otto Wombat", "otto");
-	pia = await createUser("pia@example.test", "Pia Wombat", "pia");
-	plain = await createUser("gl-plain@example.test", "Plain", "glplain");
-	outsider = await createUser("gl-out@example.test", "Out", "glout");
+	otto = await createUser("otto-glimp@example.test", "Otto Wombat", "otto");
+	pia = await createUser("pia-glimp@example.test", "Pia Wombat", "pia");
+	plain = await createUser("glimp-plain@example.test", "Plain", "glimpplain");
+	outsider = await createUser("glimp-out@example.test", "Out", "glimpout");
 
 	await admin.client.workspace.create({ name: "GitLab import tests" });
 	for (const user of [wanda, otto, pia, plain]) {
