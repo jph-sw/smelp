@@ -22,6 +22,7 @@ export function AssigneeSelect({
 	className,
 	offerSelf,
 	selfClassName,
+	nameClassName,
 	label = "Assignee",
 	noneLabel = "Unassigned",
 	onChange,
@@ -33,6 +34,8 @@ export function AssigneeSelect({
 	offerSelf?: boolean;
 	/** Classes for the "Assign to me" link. */
 	selfClassName?: string;
+	/** Classes for the assignee's name next to the avatar. */
+	nameClassName?: string;
 	label?: string;
 	noneLabel?: string;
 	onChange: (value: string | null) => void;
@@ -79,7 +82,9 @@ export function AssigneeSelect({
 							<NobodyAvatar className="size-5" />
 						)}
 					</span>
-					<span className="min-w-0 flex-1 truncate text-start">
+					<span
+						className={cn("min-w-0 flex-1 truncate text-start", nameClassName)}
+					>
 						<span className="sr-only">{label}: </span>
 						{displayLabel}
 					</span>

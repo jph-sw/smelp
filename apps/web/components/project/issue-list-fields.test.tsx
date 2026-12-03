@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { ProjectMember, tables } from "@smelp/db";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, render, screen, userEvent } from "#/test/dom";
+import { type IssueFieldChanges, IssueList } from "./issue-list";
+
+afterEach(cleanup);
+
+const states = [
+	{ id: "todo", name: "Todo", color: "#000000", group: "unstarted" },
+] as tables["state"][];
+
+const members = [
+	{ userId: "user-1", displayName: "Ada", fullName: "Ada" },
+	{ userId: "user-2", displayName: "Grace", fullName: "Grace" },
+] as ProjectMember[];
+
+const issues = [
+	{
+		id: "WEB-1",
+		title: "Ship the list",
+		type: "task",
+		state: "todo",
+		assignee: null,
+		priority: "none",
+		dueDate: null,
+		rank: "a1",
+		updatedAt: 0,
+	},
+	{
+		id: "WEB-2",
+		title: "Polish the list",
+		type: "task",
+		state: "todo",
+		assignee: "user-1",
+		priority: "high",
+		dueDate: "2026-12-24",
+		rank: "a2",
+		updatedAt: 0,
+	},
+] as tables["issue"][];
+
+async function renderList(
+	onFieldChange?: (issueId: string, changes: IssueFieldChanges) => void,
+) {
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
+	});
+	queryClient.setQueryData(["auth", "me"], { id: "user-1" });
+	const root = createRootRoute({
+		component: () => (
+			<IssueList
+				issues={issues}
+				states={states}
+				members={members}
+				workspaceId="team"
+				onFieldChange={onFieldChange}
+			/>
+		),
+	});
+	const router = createRouter({
+		routeTree: root,
+		history: createMemoryHistory({ initialEntries: ["/"] }),
+	});
+	await act(() => router.load());
+	render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	);
+	await screen.findByText(issues[0].title);
+	return { router, user: userEvent.setup() };
+}
+
+describe("IssueList inline fields", () => {
+	test("assigning a row from the list changes its assignee, and stays on the list", async () => {
+		const onFieldChange = mock(
+			(_issueId: string, _changes: IssueFieldChanges) => {},
+		);
+		const { router, user } = await renderList(onFieldChange);
+		await user.click(
+			screen.getByRole("combobox", { name: "Assignee of WEB-1: Unassigned" }),
+		);
+		await user.click(await screen.findByRole("option", { name: /Grace/ }));
+		expect(onFieldChange.mock.calls).toEqual([
+			["WEB-1", { assignee: "user-2" }],
+		]);
+		expect(router.state.location.pathname).toBe("/");
+	});
+
+	test("choosing a priority changes that row's priority", async () => {
+		const onFieldChange = mock(
+			(_issueId: string, _changes: IssueFieldChanges) => {},
+		);
+		const { router, user } = await renderList(onFieldChange);
+		await user.click(
+			screen.getByRole("combobox", { name: "Priority of WEB-2: High" }),
+		);
+		await user.click(screen.getByRole("option", { name: "Low" }));
+		expect(onFieldChange.mock.calls).toEqual([["WEB-2", { priority: "low" }]]);
+		expect(router.state.location.pathname).toBe("/");
+	});
+
+	test("the due date opens the sidebar's date field, and clearing it saves no date", async () => {
+		const onFieldChange = mock(
+			(_issueId: string, _changes: IssueFieldChanges) => {},
+		);
+		const { router, user } = await renderList(onFieldChange);
+		await user.click(
+			screen.getByRole("button", { name: /^Due date of WEB-2: / }),
+		);
+		const field = await screen.findByLabelText("Due date");
+		expect((field as HTMLInputElement).value).toBe("2026-12-24");
+		await user.click(field);
+		expect(router.state.location.pathname).toBe("/");
+		await user.click(screen.getByRole("button", { name: "Clear due date" }));
+		expect(onFieldChange.mock.calls).toEqual([["WEB-2", { dueDate: null }]]);
+		expect(router.state.location.pathname).toBe("/");
+	});
+
+	test("is read-only without onFieldChange", async () => {
+		await renderList();
+		expect(screen.queryByRole("combobox", { name: /^Assignee of/ })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: /^Priority of/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Due date of/ })).toBeNull();
+		expect(screen.getByTitle("Assigned to Ada")).toBeTruthy();
+	});
+});

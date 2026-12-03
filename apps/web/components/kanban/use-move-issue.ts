@@ -10,8 +10,8 @@ import { toastError } from "#/lib/errors";
 import { type Patch, revertPatchIn } from "#/lib/optimistic";
 import { byRank, moveProvisionally, type Placement } from "#/lib/rank";
 
-// Moves a card on the board: shows it in its new place right away, saves it,
-// and puts it back if saving fails.
+// Moves a card on the board, or changes its fields: shows the change right
+// away, saves it, and puts it back if saving fails.
 export function useMoveIssue(projectId: string) {
 	const queryClient = useQueryClient();
 	const issuesQueryKey = issuesQueryOptions({ projectId }).queryKey;
@@ -54,8 +54,14 @@ export function useMoveIssue(projectId: string) {
 					.sort(byRank),
 			);
 		},
-		onError: (error, { id }, context) => {
-			toastError(error, "Couldn't move the work item. Please try again.");
+		onError: (error, { id, state, before, after }, context) => {
+			const moved = state !== undefined || before || after;
+			toastError(
+				error,
+				moved
+					? "Couldn't move the work item. Please try again."
+					: "Couldn't save the change. Please try again.",
+			);
 			const patch = context?.patch;
 			if (patch) {
 				queryClient.setQueryData(
