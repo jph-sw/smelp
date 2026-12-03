@@ -311,6 +311,7 @@ export function CreateIssueForm({
 								aria-labelledby={descriptionLabel}
 								aria-describedby={descriptionHint}
 								value={field.state.value}
+								mentions={{ members: members ?? [], currentUserId: undefined }}
 								className="rounded-md border border-input px-2.5 py-1.5 focus-within:border-ring"
 								onChange={field.handleChange}
 								onSubmit={submit}
