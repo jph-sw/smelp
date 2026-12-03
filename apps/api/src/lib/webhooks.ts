@@ -16,7 +16,10 @@ import {
 const sql = new DB().sqlite;
 const utils = new Utils();
 
-/** The events a webhook can be sent: everything that happens to a work item. */
+/**
+ * The events a webhook can be sent: everything that happens to a work item,
+ * and a report reaching the project's triage queue.
+ */
 export const WEBHOOK_EVENT_TYPES = [
 	"issue.created",
 	"issue.updated",
@@ -39,6 +42,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"issue.pull_request_unlinked",
 	"comment.created",
 	"comment.updated",
+	"intake_report.created",
 ] as const satisfies readonly DomainEventType[];
 
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

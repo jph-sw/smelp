@@ -15,17 +15,13 @@ import { SettingsSection } from "./settings-section";
 type Kind = keyof NotificationPreferences;
 type Channel = keyof NotificationPreferences[Kind];
 
-const KINDS: { kind: Kind; label: string; channels?: Channel[] }[] = [
+const KINDS: { kind: Kind; label: string }[] = [
 	{ kind: "mention", label: "Mentions" },
 	{ kind: "assigned", label: "Assigned to you" },
 	{ kind: "comment", label: "Comments on items you watch" },
 	{ kind: "status_changed", label: "State changes on items you watch" },
 	{ kind: "due_soon", label: "Your items due soon" },
-	{
-		kind: "intake_report",
-		label: "New reports in projects you triage",
-		channels: ["inbox", "push"],
-	},
+	{ kind: "intake_report", label: "New reports in projects you triage" },
 ];
 
 const CHANNELS: { channel: Channel; label: string; phrase: string }[] = [
@@ -71,28 +67,18 @@ export function NotificationsCard() {
 						{label}
 					</span>
 				))}
-				{KINDS.map(({ kind, label, channels }) => (
+				{KINDS.map(({ kind, label }) => (
 					<div key={kind} className="contents">
 						<span>{label}</span>
-						{CHANNELS.map(({ channel, phrase }) =>
-							channels && !channels.includes(channel) ? (
-								<span
-									key={channel}
-									aria-hidden="true"
-									className="text-center text-muted-foreground"
-								>
-									–
-								</span>
-							) : (
-								<Switch
-									key={channel}
-									aria-label={`${label} ${phrase}`}
-									checked={preferences?.[kind][channel] ?? false}
-									disabled={!preferences || saving === `${kind}.${channel}`}
-									onCheckedChange={(enabled) => change(kind, channel, enabled)}
-								/>
-							),
-						)}
+						{CHANNELS.map(({ channel, phrase }) => (
+							<Switch
+								key={channel}
+								aria-label={`${label} ${phrase}`}
+								checked={preferences?.[kind][channel] ?? false}
+								disabled={!preferences || saving === `${kind}.${channel}`}
+								onCheckedChange={(enabled) => change(kind, channel, enabled)}
+							/>
+						))}
 					</div>
 				))}
 			</div>

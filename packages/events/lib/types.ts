@@ -311,6 +311,13 @@ export type DomainEvent =
 			"label.deleted",
 			{ projectId: string; projectName: string; name: string }
 	  >
+	// A report reached the project's triage queue. A visitor's report has no
+	// actor. The title is the reporter's, kept so the event reads on its own.
+	| Event<
+			"intake_report.created",
+			{ projectId: string; projectName: string; title: string },
+			string | null
+	  >
 	| Event<"workspace.member_invited", { email: string | null; role: string }>
 	| Event<"workspace.member_joined", MemberRef>
 	| Event<"workspace.member_role_changed", RoleChange>

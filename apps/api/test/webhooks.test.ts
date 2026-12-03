@@ -354,6 +354,86 @@ describe("delivering", () => {
 	});
 });
 
+describe("reports", () => {
+	const MEMBER = "wh-member-2";
+
+	test("a report reaching the triage queue is sent to the project's webhook", async () => {
+		await reset();
+		await admin.client.project.update({ projectId: PROJECT, intake: true });
+		const webhook = await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["intake_report.created"],
+		});
+
+		const { id } = await member.client.intake.submit({
+			projectId: PROJECT,
+			title: "The export is empty",
+			description: "Every column, no rows.",
+		});
+		await settle();
+
+		expect(received).toHaveLength(1);
+		const delivery = received[0] as Received;
+		expect(verify(webhook.secret, delivery)).toBe(true);
+		expect(delivery.headers.get("x-smelp-event")).toBe("intake_report.created");
+		const body = JSON.parse(delivery.body);
+		expect(body).toMatchObject({
+			type: "intake_report.created",
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			entityId: id,
+			actorId: member.id,
+			payload: {
+				projectId: PROJECT,
+				projectName: "Webhooks",
+				title: "The export is empty",
+			},
+		});
+		// The description stays in smelp, and so does the report: the workspace
+		// feed leaves it to the triage queue.
+		expect(delivery.body).not.toContain("Every column");
+		const feed = await admin.client.activity.findWorkspace({
+			workspaceId: WORKSPACE,
+		});
+		expect(feed.events.map((event) => event.type)).not.toContain(
+			"intake_report.created",
+		);
+	});
+
+	test("a chat webhook says who sent which report, linking the triage queue", async () => {
+		await reset();
+		await admin.client.project.update({ projectId: PROJECT, intake: true });
+		await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["intake_report.created"],
+			format: "slack",
+		});
+
+		await member.client.intake.submit({
+			projectId: PROJECT,
+			title: "Dark mode <flickers>",
+			description: "",
+		});
+		await settle();
+
+		expect(received).toHaveLength(1);
+		const body = JSON.parse((received[0] as Received).body);
+		expect(body.text).toBe(
+			`${MEMBER} sent the report Dark mode <flickers> to Webhooks`,
+		);
+		const mrkdwn = body.blocks[0].text.text as string;
+		expect(mrkdwn).toStartWith(`*${MEMBER}* sent the report <http`);
+		expect(mrkdwn).toContain(
+			`/${WORKSPACE}/projects/${PROJECT}#triage|Dark mode &lt;flickers&gt;>`,
+		);
+		expect(mrkdwn).toEndWith(" to Webhooks");
+	});
+});
+
 describe("chat presets", () => {
 	// The names chat messages use: display names, as createUser sets them.
 	const ADMIN = "wh-admin-1";

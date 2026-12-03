@@ -57,6 +57,7 @@ const EVENT_LABELS: Record<string, string> = {
 	"issue.pull_request_unlinked": "Pull request unlinked",
 	"comment.created": "Comment added",
 	"comment.updated": "Comment edited",
+	"intake_report.created": "Report received",
 };
 
 const eventLabel = (type: string) => EVENT_LABELS[type] ?? type;

@@ -1092,3 +1092,95 @@ test("the status endpoint never exposes mail settings", async () => {
 		"signupOpen",
 	]);
 });
+
+describe("report emails", () => {
+	const setup = async () => {
+		const owner = await createUser();
+		const triager = await createUser();
+		const reporter = await createUser();
+		const workspaceId = `report_mail_${counter}`;
+		const projectId = `RM${counter}`;
+		await owner.client.workspace.create({ name: `Report mail ${counter}` });
+		await owner.client.project.create({
+			id: projectId,
+			name: "Reported",
+			description: "",
+			access: "public",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		await owner.client.project.update({ projectId, intake: true });
+		const members = [
+			[triager.id, "member"],
+			[reporter.id, "guest"],
+		] as const;
+		for (const [userId, role] of members) {
+			for (const spaceId of [workspaceId, projectId]) {
+				await sql`INSERT INTO auth_space_member ${sql({
+					id: crypto.randomUUID(),
+					spaceId,
+					userId,
+					role,
+					createdAt: Date.now(),
+				})}`;
+			}
+		}
+		await triager.client.auth.updateNotificationPreferences({
+			intake_report: { email: true },
+		});
+		const report = (title: string) =>
+			reporter.client.intake.submit({ projectId, title, description: "" });
+		return { triager, reporter, workspaceId, projectId, report };
+	};
+
+	test("a triager who turned email on gets one that links to the triage queue", async () => {
+		const { triager, reporter, workspaceId, projectId, report } = await setup();
+		await report("Search forgets my filter");
+		await waitForMail(1);
+		await notificationsIdle();
+		// The owner left email off, and the reporter can't triage.
+		expect(received).toHaveLength(1);
+		expect(received[0]?.to[0]).toContain(triager.email);
+		expect(received[0]?.text).toContain(
+			`${reporter.displayName} sent the report "Search forgets my filter"`,
+		);
+		expect(received[0]?.text?.split(/\r?\n/)).toContain(
+			`https://smelp.example.test/${workspaceId}/projects/${projectId}#triage`,
+		);
+	});
+
+	test("more reports send nothing more until the inbox row is read", async () => {
+		const { triager, workspaceId, report } = await setup();
+		await report("First");
+		await waitForMail(1);
+		await report("Second");
+		await report("Third");
+		await notificationsIdle();
+		expect(received).toHaveLength(1);
+
+		const [row] = (await triager.client.notifications.find({ workspaceId }))
+			.notifications;
+		if (!row) throw new Error("expected a triage notification");
+		await triager.client.notifications.markRead({ id: row.id });
+		await report("Fourth");
+		await waitForMail(2);
+		expect(received[1]?.text).toContain('"Fourth"');
+	});
+
+	test("goes out right away for someone who gets a digest", async () => {
+		const { triager, report } = await setup();
+		await triager.client.auth.updateEmailDigest({
+			frequency: "daily",
+			hour: 9,
+			weekday: 1,
+			timeZone: "Europe/Berlin",
+			mentionsImmediate: false,
+		});
+		await report("Can't wait for tomorrow");
+		await waitForMail(1);
+		const held = await sql`
+			SELECT 1 FROM email_digest_entry WHERE userId = ${triager.id}
+		`;
+		expect(held).toEqual([]);
+	});
+});

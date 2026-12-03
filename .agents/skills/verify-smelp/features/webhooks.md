@@ -10,6 +10,7 @@ A workspace or project admin adds a webhook: a format (`Send as`), a payload URL
 - `webhook-pause`: the `Active` switch pauses deliveries.
 - `webhook-chat`: a Slack, Discord, Mattermost or ntfy preset posts a readable message with the item link; a new one starts on created, state changed and commented; `Send test message` posts right away and toasts the outcome.
 - `webhook-scope`: the workspace's own Webhooks page, apart from each project's.
+- `webhook-report`: `Report received` (`intake_report.created`) fires when a report reaches the project's triage queue; its payload has the project and the report's title, never the description, and chat presets link `/<ws>/projects/<project>#triage`.
 - `webhook-private`: private and loopback addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true`.
 
 ## How to get to it (user POV)

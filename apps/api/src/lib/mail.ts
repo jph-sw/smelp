@@ -206,6 +206,31 @@ export async function sendNotificationEmail(notification: {
 	});
 }
 
+export async function sendTriageEmail(report: {
+	to: string;
+	workspaceId: string;
+	projectId: string;
+	projectName: string;
+	summary: string;
+}): Promise<EmailDelivery> {
+	const { config } = readConfig();
+	if (!config) return "none";
+
+	const projectName = oneLine(report.projectName);
+	return deliver({
+		to: report.to,
+		subject: oneLine(report.summary),
+		text: [
+			`${oneLine(report.summary)} in ${projectName}.`,
+			"",
+			"Accept or decline it in the triage queue:",
+			`${config.appUrl}/${encodeURIComponent(report.workspaceId)}/projects/${encodeURIComponent(report.projectId)}#triage`,
+			"",
+			"You get this because you turned on email for new reports in your account settings.",
+		].join("\n"),
+	});
+}
+
 export async function sendDigestEmail(digest: {
 	to: string;
 	workspaceId: string;

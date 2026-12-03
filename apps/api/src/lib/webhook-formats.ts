@@ -206,6 +206,8 @@ export async function chatMessage(
 		? (text(event.payload.issueId) ?? event.entityId)
 		: event.entityId;
 	const names = await userNames(event.actorId ? [event.actorId] : []);
+	if (event.type === "intake_report.created")
+		return reportMessage(event, appUrl, names);
 	const githubLogin = text(event.payload.githubLogin);
 	const actor =
 		(event.actorId && names.get(event.actorId)) ||
@@ -234,6 +236,30 @@ export async function chatMessage(
 			event.type === "comment.created"
 				? await commentExcerpt(event.entityId)
 				: null,
+	};
+}
+
+// "Ana sent the report Login fails on Safari to Website", linking the triage
+// queue: a report has no key or page of its own until someone accepts it.
+function reportMessage(
+	event: StoredEvent,
+	appUrl: string,
+	names: Map<string, string>,
+): ChatMessage {
+	const projectId = text(event.payload.projectId) ?? "";
+	const projectName = text(event.payload.projectName);
+	return {
+		actor: event.actorId
+			? (names.get(event.actorId) ?? "Someone")
+			: "A visitor",
+		action: "sent the report",
+		item: {
+			key: clip(text(event.payload.title) ?? "", TITLE_MAX),
+			title: "",
+			url: `${appUrl}/${encodeURIComponent(event.workspaceId)}/projects/${encodeURIComponent(projectId)}#triage`,
+		},
+		detail: projectName ? `to ${projectName}` : "",
+		excerpt: null,
 	};
 }
 
