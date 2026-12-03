@@ -1,0 +1,383 @@
+{
+	"https://gitlab.example.com/api/v4/projects/acme%2Ftools%2Fwombat": {
+		"status": 200,
+		"body": {
+			"id": 4242,
+			"name": "Wombat",
+			"path": "wombat",
+			"path_with_namespace": "acme/tools/wombat",
+			"name_with_namespace": "Acme / Tools / Wombat",
+			"description": "Burrowing as a service",
+			"web_url": "https://gitlab.example.com/acme/tools/wombat",
+			"issues_enabled": true,
+			"visibility": "private"
+		}
+	},
+	"https://gitlab.example.com/api/v4/projects/4242/issues?scope=all&state=all&order_by=created_at&sort=asc&with_labels_details=true&per_page=100&page=1": {
+		"status": 200,
+		"headers": {
+			"x-next-page": "2",
+			"x-page": "1",
+			"x-per-page": "100",
+			"link": "<https://gitlab.example.com/api/v4/projects/4242/issues?scope=all&state=all&order_by=created_at&sort=asc&with_labels_details=true&per_page=100&page=2>; rel=\"next\""
+		},
+		"body": [
+			{
+				"project_id": 4242,
+				"closed_at": null,
+				"closed_by": null,
+				"labels": [
+					{
+						"id": 11,
+						"name": "type::bug",
+						"color": "#dc143c",
+						"description": null,
+						"text_color": "#FFFFFF"
+					},
+					{
+						"id": 12,
+						"name": "backend",
+						"color": "#428BCA",
+						"description": null,
+						"text_color": "#FFFFFF"
+					}
+				],
+				"milestone": {
+					"id": 71,
+					"iid": 1,
+					"project_id": 4242,
+					"title": "v2.0",
+					"description": "Second release",
+					"state": "active",
+					"due_date": "2026-12-31",
+					"start_date": null,
+					"web_url": "https://gitlab.example.com/acme/tools/wombat/-/milestones/1"
+				},
+				"assignees": [
+					{
+						"id": 301,
+						"username": "wanda",
+						"name": "Wanda Wombat",
+						"state": "active",
+						"avatar_url": null,
+						"web_url": "https://gitlab.example.com/wanda"
+					},
+					{
+						"id": 302,
+						"username": "otto",
+						"name": "Otto O",
+						"state": "active",
+						"avatar_url": null,
+						"web_url": "https://gitlab.example.com/otto"
+					}
+				],
+				"assignee": {
+					"id": 301,
+					"username": "wanda",
+					"name": "Wanda Wombat",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/wanda"
+				},
+				"type": "ISSUE",
+				"issue_type": "issue",
+				"user_notes_count": 2,
+				"upvotes": 0,
+				"downvotes": 0,
+				"due_date": "2026-11-20",
+				"confidential": false,
+				"discussion_locked": null,
+				"weight": 3,
+				"iteration": {
+					"id": 81,
+					"iid": 3,
+					"sequence": 3,
+					"group_id": 55,
+					"title": null,
+					"description": null,
+					"state": 2,
+					"start_date": "2026-11-02",
+					"due_date": "2026-11-15",
+					"web_url": "https://gitlab.example.com/groups/acme/-/iterations/81"
+				},
+				"time_stats": {
+					"time_estimate": 0,
+					"total_time_spent": 0
+				},
+				"id": 91001,
+				"iid": 1,
+				"title": "Burrow collapses under load",
+				"description": "Digging past 10m fails.\n\nRelated to #2, cc @otto.",
+				"state": "opened",
+				"created_at": "2026-10-01T09:30:00.000Z",
+				"updated_at": "2026-10-03T12:00:00.000Z",
+				"author": {
+					"id": 303,
+					"username": "pia",
+					"name": "Pia P",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/pia"
+				},
+				"web_url": "https://gitlab.example.com/acme/tools/wombat/-/issues/1"
+			},
+			{
+				"project_id": 4242,
+				"closed_at": "2026-10-06T10:00:00.000Z",
+				"closed_by": null,
+				"labels": [
+					{
+						"id": 13,
+						"name": "docs",
+						"color": "#00b140",
+						"description": null,
+						"text_color": "#FFFFFF"
+					}
+				],
+				"milestone": null,
+				"assignees": [],
+				"assignee": null,
+				"type": "ISSUE",
+				"issue_type": "issue",
+				"user_notes_count": 0,
+				"upvotes": 0,
+				"downvotes": 0,
+				"due_date": null,
+				"confidential": false,
+				"discussion_locked": null,
+				"weight": 1,
+				"iteration": {
+					"id": 82,
+					"iid": 4,
+					"sequence": 4,
+					"group_id": 55,
+					"title": "Sprint 7",
+					"description": null,
+					"state": 3,
+					"start_date": "2026-11-16",
+					"due_date": "2026-11-29",
+					"web_url": "https://gitlab.example.com/groups/acme/-/iterations/82"
+				},
+				"time_stats": {
+					"time_estimate": 0,
+					"total_time_spent": 0
+				},
+				"id": 91002,
+				"iid": 2,
+				"title": "Write a burrowing guide",
+				"description": "",
+				"state": "closed",
+				"created_at": "2026-10-02T08:00:00.000Z",
+				"updated_at": "2026-10-06T10:00:00.000Z",
+				"author": {
+					"id": 301,
+					"username": "wanda",
+					"name": "Wanda Wombat",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/wanda"
+				},
+				"web_url": "https://gitlab.example.com/acme/tools/wombat/-/issues/2"
+			}
+		]
+	},
+	"https://gitlab.example.com/api/v4/projects/4242/issues?scope=all&state=all&order_by=created_at&sort=asc&with_labels_details=true&per_page=100&page=2": {
+		"status": 200,
+		"headers": {
+			"x-next-page": "",
+			"x-page": "2",
+			"x-per-page": "100"
+		},
+		"body": [
+			{
+				"project_id": 4242,
+				"closed_at": null,
+				"closed_by": null,
+				"labels": [],
+				"milestone": null,
+				"assignees": [
+					{
+						"id": 304,
+						"username": "dave_gl",
+						"name": "Dave Digger",
+						"state": "active",
+						"avatar_url": null,
+						"web_url": "https://gitlab.example.com/dave_gl"
+					}
+				],
+				"assignee": {
+					"id": 304,
+					"username": "dave_gl",
+					"name": "Dave Digger",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/dave_gl"
+				},
+				"type": "INCIDENT",
+				"issue_type": "incident",
+				"user_notes_count": 1,
+				"upvotes": 0,
+				"downvotes": 0,
+				"due_date": null,
+				"confidential": true,
+				"discussion_locked": null,
+				"weight": 2000,
+				"iteration": null,
+				"time_stats": {
+					"time_estimate": 0,
+					"total_time_spent": 0
+				},
+				"id": 91004,
+				"iid": 4,
+				"title": "Night-time outage",
+				"description": "Nothing answers after midnight.",
+				"state": "opened",
+				"created_at": "2026-10-04T23:10:00.000Z",
+				"updated_at": "2026-10-05T07:00:00.000Z",
+				"author": {
+					"id": 304,
+					"username": "dave_gl",
+					"name": "Dave Digger",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/dave_gl"
+				},
+				"web_url": "https://gitlab.example.com/acme/tools/wombat/-/issues/4"
+			}
+		]
+	},
+	"https://gitlab.example.com/api/v4/projects/4242/issues/1/notes?sort=asc&order_by=created_at&per_page=100&page=1": {
+		"status": 200,
+		"headers": {
+			"x-next-page": "2"
+		},
+		"body": [
+			{
+				"id": 5001,
+				"type": null,
+				"body": "changed the description",
+				"author": {
+					"id": 303,
+					"username": "pia",
+					"name": "Pia P",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/pia"
+				},
+				"created_at": "2026-10-01T10:00:00.000Z",
+				"updated_at": "2026-10-01T10:00:00.000Z",
+				"system": true,
+				"noteable_id": 0,
+				"noteable_type": "Issue",
+				"noteable_iid": 0,
+				"resolvable": false,
+				"confidential": false,
+				"internal": false
+			},
+			{
+				"id": 5002,
+				"type": null,
+				"body": "Reproduced on 2.0-rc1.",
+				"author": {
+					"id": 302,
+					"username": "otto",
+					"name": "Otto O",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/otto"
+				},
+				"created_at": "2026-10-02T11:00:00.000Z",
+				"updated_at": "2026-10-02T11:00:00.000Z",
+				"system": false,
+				"noteable_id": 0,
+				"noteable_type": "Issue",
+				"noteable_iid": 0,
+				"resolvable": false,
+				"confidential": false,
+				"internal": false
+			}
+		]
+	},
+	"https://gitlab.example.com/api/v4/projects/4242/issues/1/notes?sort=asc&order_by=created_at&per_page=100&page=2": {
+		"status": 200,
+		"headers": {
+			"x-next-page": ""
+		},
+		"body": [
+			{
+				"id": 5003,
+				"type": null,
+				"body": "Same here.",
+				"author": {
+					"id": 305,
+					"username": "zed",
+					"name": "Zed Z",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/zed"
+				},
+				"created_at": "2026-10-03T12:00:00.000Z",
+				"updated_at": "2026-10-03T12:00:00.000Z",
+				"system": false,
+				"noteable_id": 0,
+				"noteable_type": "Issue",
+				"noteable_iid": 0,
+				"resolvable": false,
+				"confidential": false,
+				"internal": false
+			}
+		]
+	},
+	"https://gitlab.example.com/api/v4/projects/4242/issues/4/notes?sort=asc&order_by=created_at&per_page=100&page=1": {
+		"status": 200,
+		"headers": {
+			"x-next-page": ""
+		},
+		"body": [
+			{
+				"id": 5004,
+				"type": null,
+				"body": "Looking into it.",
+				"author": {
+					"id": 301,
+					"username": "wanda",
+					"name": "Wanda Wombat",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/wanda"
+				},
+				"created_at": "2026-10-05T07:00:00.000Z",
+				"updated_at": "2026-10-05T07:00:00.000Z",
+				"system": false,
+				"noteable_id": 0,
+				"noteable_type": "Issue",
+				"noteable_iid": 0,
+				"resolvable": false,
+				"confidential": false,
+				"internal": false
+			},
+			{
+				"id": 5005,
+				"type": null,
+				"body": "assigned to @dave_gl",
+				"author": {
+					"id": 301,
+					"username": "wanda",
+					"name": "Wanda Wombat",
+					"state": "active",
+					"avatar_url": null,
+					"web_url": "https://gitlab.example.com/wanda"
+				},
+				"created_at": "2026-10-05T07:01:00.000Z",
+				"updated_at": "2026-10-05T07:01:00.000Z",
+				"system": true,
+				"noteable_id": 0,
+				"noteable_type": "Issue",
+				"noteable_iid": 0,
+				"resolvable": false,
+				"confidential": false,
+				"internal": false
+			}
+		]
+	}
+}
