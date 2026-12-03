@@ -15,7 +15,15 @@ import {
 import { formatShortDay } from "#/lib/day";
 import type { ListSort } from "#/lib/issue-list-sort";
 import type { Placement } from "#/lib/rank";
-import { act, cleanup, render, screen, userEvent, within } from "#/test/dom";
+import {
+	act,
+	cleanup,
+	render,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/dom";
 import { IssueList } from "./issue-list";
 
 afterEach(cleanup);
@@ -168,6 +176,66 @@ describe("IssueList state select", () => {
 	test("is read-only without onStateChange", async () => {
 		await renderList(undefined);
 		expect(screen.queryByRole("combobox", { name: /^State of/ })).toBeNull();
+	});
+});
+
+describe("IssueList keyboard", () => {
+	const three = [
+		...issues,
+		{ ...issues[1], id: "WEB-3", title: "Test the list", rank: "a3" },
+	] as tables["issue"][];
+	const focusedRow = () =>
+		document.activeElement
+			?.closest("[data-row-id]")
+			?.getAttribute("data-row-id");
+
+	test("J and K move focus between rows and stop at the ends", async () => {
+		const { user } = await renderList(undefined, undefined, three);
+		await user.keyboard("j");
+		expect(focusedRow()).toBe("WEB-1");
+		await user.keyboard("jjj");
+		expect(focusedRow()).toBe("WEB-3");
+		await user.keyboard("k");
+		expect(focusedRow()).toBe("WEB-2");
+		await user.keyboard("kk");
+		expect(focusedRow()).toBe("WEB-1");
+	});
+
+	test("Enter opens the focused item", async () => {
+		const { router, user } = await renderList(undefined, undefined, three);
+		await user.keyboard("jj{Enter}");
+		expect(router.state.location.pathname).toBe("/team/browse/WEB-2");
+	});
+
+	test("S changes the focused row's state without the mouse, then J goes on", async () => {
+		const onStateChange = mock((_issueId: string, _stateId: string) => {});
+		const { router, user } = await renderList(undefined, onStateChange, three);
+		await user.keyboard("jjj");
+		await user.keyboard("s");
+		await screen.findByRole("option", { name: "Done" });
+		await user.keyboard("{ArrowDown}{Enter}");
+		expect(onStateChange).toHaveBeenCalledTimes(1);
+		expect(onStateChange).toHaveBeenLastCalledWith("WEB-3", "done");
+		expect(router.state.location.pathname).toBe("/");
+		await waitFor(() => expect(focusedRow()).toBe("WEB-3"));
+		expect(document.activeElement?.tagName).toBe("A");
+		await user.keyboard("k");
+		expect(focusedRow()).toBe("WEB-2");
+	});
+
+	test("S does nothing without a focused row, or while typing", async () => {
+		const onStateChange = mock((_issueId: string, _stateId: string) => {});
+		const { user } = await renderList(undefined, onStateChange, three);
+		await user.keyboard("s");
+		expect(screen.queryByRole("listbox")).toBeNull();
+		const input = document.createElement("input");
+		document.body.append(input);
+		input.focus();
+		await user.keyboard("js");
+		expect(input.value).toBe("js");
+		expect(focusedRow()).toBeUndefined();
+		expect(screen.queryByRole("listbox")).toBeNull();
+		input.remove();
 	});
 });
 

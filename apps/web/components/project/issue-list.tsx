@@ -6,6 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
+import { useShortcut } from "@ui-sdk/react/shortcuts";
 import {
 	type MouseEvent as ReactMouseEvent,
 	useLayoutEffect,
@@ -286,12 +287,18 @@ function StateSelect({
 	states,
 	stateById,
 	onChange,
+	open,
+	onOpenChange,
+	onClosed,
 }: {
 	issueId: string;
 	value: string;
 	states: tables["state"][];
 	stateById: Map<string, tables["state"]>;
 	onChange: (issueId: string, stateId: string) => void;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	onClosed: () => void;
 }) {
 	const current = stateById.get(value);
 	return (
@@ -301,6 +308,11 @@ function StateSelect({
 				value={value}
 				onValueChange={(next) => {
 					if (next != null && next !== value) onChange(issueId, next);
+				}}
+				open={open}
+				onOpenChange={onOpenChange}
+				onOpenChangeComplete={(isOpen) => {
+					if (!isOpen) onClosed();
 				}}
 			>
 				<SelectTrigger
@@ -330,7 +342,8 @@ function StateSelect({
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
 // `onStateChange`, each row's state is a select. With `grouping`, the rows
-// fall into sections, each under a header with its count.
+// fall into sections, each under a header with its count. J and K move focus
+// between rows, Enter opens the focused row's item, and S opens its state.
 export function IssueList({
 	issues,
 	states,
@@ -410,13 +423,81 @@ export function IssueList({
 		if (Math.abs(top - bodyTop) >= 1) setBodyTop(top);
 	});
 	const focus = useFocusedRow();
+	// A row scrolled out of a long list isn't rendered, so it takes focus once
+	// the scroll renders it.
+	const pendingFocus = useRef<string | null>(null);
 	const virtualizer = useLongList({
 		ids: entries.map((entry) => entry.key),
 		getScrollElement: () => scrollRef.current,
 		estimateSize: 33,
 		scrollMargin: bodyTop,
-		pinned: () => [focus.focusedId()],
+		pinned: () => [focus.focusedId(), pendingFocus.current],
 	});
+
+	const rowIds = entries.flatMap((entry) =>
+		entry.kind === "row" ? [entry.key] : [],
+	);
+	const rowLink = (id: string) =>
+		bodyRef.current
+			?.querySelector(`[data-row-id="${CSS.escape(id)}"]`)
+			?.querySelector<HTMLAnchorElement>("a") ?? null;
+	const focusedRowId = () => {
+		const active = document.activeElement;
+		if (!active || !bodyRef.current?.contains(active)) return null;
+		return active.closest<HTMLElement>("[data-row-id]")?.dataset.rowId ?? null;
+	};
+	const focusRow = (id: string) => {
+		const link = rowLink(id);
+		if (link) {
+			link.focus();
+			return;
+		}
+		pendingFocus.current = id;
+		virtualizer?.scrollToIndex(entries.findIndex((entry) => entry.key === id));
+	};
+	useLayoutEffect(() => {
+		const id = pendingFocus.current;
+		const link = id ? rowLink(id) : null;
+		if (link) {
+			pendingFocus.current = null;
+			link.focus();
+		}
+	});
+	const step = (by: number) => {
+		if (rowIds.length === 0) return;
+		const at = rowIds.indexOf(focusedRowId() ?? focus.focusedId() ?? "");
+		const next =
+			at === -1 ? 0 : Math.min(Math.max(at + by, 0), rowIds.length - 1);
+		focusRow(rowIds[next]);
+	};
+	useShortcut("j", () => step(1), { description: "Focus the next item" });
+	useShortcut("k", () => step(-1), { description: "Focus the previous item" });
+	useShortcut(
+		"enter",
+		() => (document.activeElement as HTMLElement | null)?.click(),
+		{
+			description: "Open the focused item",
+			when: () => {
+				const id = focusedRowId();
+				return id !== null && document.activeElement === rowLink(id);
+			},
+		},
+	);
+	// Which row's state select is open, and the row whose select S opened, so
+	// focus goes back to that row's link rather than its select: typing on a
+	// focused select would pick a state.
+	const [stateMenuFor, setStateMenuFor] = useState<string | null>(null);
+	const openedByKey = useRef<string | null>(null);
+	useShortcut(
+		onStateChange ? "s" : null,
+		() => {
+			const id = focusedRowId();
+			if (!id) return;
+			openedByKey.current = id;
+			setStateMenuFor(id);
+		},
+		{ description: "Change the focused item's state" },
+	);
 
 	if (rows.length === 0) return null;
 
@@ -529,6 +610,13 @@ export function IssueList({
 							states={states}
 							stateById={stateById}
 							onChange={onStateChange}
+							open={stateMenuFor === issue.id}
+							onOpenChange={(open) => setStateMenuFor(open ? issue.id : null)}
+							onClosed={() => {
+								if (openedByKey.current !== issue.id) return;
+								openedByKey.current = null;
+								focusRow(issue.id);
+							}}
 						/>
 					) : (
 						<span
