@@ -19,6 +19,8 @@ export type project = {
 	backgroundImage: string | null;
 	/** 1 when the board opens on the current cycle if no cycle is chosen; 0 otherwise. */
 	boardOpensOnCurrentCycle: number;
+	/** 1 when signed-in people outside the project may send reports to its triage queue; 0 otherwise. */
+	intake: number;
 };
 
 export type project_background = {

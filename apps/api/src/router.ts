@@ -82,6 +82,12 @@ import {
 	updateInstance,
 } from "./routes/instance";
 import {
+	acceptReport,
+	declineReport,
+	findReports,
+	submitReport,
+} from "./routes/intake";
+import {
 	createIssue,
 	deleteIssue,
 	findIssue,
@@ -313,6 +319,12 @@ export const router = {
 		create: createModule,
 		update: updateModule,
 		delete: deleteModule,
+	},
+	intake: {
+		submit: submitReport,
+		find: findReports,
+		accept: acceptReport,
+		decline: declineReport,
 	},
 	savedViews: {
 		find: findSavedViews,

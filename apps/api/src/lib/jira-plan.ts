@@ -841,6 +841,7 @@ export function buildPlan(
 				archivedBy: null,
 				backgroundImage: null,
 				boardOpensOnCurrentCycle: 0,
+				intake: 0,
 			},
 			counter: {
 				projectId: p.id,
