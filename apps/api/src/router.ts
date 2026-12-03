@@ -154,7 +154,11 @@ import {
 	findIssueTemplates,
 	updateIssueTemplate,
 } from "./routes/issue-template";
-import { findTrashedIssues, restoreIssue } from "./routes/issue-trash";
+import {
+	bulkRestoreIssues,
+	findTrashedIssues,
+	restoreIssue,
+} from "./routes/issue-trash";
 import {
 	findChildIssues,
 	findIssues,
@@ -400,6 +404,7 @@ export const router = {
 		resolveKeys: resolveIssueKeys,
 		bulkUpdate: bulkUpdateIssues,
 		bulkDelete: bulkDeleteIssues,
+		bulkRestore: bulkRestoreIssues,
 	},
 	githubImport: {
 		fetch: fetchGithubImport,

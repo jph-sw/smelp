@@ -218,6 +218,23 @@ describe("the trash", () => {
 		).toBeNull();
 	});
 
+	test("undoing a bulk delete brings a parent and its sub-item back together", async () => {
+		const parent = await create("Bulk parent");
+		const child = await create("Bulk child", { parentId: parent.id });
+		const ids = [child.id, parent.id];
+		await member.client.issues.bulkDelete({ projectId: PROJECT, ids });
+		expect(
+			await member.client.issues.bulkRestore({ projectId: PROJECT, ids }),
+		).toEqual({ restored: 2 });
+		expect(
+			(await member.client.issue.find({ issueId: child.id })).parentId,
+		).toBe(parent.id);
+		await expectCode(
+			member.client.issues.bulkRestore({ projectId: PROJECT, ids }),
+			"NOT_FOUND",
+		);
+	});
+
 	test("a deleted parent's sub-items stay on the board, as top-level items", async () => {
 		const parent = await create("Deleted parent");
 		const child = await create("Left child", { parentId: parent.id });

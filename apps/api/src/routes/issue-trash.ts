@@ -7,6 +7,7 @@ import { freezeCompleted } from "../lib/cycle-snapshot";
 import { toPage } from "../lib/pages";
 import { TRASH_DAYS } from "../lib/trash";
 import { base } from "../orpc";
+import { MAX_BULK_ITEMS } from "./issue-bulk";
 
 const sql = new DB().sqlite;
 
@@ -64,9 +65,62 @@ export const findTrashedIssues = base
 		};
 	});
 
-// Brings an item back from the trash where it was, with its comments, links,
-// files, labels and relations. A parent that's in the trash itself isn't brought
-// back with it, so the item comes back as a top-level item instead.
+// Brings items back from the trash where they were, with their comments, links,
+// files, labels and relations. An item whose parent stays in the trash comes back
+// as a top-level item. Restored together, a parent and its sub-items stay as they
+// were.
+async function restore(projectId: string, ids: string[], userId: string) {
+	const restored = await sql.begin("IMMEDIATE", async (tx) => {
+		const items = (await tx`
+			SELECT * FROM issue
+			WHERE id IN ${tx(ids)} AND projectId = ${projectId}
+				AND deletedAt IS NOT NULL
+		`) as tables["issue"][];
+		if (items.length !== ids.length) throw new ORPCError("NOT_FOUND");
+		await freezeCompleted(
+			tx,
+			items.map((item) => item.cycleId),
+		);
+		const parentIds = [
+			...new Set(items.flatMap((item) => item.parentId ?? [])),
+		];
+		const live = new Set(ids);
+		if (parentIds.length > 0) {
+			const parents = (await tx`
+				SELECT id FROM issue WHERE id IN ${tx(parentIds)} AND deletedAt IS NULL
+			`) as Pick<tables["issue"], "id">[];
+			for (const parent of parents) live.add(parent.id);
+		}
+		const now = Date.now();
+		const rows: tables["issue"][] = [];
+		for (const item of items) {
+			const [row] = (await tx`
+				UPDATE issue SET
+					deletedAt = NULL,
+					deletedBy = NULL,
+					parentId = ${item.parentId && live.has(item.parentId) ? item.parentId : null},
+					updatedAt = ${now},
+					updatedBy = ${userId}
+				WHERE id = ${item.id}
+				RETURNING *
+			`) as tables["issue"][];
+			if (row) rows.push(row);
+		}
+		return rows;
+	});
+
+	for (const issue of restored) {
+		eventBus.emit({
+			type: "issue.restored",
+			entityId: issue.id,
+			workspaceId: issue.workspaceId,
+			actorId: userId,
+			payload: { title: issue.title, projectId: issue.projectId },
+		});
+	}
+	return restored;
+}
+
 export const restoreIssue = base
 	.input(v.object({ id: v.string() }))
 	.handler(async ({ input, context }) => {
@@ -80,40 +134,35 @@ export const restoreIssue = base
 			found.projectId,
 			"content:write",
 		);
-
-		const issue = await sql.begin("IMMEDIATE", async (tx) => {
-			const [item] = (await tx`
-				SELECT * FROM issue WHERE id = ${input.id} AND deletedAt IS NOT NULL
-			`) as tables["issue"][];
-			if (!item) throw new ORPCError("NOT_FOUND");
-			await freezeCompleted(tx, [item.cycleId]);
-			const parentLive =
-				item.parentId !== null &&
-				(
-					await tx`
-						SELECT 1 FROM issue WHERE id = ${item.parentId} AND deletedAt IS NULL
-					`
-				).length > 0;
-			const [restored] = (await tx`
-				UPDATE issue SET
-					deletedAt = NULL,
-					deletedBy = NULL,
-					parentId = ${parentLive ? item.parentId : null},
-					updatedAt = ${Date.now()},
-					updatedBy = ${caller.userId}
-				WHERE id = ${item.id}
-				RETURNING *
-			`) as tables["issue"][];
-			return restored as tables["issue"];
-		});
-
-		eventBus.emit({
-			type: "issue.restored",
-			entityId: issue.id,
-			workspaceId: issue.workspaceId,
-			actorId: caller.userId,
-			payload: { title: issue.title, projectId: issue.projectId },
-		});
-
+		const [issue] = await restore(found.projectId, [input.id], caller.userId);
+		if (!issue) throw new ORPCError("NOT_FOUND");
 		return issue;
+	});
+
+// Undoes a bulk delete: the items come back together, sub-items under their
+// parents.
+export const bulkRestoreIssues = base
+	.input(
+		v.object({
+			projectId: v.pipe(v.string(), v.minLength(1)),
+			ids: v.pipe(
+				v.array(v.pipe(v.string(), v.minLength(1))),
+				v.minLength(1),
+				v.maxLength(MAX_BULK_ITEMS),
+			),
+		}),
+	)
+	.handler(async ({ input, context }) => {
+		const caller = await requireUser(context.headers);
+		await requireProjectPermission(
+			context.headers,
+			input.projectId,
+			"content:write",
+		);
+		const restored = await restore(
+			input.projectId,
+			[...new Set(input.ids)],
+			caller.userId,
+		);
+		return { restored: restored.length };
 	});

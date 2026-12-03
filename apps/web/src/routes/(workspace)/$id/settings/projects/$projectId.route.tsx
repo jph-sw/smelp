@@ -1,4 +1,5 @@
 import {
+	Delete02Icon,
 	GitBranchIcon,
 	LayerIcon,
 	People,
@@ -94,6 +95,15 @@ function RouteComponent() {
 					>
 						<HugeiconsIcon icon={WebhookIcon} className="size-3.5" />
 						Webhooks
+					</Link>
+					<Link
+						to="/$id/settings/projects/$projectId/trash"
+						params={params}
+						activeOptions={{ exact: true }}
+						className={settingsNavLinkClassName}
+					>
+						<HugeiconsIcon icon={Delete02Icon} className="size-3.5" />
+						Trash
 					</Link>
 				</SettingsNavGroup>
 			</SettingsNav>

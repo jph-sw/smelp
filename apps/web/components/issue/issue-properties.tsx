@@ -20,7 +20,12 @@ import { useDebouncedSave } from "#/hooks/use-debounced-save";
 import { useItemFieldShortcuts } from "#/hooks/use-item-shortcuts";
 import { currentUserQueryOptions } from "#/lib/auth";
 import { invalidateCycles } from "#/lib/data/cycle";
-import { deleteIssue, duplicateIssue } from "#/lib/data/issue";
+import {
+	deleteIssue,
+	duplicateIssue,
+	invalidateRestored,
+	restoreIssue,
+} from "#/lib/data/issue";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { isOverdue, localDay } from "#/lib/due-date";
@@ -369,7 +374,23 @@ export function IssueProperties({
 				queryClient.invalidateQueries({ queryKey: ["my-issues"] }),
 				invalidateCycles(queryClient, issue.projectId),
 			]);
-			toast({ type: "success", description: `Deleted ${issue.id}.` });
+			toast({
+				type: "success",
+				description: `Moved ${issue.id} to the trash.`,
+				action: {
+					label: "Undo",
+					onAction: () => {
+						restoreIssue({ id: issue.id })
+							.then(() =>
+								invalidateRestored(queryClient, {
+									projectId: issue.projectId,
+									issueIds: [issue.id],
+								}),
+							)
+							.catch((error) => toastError(error));
+					},
+				},
+			});
 			navigate({
 				to: "/$id/projects/$projectId",
 				params: { id: workspaceId, projectId: issue.projectId },
@@ -592,8 +613,8 @@ export function IssueProperties({
 								<AlertDialogHeader>
 									<AlertDialogTitle>Delete {issue.id}?</AlertDialogTitle>
 									<AlertDialogDescription>
-										This permanently deletes the work item and its comments.
-										This action cannot be undone.
+										It goes to the project's trash with its comments and files.
+										You can restore it from there for 30 days.
 									</AlertDialogDescription>
 								</AlertDialogHeader>
 								<AlertDialogFooter>

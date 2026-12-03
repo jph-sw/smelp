@@ -48,6 +48,7 @@ import { Route as workspaceIdSettingsProjectsProjectIdLabelsRouteImport } from '
 import { Route as workspaceIdSettingsProjectsProjectIdMembersRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.members'
 import { Route as workspaceIdSettingsProjectsProjectIdStatesRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.states'
 import { Route as workspaceIdSettingsProjectsProjectIdTemplatesRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.templates'
+import { Route as workspaceIdSettingsProjectsProjectIdTrashRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.trash'
 import { Route as workspaceIdSettingsProjectsProjectIdWebhooksRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.webhooks'
 
 const IndexRoute = IndexRouteImport.update({
@@ -268,6 +269,12 @@ const workspaceIdSettingsProjectsProjectIdTemplatesRoute =
     path: '/templates',
     getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
   } as any)
+const workspaceIdSettingsProjectsProjectIdTrashRoute =
+  workspaceIdSettingsProjectsProjectIdTrashRouteImport.update({
+    id: '/trash',
+    path: '/trash',
+    getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
+  } as any)
 const workspaceIdSettingsProjectsProjectIdWebhooksRoute =
   workspaceIdSettingsProjectsProjectIdWebhooksRouteImport.update({
     id: '/webhooks',
@@ -311,6 +318,7 @@ export interface FileRoutesByFullPath {
   '/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
   '/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
+  '/$id/settings/projects/$projectId/trash': typeof workspaceIdSettingsProjectsProjectIdTrashRoute
   '/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
@@ -347,6 +355,7 @@ export interface FileRoutesByTo {
   '/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
   '/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
+  '/$id/settings/projects/$projectId/trash': typeof workspaceIdSettingsProjectsProjectIdTrashRoute
   '/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/$id/projects/$projectId/cycles': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules': typeof workspaceIdProjectsProjectIdModulesIndexRoute
@@ -390,6 +399,7 @@ export interface FileRoutesById {
   '/(workspace)/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/(workspace)/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
   '/(workspace)/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
+  '/(workspace)/$id/settings/projects/$projectId/trash': typeof workspaceIdSettingsProjectsProjectIdTrashRoute
   '/(workspace)/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/(workspace)/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/(workspace)/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
@@ -433,6 +443,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/members'
     | '/$id/settings/projects/$projectId/states'
     | '/$id/settings/projects/$projectId/templates'
+    | '/$id/settings/projects/$projectId/trash'
     | '/$id/settings/projects/$projectId/webhooks'
     | '/$id/projects/$projectId/cycles/'
     | '/$id/projects/$projectId/modules/'
@@ -469,6 +480,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/members'
     | '/$id/settings/projects/$projectId/states'
     | '/$id/settings/projects/$projectId/templates'
+    | '/$id/settings/projects/$projectId/trash'
     | '/$id/settings/projects/$projectId/webhooks'
     | '/$id/projects/$projectId/cycles'
     | '/$id/projects/$projectId/modules'
@@ -511,6 +523,7 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/settings/projects/$projectId/members'
     | '/(workspace)/$id/settings/projects/$projectId/states'
     | '/(workspace)/$id/settings/projects/$projectId/templates'
+    | '/(workspace)/$id/settings/projects/$projectId/trash'
     | '/(workspace)/$id/settings/projects/$projectId/webhooks'
     | '/(workspace)/$id/projects/$projectId/cycles/'
     | '/(workspace)/$id/projects/$projectId/modules/'
@@ -806,6 +819,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdTemplatesRouteImport
       parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
     }
+    '/(workspace)/$id/settings/projects/$projectId/trash': {
+      id: '/(workspace)/$id/settings/projects/$projectId/trash'
+      path: '/trash'
+      fullPath: '/$id/settings/projects/$projectId/trash'
+      preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdTrashRouteImport
+      parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
+    }
     '/(workspace)/$id/settings/projects/$projectId/webhooks': {
       id: '/(workspace)/$id/settings/projects/$projectId/webhooks'
       path: '/webhooks'
@@ -884,6 +904,7 @@ interface workspaceIdSettingsProjectsProjectIdRouteRouteChildren {
   workspaceIdSettingsProjectsProjectIdMembersRoute: typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   workspaceIdSettingsProjectsProjectIdStatesRoute: typeof workspaceIdSettingsProjectsProjectIdStatesRoute
   workspaceIdSettingsProjectsProjectIdTemplatesRoute: typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
+  workspaceIdSettingsProjectsProjectIdTrashRoute: typeof workspaceIdSettingsProjectsProjectIdTrashRoute
   workspaceIdSettingsProjectsProjectIdWebhooksRoute: typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   workspaceIdSettingsProjectsProjectIdIndexRoute: typeof workspaceIdSettingsProjectsProjectIdIndexRoute
 }
@@ -900,6 +921,8 @@ const workspaceIdSettingsProjectsProjectIdRouteRouteChildren: workspaceIdSetting
       workspaceIdSettingsProjectsProjectIdStatesRoute,
     workspaceIdSettingsProjectsProjectIdTemplatesRoute:
       workspaceIdSettingsProjectsProjectIdTemplatesRoute,
+    workspaceIdSettingsProjectsProjectIdTrashRoute:
+      workspaceIdSettingsProjectsProjectIdTrashRoute,
     workspaceIdSettingsProjectsProjectIdWebhooksRoute:
       workspaceIdSettingsProjectsProjectIdWebhooksRoute,
     workspaceIdSettingsProjectsProjectIdIndexRoute:
