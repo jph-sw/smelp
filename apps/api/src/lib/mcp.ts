@@ -27,6 +27,7 @@ type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
 type IssueTemplate = Awaited<ReturnType<Api["issueTemplates"]["find"]>>[number];
 type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
 type Module = Awaited<ReturnType<Api["modules"]["find"]>>[number];
+type GithubRef = Awaited<ReturnType<Api["githubRefs"]["find"]>>[number];
 
 // The header tells an MCP client where to start signing in with OAuth (RFC 9728).
 const unauthorized = (base: string, tokenSent: boolean) =>
@@ -226,6 +227,41 @@ function memberNamed(members: Member[], name: string, project: string) {
 
 const date = (timestamp: number) => new Date(timestamp).toISOString();
 
+// An item can collect a commit for every push that names it, so only the latest
+// ones are listed, with a count of the rest.
+const MAX_COMMITS = 10;
+
+// The refs come newest first within each kind.
+function developmentView(refs: GithubRef[]) {
+	const commits = refs.filter((ref) => ref.kind === "commit");
+	return {
+		pullRequests: refs.flatMap((ref) =>
+			ref.kind === "pull_request"
+				? [
+						{
+							number: Number(ref.ref),
+							title: ref.title,
+							url: ref.url,
+							state: ref.state,
+							repo: ref.repo,
+						},
+					]
+				: [],
+		),
+		branches: refs
+			.filter((ref) => ref.kind === "branch")
+			.map((ref) => ({ name: ref.ref, url: ref.url, repo: ref.repo })),
+		commits: commits.slice(0, MAX_COMMITS).map((ref) => ({
+			sha: ref.ref,
+			title: ref.title,
+			author: ref.author,
+			url: ref.url,
+			repo: ref.repo,
+		})),
+		moreCommits: Math.max(0, commits.length - MAX_COMMITS),
+	};
+}
+
 const Key = z
 	.string()
 	.describe('A work item\'s key, its project key and number, like "ABC-12"');
@@ -298,6 +334,7 @@ function createServer(api: Api, appUrl: string) {
 			module,
 			children,
 			links,
+			refs,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -307,6 +344,7 @@ function createServer(api: Api, appUrl: string) {
 			issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
 			api.issues.findChildren({ issueId: issue.id }),
 			api.links.find({ issueId: issue.id }),
+			api.githubRefs.find({ issueId: issue.id }),
 		]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
 		const stateName = (id: string) =>
@@ -338,6 +376,7 @@ function createServer(api: Api, appUrl: string) {
 			description: issue.description,
 			relations: relations.map(relationView),
 			links: links.map(linkView),
+			development: developmentView(refs),
 			comments: comments.map((comment) => ({
 				author: comment.authorName,
 				createdAt: date(comment.createdAt),
@@ -784,7 +823,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links and Markdown comments, oldest comment first.",
+				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links, development and Markdown comments, oldest comment first. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
