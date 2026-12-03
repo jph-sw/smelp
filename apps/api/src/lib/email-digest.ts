@@ -227,8 +227,11 @@ async function sendDigest(digest: Digest, now: number) {
 			LEFT JOIN auth_user a ON a.id = e.actorId
 			LEFT JOIN notification n ON n.userId = e.userId AND n.issueId = e.issueId
 			WHERE e.userId = ${digest.userId} AND e.createdAt <= ${now}
+				AND p.archivedAt IS NULL
 			ORDER BY e.createdAt
 		`) as Waiting[];
+		// An archived project's entries go too, so unarchiving it later doesn't
+		// send old news.
 		await tx`
 			DELETE FROM email_digest_entry
 			WHERE userId = ${digest.userId} AND createdAt <= ${now}

@@ -531,7 +531,16 @@ describe("notification emails", () => {
 					githubLogin: "octocat",
 				},
 			});
-		return { owner, person, workspaceId, create, assign, move, moveFromForge };
+		return {
+			owner,
+			person,
+			workspaceId,
+			projectId,
+			create,
+			assign,
+			move,
+			moveFromForge,
+		};
 	};
 
 	test("nothing is sent unless the person turned it on", async () => {
@@ -783,6 +792,18 @@ describe("notification emails", () => {
 			expect(received.length).toBe(1);
 		});
 
+		test("a project archived before the digest goes out is left out of it", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { owner, person, projectId, assign } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			await assign("Before the archive");
+			await notificationsIdle();
+			await owner.client.project.archive({ projectId });
+
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(0);
+		});
+
 		test("mentions still arrive right away unless the person says otherwise", async () => {
 			at("2026-06-01T05:00:00Z");
 			const { owner, person, create } = await setup(true);
@@ -957,7 +978,8 @@ describe("due date reminders", () => {
 		};
 		const inbox = async () =>
 			(await person.client.notifications.find({ workspaceId })).notifications;
-		return { owner, person, due, inbox, done };
+		const archive = () => owner.client.project.archive({ projectId });
+		return { owner, person, due, inbox, done, archive };
 	};
 	// In the server's own time zone, like the reminders.
 	const localTime = (year: number, month: number, day: number, hour: number) =>
@@ -1039,6 +1061,21 @@ describe("due date reminders", () => {
 		await owner.client.issue.update({ id: issue.id, dueDate: "2034-03-12" });
 		await remind(localTime(2034, 3, 11, 10));
 		await waitForMail(2);
+	});
+
+	test("an archived project's items are not reminded about", async () => {
+		const { person, due, inbox, archive } = await setup();
+		await person.client.auth.updateNotificationPreferences({
+			due_soon: { email: true },
+		});
+		await due("Shelved", "2035-03-11");
+		await archive();
+
+		await remind(localTime(2035, 3, 10, 10));
+		expect(received.length).toBe(0);
+		expect((await inbox()).filter(({ type }) => type === "due_soon")).toEqual(
+			[],
+		);
 	});
 });
 
