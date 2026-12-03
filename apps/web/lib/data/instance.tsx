@@ -45,6 +45,9 @@ export const sendTestEmail = () => orpc.instance.sendTestEmail();
 export const instanceBackupsQueryOptions = queryOptions({
 	queryKey: ["instance-backups"],
 	queryFn: () => orpc.instance.backups(),
+	// A copy to backup storage finishes after the backup does.
+	refetchInterval: (query) =>
+		query.state.data?.offsite.uploading ? 2000 : false,
 });
 
 export type BackupSchedule = Awaited<
@@ -59,6 +62,16 @@ export const updateInstanceBackups = (input: BackupSchedule) =>
 	orpc.instance.updateBackups(input);
 
 export const backUpInstanceNow = () => orpc.instance.backUpNow();
+
+export type OffsiteStatus = Awaited<
+	ReturnType<typeof orpc.instance.backups>
+>["offsite"];
+
+export const updateOffsiteBackups = (
+	input: Parameters<typeof orpc.instance.updateOffsiteBackups>[0],
+) => orpc.instance.updateOffsiteBackups(input);
+
+export const testOffsiteBackups = () => orpc.instance.testOffsiteBackups();
 
 export const backupDownloadUrl = (name: string) =>
 	`/api/instance/backups/${encodeURIComponent(name)}`;
