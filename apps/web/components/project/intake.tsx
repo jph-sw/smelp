@@ -1,7 +1,7 @@
 import { InboxIcon, MailAdd01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	type IntakeReport,
@@ -240,9 +240,21 @@ export function TriageButton({
 	const { data: reports = [] } = useQuery(
 		intakeReportsQueryOptions({ projectId }),
 	);
+	// A link to the board with #triage, like an inbox notification about a new
+	// report, opens the queue.
+	const router = useRouter();
+	const location = useLocation();
+	const linkedOpen = location.hash === "triage";
+	const [clickedOpen, setClickedOpen] = useState(false);
+	const onOpenChange = (open: boolean) => {
+		setClickedOpen(open);
+		if (!open && linkedOpen) {
+			router.history.replace(`${location.pathname}${location.searchStr}`);
+		}
+	};
 	if (!intakeOn && reports.length === 0) return null;
 	return (
-		<Dialog>
+		<Dialog open={clickedOpen || linkedOpen} onOpenChange={onOpenChange}>
 			<DialogTrigger render={<Button variant="ghost" className="shrink-0" />}>
 				<HugeiconsIcon icon={InboxIcon} />
 				Triage
