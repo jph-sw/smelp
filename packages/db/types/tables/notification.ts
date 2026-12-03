@@ -2,6 +2,7 @@ export type NotificationType =
 	| "assigned"
 	| "comment"
 	| "due_soon"
+	| "intake_report"
 	| "mention"
 	| "status_changed";
 
@@ -13,7 +14,8 @@ export type notification = {
 	actorId: string | null;
 	/** The forge login behind it when nobody in smelp caused it. */
 	actorLogin: string | null;
-	issueId: string;
+	/** NULL for "intake_report": one row per person per project triage queue. */
+	issueId: string | null;
 	projectId: string;
 	commentId: string | null;
 	title: string;

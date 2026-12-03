@@ -183,6 +183,8 @@ export function describe(
 			return `${actorName} changed the state of "${title}"`;
 		case "due_soon":
 			return `"${title}" is due soon`;
+		case "intake_report":
+			return `${actorName} sent the report "${title}"`;
 	}
 }
 
@@ -194,7 +196,7 @@ function forgeLoginOf(event: DomainEvent) {
 
 // Tests wait on this instead of guessing how long the work takes.
 const inFlight = new Set<Promise<unknown>>();
-function track<T>(work: Promise<T>) {
+export function track<T>(work: Promise<T>) {
 	inFlight.add(work);
 	const done = () => inFlight.delete(work);
 	work.then(done, done);

@@ -1,4 +1,8 @@
-import { Calendar03Icon, Notification01Icon } from "@hugeicons/core-free-icons";
+import {
+	Calendar03Icon,
+	InboxIcon,
+	Notification01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	useInfiniteQuery,
@@ -38,6 +42,8 @@ function describe(item: InboxItem) {
 			return "changed the state of";
 		case "due_soon":
 			return "is due soon";
+		case "intake_report":
+			return "sent a report:";
 	}
 }
 
@@ -162,6 +168,101 @@ function InboxList({
 					<ol className="space-y-1">
 						{items.map((item) => {
 							const isUnread = item.readAt === null;
+							const className = cn(
+								"flex items-start gap-3 rounded-md p-2 hover:bg-accent",
+								isUnread && "bg-secondary",
+							);
+							const onClick = () => {
+								if (isUnread) markRead(item.id);
+								onNavigate();
+							};
+							const content = (
+								<>
+									{item.type === "due_soon" ||
+									(item.type === "intake_report" && !item.actorId) ? (
+										<Avatar size="sm">
+											<AvatarFallback>
+												<HugeiconsIcon
+													icon={
+														item.type === "due_soon"
+															? Calendar03Icon
+															: InboxIcon
+													}
+													size={14}
+												/>
+											</AvatarFallback>
+										</Avatar>
+									) : (
+										<Avatar size="sm">
+											<AvatarImage src={item.actorImage ?? undefined} alt="" />
+											<AvatarFallback>
+												{initials(item.actorName)}
+											</AvatarFallback>
+										</Avatar>
+									)}
+									<span className="min-w-0 flex-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+										{item.type === "due_soon" ? (
+											<>
+												<span className="font-medium text-foreground">
+													{item.issueId}
+												</span>{" "}
+												{item.title} {describe(item)}
+											</>
+										) : item.type === "intake_report" ? (
+											<>
+												<span className="font-medium text-foreground">
+													{item.actorId
+														? (item.actorName ?? "Someone")
+														: "A visitor"}
+												</span>{" "}
+												{describe(item)} {item.title}
+											</>
+										) : (
+											<>
+												<span className="font-medium text-foreground">
+													{item.actorName ?? "Someone"}
+												</span>{" "}
+												{describe(item)}{" "}
+												<span className="font-medium text-foreground">
+													{item.issueId}
+												</span>{" "}
+												{item.title}
+											</>
+										)}
+										<time
+											className="block text-xs"
+											dateTime={new Date(item.createdAt).toISOString()}
+											title={formatDate(item.createdAt)}
+										>
+											{formatRelativeTime(item.createdAt)}
+										</time>
+									</span>
+									{isUnread && (
+										<span
+											role="img"
+											aria-label="Unread"
+											className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
+										/>
+									)}
+								</>
+							);
+							// A report waiting in triage has no work item yet, so it
+							// opens the project's triage queue.
+							if (item.issueId === null) {
+								return (
+									<li key={item.id}>
+										<Link
+											to="/$id/projects/$projectId"
+											params={{ id: workspaceId, projectId: item.projectId }}
+											hash="triage"
+											onClick={onClick}
+											className={className}
+										>
+											{content}
+										</Link>
+									</li>
+								);
+							}
 							const comment = linkedCommentId(item);
 							const params = { id: workspaceId, issueId: item.issueId };
 							return (
@@ -186,67 +287,10 @@ function InboxList({
 												includeSearch: true,
 											})
 										}
-										onClick={() => {
-											if (isUnread) markRead(item.id);
-											onNavigate();
-										}}
-										className={cn(
-											"flex items-start gap-3 rounded-md p-2 hover:bg-accent",
-											isUnread && "bg-secondary",
-										)}
+										onClick={onClick}
+										className={className}
 									>
-										{item.type === "due_soon" ? (
-											<Avatar size="sm">
-												<AvatarFallback>
-													<HugeiconsIcon icon={Calendar03Icon} size={14} />
-												</AvatarFallback>
-											</Avatar>
-										) : (
-											<Avatar size="sm">
-												<AvatarImage
-													src={item.actorImage ?? undefined}
-													alt=""
-												/>
-												<AvatarFallback>
-													{initials(item.actorName)}
-												</AvatarFallback>
-											</Avatar>
-										)}
-										<span className="min-w-0 flex-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-											{item.type === "due_soon" ? (
-												<>
-													<span className="font-medium text-foreground">
-														{item.issueId}
-													</span>{" "}
-													{item.title} {describe(item)}
-												</>
-											) : (
-												<>
-													<span className="font-medium text-foreground">
-														{item.actorName ?? "Someone"}
-													</span>{" "}
-													{describe(item)}{" "}
-													<span className="font-medium text-foreground">
-														{item.issueId}
-													</span>{" "}
-													{item.title}
-												</>
-											)}
-											<time
-												className="block text-xs"
-												dateTime={new Date(item.createdAt).toISOString()}
-												title={formatDate(item.createdAt)}
-											>
-												{formatRelativeTime(item.createdAt)}
-											</time>
-										</span>
-										{isUnread && (
-											<span
-												role="img"
-												aria-label="Unread"
-												className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
-											/>
-										)}
+										{content}
 									</Link>
 								</li>
 							);

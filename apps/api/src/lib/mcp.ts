@@ -1504,7 +1504,9 @@ function registerInboxAndActivityTools(
 		actor: notification.actorName,
 		workspace: notification.workspaceId,
 		createdAt: date(notification.createdAt),
-		url: itemUrl(notification.workspaceId, notification.issueId),
+		url: notification.issueId
+			? itemUrl(notification.workspaceId, notification.issueId)
+			: `${appUrl}/${notification.workspaceId}/projects/${notification.projectId}#triage`,
 	});
 
 	server.registerTool(
@@ -1512,7 +1514,7 @@ function registerInboxAndActivityTools(
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment or the item description mentioned them), "comment" (a comment on an item they watch), "status_changed" (an item they watch changed state) or "due_soon" (an item assigned to them is due today or tomorrow). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
+				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment or the item description mentioned them), "comment" (a comment on an item they watch), "status_changed" (an item they watch changed state), "due_soon" (an item assigned to them is due today or tomorrow) or "intake_report" (a report waits in the triage queue of a project they can triage; key is null, title is the newest report\'s, and url opens the queue). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
 			inputSchema: {
 				workspace: WorkspaceId.optional().describe(
 					"A workspace's id, as list_workspaces gives it. Leave out for every workspace you belong to.",
