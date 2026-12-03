@@ -359,6 +359,8 @@ export const findWorkspaceActivity = base
 					END AS relatedVisibleId,
 					CASE
 						WHEN a.entityType = 'auth' THEN 'hidden'
+						-- Reports are visitors' words; the triage queue is where they're read.
+						WHEN a.entityType = 'intake_report' THEN 'hidden'
 						WHEN json_extract(a.metadata, '$.projectId') IS NOT NULL
 							OR a.entityType IN ('project', 'issue', 'comment', 'state')
 							OR (m.spaceId IS NOT NULL AND m.spaceId <> ${workspace.spaceId})

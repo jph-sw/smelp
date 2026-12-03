@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
+import { eventBus } from "@smelp/events";
 import * as v from "valibot";
 import {
 	requireNotArchived,
@@ -184,6 +185,17 @@ export const submitReport = base
 		};
 		await sql`INSERT INTO intake_report ${sql(row)}`;
 		await notifyTriagers(project, row);
+		eventBus.emit({
+			type: "intake_report.created",
+			workspaceId: project.workspaceId,
+			actorId: row.reporterId,
+			entityId: row.id,
+			payload: {
+				projectId: project.id,
+				projectName: project.name,
+				title: row.title,
+			},
+		});
 		return { id: row.id };
 	});
 
