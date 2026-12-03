@@ -175,6 +175,9 @@ export const invalidateProjectRollups = (
 export const deleteIssue = ({ id }: { id: string }) =>
 	orpc.issue.delete({ id });
 
+export const duplicateIssue = ({ id }: { id: string }) =>
+	orpc.issue.duplicate({ id });
+
 export const linksQueryOptions = ({ issueId }: { issueId: string }) =>
 	queryOptions({
 		queryKey: ["links", issueId],

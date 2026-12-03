@@ -22,6 +22,20 @@ const estimateChange = (oldValue: string | null, newValue: string | null) =>
 	);
 
 describe("describeActivity", () => {
+	test("names the item a copy was duplicated from", () => {
+		const created = (field: string | null, relatedId: string | null) =>
+			describeActivity(
+				{ action: "created", field, oldValue: null, newValue: null, relatedId },
+				[],
+				[],
+			);
+		expect(created(null, null)).toBe("created this work item");
+		expect(created("duplicate", "ABC-1")).toBe("duplicated this from ABC-1");
+		expect(created("duplicate", null)).toBe(
+			"duplicated this from another work item",
+		);
+	});
+
 	test("describes setting, changing and removing the estimate", () => {
 		expect(estimateChange(null, "5")).toBe("set the estimate to 5 points");
 		expect(estimateChange(null, "1")).toBe("set the estimate to 1 point");
