@@ -39,6 +39,10 @@ import {
 	previewJiraImport,
 	type StateTarget,
 } from "#/lib/data/jira-import";
+import {
+	applyLinearImport,
+	previewLinearImport,
+} from "#/lib/data/linear-import";
 import { toastError } from "#/lib/errors";
 import { useWorkspaceAccess } from "#/lib/workspace-viewer";
 
@@ -72,8 +76,13 @@ type ProjectEdit = {
 
 type SprintEdit = { include: boolean; startDate: string; endDate: string };
 
-type Source = "jira" | "github";
-const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", github: "GitHub" };
+type Source = "jira" | "github" | "linear";
+type CsvSource = Exclude<Source, "github">;
+const SOURCE_NAMES: Record<Source, string> = {
+	jira: "Jira",
+	github: "GitHub",
+	linear: "Linear",
+};
 
 function progressText(progress: GithubProgress) {
 	if (progress.waitingUntil !== null) {
@@ -148,6 +157,7 @@ function RouteComponent() {
 	const queryClient = useQueryClient();
 	const { canManage } = useWorkspaceAccess();
 	const fileInput = useRef<HTMLInputElement>(null);
+	const linearInput = useRef<HTMLInputElement>(null);
 
 	const [source, setSource] = useState<Source>("jira");
 	const [csv, setCsv] = useState<string | null>(null);
@@ -236,6 +246,9 @@ function RouteComponent() {
 					await previewGithubImport({ workspaceId, snapshotId, mapping }),
 					true,
 				);
+			} else if (source === "linear" && csv !== null) {
+				const { jiraBaseUrl: _, ...mapping } = buildMapping();
+				absorb(await previewLinearImport({ workspaceId, csv, mapping }), true);
 			} else if (csv !== null) {
 				absorb(
 					await previewJiraImport({
@@ -253,7 +266,7 @@ function RouteComponent() {
 		}
 	};
 
-	const onFile = async (file: File | undefined) => {
+	const onFile = async (file: File | undefined, kind: CsvSource) => {
 		if (!file) return;
 		if (file.size > MAX_FILE_BYTES) {
 			toastError(
@@ -265,12 +278,18 @@ function RouteComponent() {
 		setIsWorking(true);
 		try {
 			const text = await file.text();
-			const next = await previewJiraImport({
-				workspaceId,
-				csv: text,
-				...(baseUrl.trim() ? { mapping: { jiraBaseUrl: baseUrl.trim() } } : {}),
-			});
-			setSource("jira");
+			// Linear's first preview has no mapping, so its cycles keep the export's dates.
+			const next =
+				kind === "linear"
+					? await previewLinearImport({ workspaceId, csv: text })
+					: await previewJiraImport({
+							workspaceId,
+							csv: text,
+							...(baseUrl.trim()
+								? { mapping: { jiraBaseUrl: baseUrl.trim() } }
+								: {}),
+						});
+			setSource(kind);
 			setCsv(text);
 			setFileName(file.name);
 			absorb(next, false);
@@ -281,6 +300,7 @@ function RouteComponent() {
 		} finally {
 			setIsWorking(false);
 			if (fileInput.current) fileInput.current.value = "";
+			if (linearInput.current) linearInput.current.value = "";
 		}
 	};
 
@@ -328,13 +348,15 @@ function RouteComponent() {
 			const done =
 				source === "github" && snapshotId !== null
 					? await applyGithubImport({ workspaceId, snapshotId, mapping })
-					: csv !== null
-						? await applyJiraImport({
-								workspaceId,
-								csv,
-								mapping: buildMapping(),
-							})
-						: null;
+					: source === "linear" && csv !== null
+						? await applyLinearImport({ workspaceId, csv, mapping })
+						: csv !== null
+							? await applyJiraImport({
+									workspaceId,
+									csv,
+									mapping: buildMapping(),
+								})
+							: null;
 			if (!done) return;
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ["projects", workspaceId] }),
@@ -484,7 +506,7 @@ function RouteComponent() {
 							type="file"
 							accept=".csv,text/csv"
 							className="hidden"
-							onChange={(e) => onFile(e.target.files?.[0])}
+							onChange={(e) => onFile(e.target.files?.[0], "jira")}
 						/>
 						<Button
 							disabled={isWorking}
@@ -495,9 +517,40 @@ function RouteComponent() {
 						</Button>
 					</div>
 				</section>
+				<section className="flex flex-col gap-4">
+					<div>
+						<h2 className="text-sm font-semibold">Import from Linear</h2>
+						<p className="text-xs/relaxed text-muted-foreground">
+							Upload a Linear CSV export (Export CSV in Linear's Import/Export
+							settings). Each team becomes a project, and work items,
+							sub-issues, assignees, priorities, estimates, labels and cycles
+							with their dates come across. Linear projects become modules.
+							Comments and attachments aren't in the export. You'll see exactly
+							what will be created before anything is saved.
+						</p>
+					</div>
+					<div>
+						<input
+							ref={linearInput}
+							type="file"
+							accept=".csv,text/csv"
+							className="hidden"
+							aria-label="Linear CSV file"
+							onChange={(e) => onFile(e.target.files?.[0], "linear")}
+						/>
+						<Button
+							disabled={isWorking}
+							onClick={() => linearInput.current?.click()}
+						>
+							Choose Linear CSV file
+						</Button>
+					</div>
+				</section>
 			</div>
 		);
 	}
+
+	const sprintWord = source === "linear" ? "cycle" : "sprint";
 
 	const included = plan.projects.filter((project) => project.include);
 
@@ -694,7 +747,9 @@ function RouteComponent() {
 
 			{plan.sprints.length > 0 && (
 				<section className="flex flex-col gap-2">
-					<SectionTitle>Jira sprints to cycles</SectionTitle>
+					<SectionTitle>
+						{sourceName} {sprintWord}s to cycles
+					</SectionTitle>
 					{plan.sprints.map((sprint) => {
 						const edit = sprints[sprint.name];
 						if (!edit) return null;
@@ -750,10 +805,10 @@ function RouteComponent() {
 						);
 					})}
 					<p className="text-xs text-muted-foreground">
-						Each sprint you switch on becomes a cycle in every project with
-						items in it. An item carried over between sprints goes into its last
-						one. Sprints you leave off are skipped, and their items come across
-						without a cycle.
+						Each {sprintWord} you switch on becomes a cycle in every project
+						with items in it. An item carried over between {sprintWord}s goes
+						into its last one. Those you leave off are skipped, and their items
+						come across without a cycle.
 					</p>
 				</section>
 			)}

@@ -10,6 +10,7 @@ import { RELATION_PHRASES } from "#/lib/relations";
 const IMPORT_SOURCES: Record<string, string> = {
 	jira: "Jira",
 	github: "GitHub",
+	linear: "Linear",
 };
 
 const linkClass =
