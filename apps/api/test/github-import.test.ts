@@ -158,6 +158,17 @@ describe("github import: reading the repository", () => {
 		}
 	});
 
+	test("without a token, people are matched by username only", async () => {
+		const { fake, requests } = replay();
+		const data = await fetchGithubRepo({ repo: REPO, fetch: fake });
+		expect(requests.some((r) => r.url.includes("/users/"))).toBe(false);
+		expect(requests.every((r) => !r.headers.has("authorization"))).toBe(true);
+		expect(data.userEmails?.size).toBe(0);
+		expect(data.warnings).toContain(
+			"5 GitHub user(s) are matched to people by their username only.",
+		);
+	});
+
 	test("refuses to follow a page link off the API", async () => {
 		const first = `https://api.github.com/repos/${REPO}/issues?state=all&sort=created&direction=asc&per_page=100`;
 		const { fake } = replay({

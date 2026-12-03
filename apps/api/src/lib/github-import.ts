@@ -327,7 +327,9 @@ export async function fetchGithubRepo(
 	const userAltNames = new Map<string, string>();
 	const warnings: string[] = [];
 	const ranked = [...seen].sort((a, b) => b[1] - a[1]).map(([login]) => login);
-	for (const login of ranked.slice(0, GITHUB_LIMITS.profiles)) {
+	// Without a token GitHub allows 60 requests an hour, too few to spend on profiles.
+	const lookups = token ? ranked.slice(0, GITHUB_LIMITS.profiles) : [];
+	for (const login of lookups) {
 		try {
 			const profile = await json(
 				Profile,
@@ -345,9 +347,9 @@ export async function fetchGithubRepo(
 			}
 		}
 	}
-	if (ranked.length > GITHUB_LIMITS.profiles) {
+	if (ranked.length > lookups.length) {
 		warnings.push(
-			`${ranked.length - GITHUB_LIMITS.profiles} GitHub user(s) are matched to people by their username only.`,
+			`${ranked.length - lookups.length} GitHub user(s) are matched to people by their username only.`,
 		);
 	}
 
