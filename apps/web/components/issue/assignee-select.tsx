@@ -1,5 +1,6 @@
 import type { ProjectMember } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import type { SelectController } from "@ui-sdk/react/select";
 import { useRef } from "react";
 import { currentUserQueryOptions } from "#/lib/auth";
 import { cn } from "#/lib/utils";
@@ -25,6 +26,7 @@ export function AssigneeSelect({
 	nameClassName,
 	label = "Assignee",
 	noneLabel = "Unassigned",
+	controller,
 	onChange,
 }: {
 	value: string | null;
@@ -38,6 +40,8 @@ export function AssigneeSelect({
 	nameClassName?: string;
 	label?: string;
 	noneLabel?: string;
+	/** Opens the picker from elsewhere, like a shortcut. */
+	controller?: SelectController<string>;
 	onChange: (value: string | null) => void;
 }) {
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
@@ -66,6 +70,7 @@ export function AssigneeSelect({
 					next != null && onChange(next === UNASSIGNED ? null : next)
 				}
 				itemToLabel={labelOf}
+				controller={controller}
 			>
 				<SelectTrigger
 					ref={buttonRef}

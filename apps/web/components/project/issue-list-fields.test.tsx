@@ -7,7 +7,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, screen, userEvent } from "#/test/dom";
+import { act, cleanup, render, screen, userEvent, waitFor } from "#/test/dom";
 import { type IssueFieldChanges, IssueList } from "./issue-list";
 
 afterEach(cleanup);
@@ -130,5 +130,49 @@ describe("IssueList inline fields", () => {
 		expect(screen.queryByRole("combobox", { name: /^Priority of/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /^Due date of/ })).toBeNull();
 		expect(screen.getByTitle("Assigned to Ada")).toBeTruthy();
+	});
+});
+
+describe("IssueList field shortcuts", () => {
+	const focusedRow = () =>
+		document.activeElement
+			?.closest("[data-row-id]")
+			?.getAttribute("data-row-id");
+
+	test("A assigns the focused row by keyboard, and focus goes back to the row", async () => {
+		const onFieldChange = mock(
+			(_issueId: string, _changes: IssueFieldChanges) => {},
+		);
+		const { user } = await renderList(onFieldChange);
+		await user.keyboard("ja");
+		await screen.findByRole("option", { name: /Grace/ });
+		await user.keyboard("Grace{Enter}");
+		expect(onFieldChange.mock.calls).toEqual([
+			["WEB-1", { assignee: "user-2" }],
+		]);
+		await waitFor(() => expect(focusedRow()).toBe("WEB-1"));
+		expect(document.activeElement?.tagName).toBe("A");
+	});
+
+	test("P changes the focused row's priority, and I assigns it to me", async () => {
+		const onFieldChange = mock(
+			(_issueId: string, _changes: IssueFieldChanges) => {},
+		);
+		const { user } = await renderList(onFieldChange);
+		await user.keyboard("jjp");
+		await screen.findByRole("option", { name: "Low" });
+		await user.keyboard("{ArrowDown}{Enter}");
+		await waitFor(() => expect(focusedRow()).toBe("WEB-2"));
+		await user.keyboard("ki");
+		expect(onFieldChange.mock.calls).toEqual([
+			["WEB-2", { priority: "urgent" }],
+			["WEB-1", { assignee: "user-1" }],
+		]);
+	});
+
+	test("A, P and I do nothing without onFieldChange", async () => {
+		const { user } = await renderList();
+		await user.keyboard("japi");
+		expect(screen.queryByRole("listbox")).toBeNull();
 	});
 });

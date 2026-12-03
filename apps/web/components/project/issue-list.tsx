@@ -5,7 +5,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import {
+	createSelectController,
+	type SelectController,
+} from "@ui-sdk/react/select";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import {
 	type MouseEvent as ReactMouseEvent,
@@ -13,13 +18,17 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useItemShortcuts } from "#/hooks/use-item-shortcuts";
+import {
+	useItemFieldShortcuts,
+	useItemShortcuts,
+} from "#/hooks/use-item-shortcuts";
 import { itemTrailState } from "#/hooks/use-item-trail";
 import {
 	longListParts,
 	useFocusedRow,
 	useLongList,
 } from "#/hooks/use-long-list";
+import { currentUserQueryOptions } from "#/lib/auth";
 import {
 	type GroupBy,
 	groupKeyOf,
@@ -318,18 +327,14 @@ function StateSelect({
 	states,
 	stateById,
 	onChange,
-	open,
-	onOpenChange,
-	onClosed,
+	controller,
 }: {
 	issueId: string;
 	value: string;
 	states: tables["state"][];
 	stateById: Map<string, tables["state"]>;
 	onChange: (issueId: string, stateId: string) => void;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	onClosed: () => void;
+	controller: SelectController<string>;
 }) {
 	const current = stateById.get(value);
 	return (
@@ -340,11 +345,7 @@ function StateSelect({
 				onValueChange={(next) => {
 					if (next != null && next !== value) onChange(issueId, next);
 				}}
-				open={open}
-				onOpenChange={onOpenChange}
-				onOpenChangeComplete={(isOpen) => {
-					if (!isOpen) onClosed();
-				}}
+				controller={controller}
 			>
 				<SelectTrigger
 					aria-label={`State of ${issueId}`}
@@ -372,10 +373,12 @@ function StateSelect({
 function PrioritySelect({
 	issueId,
 	value,
+	controller,
 	onChange,
 }: {
 	issueId: string;
 	value: IssuePriority;
+	controller: SelectController<string>;
 	onChange: (priority: IssuePriority) => void;
 }) {
 	const { label } = ISSUE_PRIORITY_INFO[value];
@@ -387,6 +390,7 @@ function PrioritySelect({
 				onValueChange={(next) => {
 					if (next !== value && isIssuePriority(next)) onChange(next);
 				}}
+				controller={controller}
 			>
 				<SelectTrigger
 					aria-label={`Priority of ${issueId}: ${label}`}
@@ -483,6 +487,31 @@ function DueDatePicker({
 	);
 }
 
+type RowField = "state" | "assignee" | "priority";
+
+// I assigns the focused row's item to the signed-in user, when they're a member.
+function AssignToMeShortcut({
+	members,
+	target,
+	onAssign,
+}: {
+	members: ProjectMember[];
+	target: () => string | null;
+	onAssign: (issueId: string, assignee: string) => void;
+}) {
+	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
+	const me =
+		user && members.some((member) => member.userId === user.id)
+			? user.id
+			: null;
+	useItemFieldShortcuts({
+		target,
+		subject: "the focused item",
+		onAssignToMe: me ? (id) => onAssign(id, me) : undefined,
+	});
+	return null;
+}
+
 // The board's items as a table, in backlog order unless `sorting` says
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
@@ -491,8 +520,8 @@ function DueDatePicker({
 // fall into sections, each under a header with its count. With `selection`,
 // each row has a checkbox, shift-clicking one picks the range from the last one
 // clicked, and the header's checkbox picks every row shown. J and K move focus
-// between rows, Enter opens the focused row's item, S opens its state and X
-// picks it.
+// between rows, Enter opens the focused row's item, S, A and P open its state,
+// assignee and priority, I assigns it to you and X picks it.
 export function IssueList({
 	issues,
 	states,
@@ -616,11 +645,22 @@ export function IssueList({
 			link.focus();
 		}
 	});
-	// Which row's state select is open, and the row whose select S opened, so
-	// focus goes back to that row's link rather than its select: typing on a
-	// focused select would pick a state.
-	const [stateMenuFor, setStateMenuFor] = useState<string | null>(null);
-	const openedByKey = useRef<string | null>(null);
+	// Each row's pickers. Opened from here, one hands focus back to its row's
+	// link when it closes, rather than to its select: typing on a focused select
+	// would pick an option.
+	const [pickers] = useState(() => new Map<string, SelectController<string>>());
+	const picker = (id: string, field: RowField) => {
+		const key = `${field}:${id}`;
+		let controller = pickers.get(key);
+		if (!controller) {
+			controller = createSelectController();
+			pickers.set(key, controller);
+		}
+		return controller;
+	};
+	const openByKey = (field: RowField) => (id: string) => {
+		picker(id, field).open();
+	};
 	useItemShortcuts({
 		ids: rowIds,
 		focusedId: focusedRowId,
@@ -630,12 +670,14 @@ export function IssueList({
 			const id = focusedRowId();
 			return id !== null && document.activeElement === rowLink(id);
 		},
-		onState: onStateChange
-			? (id) => {
-					openedByKey.current = id;
-					setStateMenuFor(id);
-				}
-			: undefined,
+		onState: onStateChange ? openByKey("state") : undefined,
+	});
+	useItemFieldShortcuts({
+		enabled: onFieldChange !== undefined,
+		target: focusedRowId,
+		subject: "the focused item",
+		onAssignee: openByKey("assignee"),
+		onPriority: openByKey("priority"),
 	});
 
 	// Where a shift-click's range starts: the row last picked or unpicked.
@@ -798,13 +840,7 @@ export function IssueList({
 							states={states}
 							stateById={stateById}
 							onChange={onStateChange}
-							open={stateMenuFor === issue.id}
-							onOpenChange={(open) => setStateMenuFor(open ? issue.id : null)}
-							onClosed={() => {
-								if (openedByKey.current !== issue.id) return;
-								openedByKey.current = null;
-								focusRow(issue.id);
-							}}
+							controller={picker(issue.id, "state")}
 						/>
 					) : (
 						<span
@@ -836,6 +872,7 @@ export function IssueList({
 									!issue.assignee && "text-muted-foreground",
 								)}
 								nameClassName="hidden lg:inline"
+								controller={picker(issue.id, "assignee")}
 								onChange={(assignee) => onFieldChange(issue.id, { assignee })}
 							/>
 						</span>
@@ -874,6 +911,7 @@ export function IssueList({
 						<PrioritySelect
 							issueId={issue.id}
 							value={issue.priority}
+							controller={picker(issue.id, "priority")}
 							onChange={(priority) => onFieldChange(issue.id, { priority })}
 						/>
 					) : (
@@ -933,6 +971,13 @@ export function IssueList({
 				pickedCount > 0 && "pb-24",
 			)}
 		>
+			{onFieldChange && (
+				<AssignToMeShortcut
+					members={members}
+					target={focusedRowId}
+					onAssign={(id, assignee) => onFieldChange(id, { assignee })}
+				/>
+			)}
 			{sorting && <CompactSortBar sorting={sorting} />}
 			<div className="overflow-hidden rounded-md border">
 				<Table
