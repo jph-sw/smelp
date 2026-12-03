@@ -92,6 +92,11 @@ import {
 	regenerateGithubSecret,
 	updateGithubStateRules,
 } from "./routes/github";
+import {
+	applyGithubImport,
+	fetchGithubImport,
+	previewGithubImport,
+} from "./routes/github-import";
 import { findProjectInsights } from "./routes/insights";
 import {
 	createPasswordReset,
@@ -358,6 +363,11 @@ export const router = {
 		resolveKeys: resolveIssueKeys,
 		bulkUpdate: bulkUpdateIssues,
 		bulkDelete: bulkDeleteIssues,
+	},
+	githubImport: {
+		fetch: fetchGithubImport,
+		preview: previewGithubImport,
+		apply: applyGithubImport,
 	},
 	jiraImport: {
 		preview: previewJiraImport,

@@ -7,6 +7,11 @@ import { issueTypeLabel } from "#/lib/issue-types";
 import { formatPoints } from "#/lib/points";
 import { RELATION_PHRASES } from "#/lib/relations";
 
+const IMPORT_SOURCES: Record<string, string> = {
+	jira: "Jira",
+	github: "GitHub",
+};
+
 const linkClass =
 	"font-medium text-foreground underline-offset-3 hover:underline";
 
@@ -300,9 +305,10 @@ export function ActivitySentence({
 		case "comment.updated":
 			return <>edited a comment on {issue}</>;
 		case "project.created":
-			return d.source === "jira" ? (
+			return d.source ? (
 				<>
-					imported the project {project} from Jira
+					imported the project {project} from{" "}
+					{IMPORT_SOURCES[d.source] ?? d.source}
 					{d.count != null && ` (${d.count} work items)`}
 				</>
 			) : (

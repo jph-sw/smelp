@@ -350,7 +350,7 @@ describe("jira import: dry run", () => {
 			subItems: 1,
 			comments: 3,
 		});
-		const alpha = plan.projects.find((p) => p.jiraKey === "ZYA");
+		const alpha = plan.projects.find((p) => p.sourceKey === "ZYA");
 		expect(alpha).toMatchObject({
 			id: "ZYA",
 			name: "Zephyr Alpha",
@@ -417,7 +417,7 @@ describe("jira import: dry run", () => {
 			),
 		});
 		expect(plan.totals.workItems).toBe(1);
-		expect(plan.projects[0]?.jiraKey).toBe("XLF");
+		expect(plan.projects[0]?.sourceKey).toBe("XLF");
 	});
 
 	test("matches users by email when the export has one", async () => {
@@ -781,7 +781,7 @@ describe("jira import: apply", () => {
 			csv: mainExport(),
 			mapping: { projects: { ZQA: { include: true, id: "ZQAA" } } },
 		});
-		expect(forced.projects.find((p) => p.jiraKey === "ZQA")?.idProblem).toBe(
+		expect(forced.projects.find((p) => p.sourceKey === "ZQA")?.idProblem).toBe(
 			"imported",
 		);
 		expect(forced.errors.join(" ")).toContain("already imported");
@@ -906,7 +906,7 @@ describe("jira import: mapping", () => {
 			workspaceId: WORKSPACE,
 			csv,
 		});
-		expect(plan.projects.find((p) => p.jiraKey === "LBJ")?.labels).toBe(3);
+		expect(plan.projects.find((p) => p.sourceKey === "LBJ")?.labels).toBe(3);
 		await admin.client.jiraImport.apply({
 			workspaceId: WORKSPACE,
 			csv,
@@ -1081,7 +1081,9 @@ describe("jira import: mapping", () => {
 				{ summary: "c", key: "MY_KEY-1", projectName: "Underscore" },
 			]),
 		});
-		const by = Object.fromEntries(plan.projects.map((p) => [p.jiraKey, p.id]));
+		const by = Object.fromEntries(
+			plan.projects.map((p) => [p.sourceKey, p.id]),
+		);
 		expect(by.XQT).not.toBe("XQT");
 		expect(by.XQT).toMatch(/^XQT\d$|^XQ\d\d$/);
 		expect(by.LONGKEY).toMatch(/^[A-Z][A-Z0-9]{1,4}$/);
@@ -1213,7 +1215,9 @@ describe("jira import: awkward exports", () => {
 			]),
 		});
 		expect(plan.errors).toEqual([]);
-		const by = Object.fromEntries(plan.projects.map((p) => [p.jiraKey, p.id]));
+		const by = Object.fromEntries(
+			plan.projects.map((p) => [p.sourceKey, p.id]),
+		);
 		expect(by.ZQQ).toBe("ZQQ");
 		expect(by.ZQ_Q).not.toBe("ZQQ");
 	});
@@ -1412,7 +1416,7 @@ describe("jira import: sprints", () => {
 		});
 		expect(plan.errors).toEqual([]);
 		expect(plan.totals.cycles).toBe(2);
-		expect(plan.projects.find((p) => p.jiraKey === "SPA")?.cycles).toBe(2);
+		expect(plan.projects.find((p) => p.sourceKey === "SPA")?.cycles).toBe(2);
 
 		const result = await admin.client.jiraImport.apply({
 			workspaceId: WORKSPACE,

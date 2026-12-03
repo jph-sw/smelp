@@ -192,7 +192,7 @@ export type DomainEvent =
 				name: string;
 				// Set when the project was brought in from elsewhere: one event per
 				// project, however many work items came with it.
-				source?: "jira";
+				source?: string;
 				itemCount?: number;
 			}
 	  >

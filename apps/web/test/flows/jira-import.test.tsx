@@ -15,8 +15,8 @@ const csv = "Summary,Issue key,Status\nFix login,OPS-1,Open\n";
 const dryRun = (overrides: Record<string, unknown> = {}) => ({
 	projects: [
 		{
-			jiraKey: "OPS",
-			jiraName: "Operations",
+			sourceKey: "OPS",
+			sourceName: "Operations",
 			include: true,
 			id: "OPS",
 			name: "Operations",
@@ -32,6 +32,7 @@ const dryRun = (overrides: Record<string, unknown> = {}) => ({
 			labels: 0,
 			members: 1,
 			cycles: 0,
+			modules: 0,
 		},
 	],
 	statuses: [{ name: "Open", category: "To Do", count: 1, target: "todo" }],
@@ -54,6 +55,7 @@ const dryRun = (overrides: Record<string, unknown> = {}) => ({
 		comments: 0,
 		relations: 0,
 		cycles: 0,
+		modules: 0,
 	},
 	warnings: [],
 	errors: [],

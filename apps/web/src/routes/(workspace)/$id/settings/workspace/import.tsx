@@ -26,6 +26,12 @@ import { Spinner } from "#/components/ui/spinner";
 import { Switch } from "#/components/ui/switch";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
+	applyGithubImport,
+	fetchGithubImport,
+	type GithubProgress,
+	previewGithubImport,
+} from "#/lib/data/github-import";
+import {
 	applyJiraImport,
 	type JiraDryRun,
 	type JiraImportMapping,
@@ -66,6 +72,25 @@ type ProjectEdit = {
 
 type SprintEdit = { include: boolean; startDate: string; endDate: string };
 
+type Source = "jira" | "github";
+const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", github: "GitHub" };
+
+function progressText(progress: GithubProgress) {
+	if (progress.waitingUntil !== null) {
+		const seconds = Math.max(
+			1,
+			Math.round((progress.waitingUntil - Date.now()) / 1000),
+		);
+		return `GitHub's rate limit was reached. Waiting ${seconds} seconds…`;
+	}
+	if (progress.phase === "repository") return "Opening the repository…";
+	if (progress.phase === "issues") return `Read ${progress.issues} issues…`;
+	if (progress.phase === "comments") {
+		return `Read ${progress.issues} issues and ${progress.comments} comments…`;
+	}
+	return `Read ${progress.issues} issues and ${progress.comments} comments. Matching people…`;
+}
+
 const ID_PROBLEMS: Record<string, string> = {
 	invalid: "Use 2 to 5 letters or digits, starting with a letter.",
 	taken: "This id is already in use. Choose another.",
@@ -83,7 +108,7 @@ function seedFrom(next: JiraDryRun) {
 	return {
 		p: Object.fromEntries(
 			next.projects.map((project) => [
-				project.jiraKey,
+				project.sourceKey,
 				{
 					include: project.include,
 					id: project.id,
@@ -118,13 +143,19 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 function RouteComponent() {
-	usePageTitle("Import from Jira");
+	usePageTitle("Import");
 	const { id: workspaceId } = Route.useParams();
 	const queryClient = useQueryClient();
 	const { canManage } = useWorkspaceAccess();
 	const fileInput = useRef<HTMLInputElement>(null);
 
+	const [source, setSource] = useState<Source>("jira");
 	const [csv, setCsv] = useState<string | null>(null);
+	const [repo, setRepo] = useState("");
+	const [token, setToken] = useState("");
+	const [snapshotId, setSnapshotId] = useState<string | null>(null);
+	const [progress, setProgress] = useState<GithubProgress | null>(null);
+	const [isReading, setIsReading] = useState(false);
 	const [fileName, setFileName] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
 	const [plan, setPlan] = useState<JiraDryRun | null>(null);
@@ -165,8 +196,11 @@ function RouteComponent() {
 				include ? [[name, { startDate, endDate }]] : [],
 			),
 		),
-		...(baseUrl.trim() ? { jiraBaseUrl: baseUrl.trim() } : {}),
+		...(source === "jira" && baseUrl.trim()
+			? { jiraBaseUrl: baseUrl.trim() }
+			: {}),
 	});
+	const sourceName = SOURCE_NAMES[source];
 	const mappingKey = JSON.stringify(buildMapping());
 	const isStale = plan !== null && mappingKey !== checked;
 
@@ -194,13 +228,24 @@ function RouteComponent() {
 	};
 
 	const check = async () => {
-		if (csv === null) return;
 		setIsWorking(true);
 		try {
-			absorb(
-				await previewJiraImport({ workspaceId, csv, mapping: buildMapping() }),
-				true,
-			);
+			if (source === "github" && snapshotId !== null) {
+				const { jiraBaseUrl: _, ...mapping } = buildMapping();
+				absorb(
+					await previewGithubImport({ workspaceId, snapshotId, mapping }),
+					true,
+				);
+			} else if (csv !== null) {
+				absorb(
+					await previewJiraImport({
+						workspaceId,
+						csv,
+						mapping: buildMapping(),
+					}),
+					true,
+				);
+			}
 		} catch (e) {
 			toastError(e);
 		} finally {
@@ -225,6 +270,7 @@ function RouteComponent() {
 				csv: text,
 				...(baseUrl.trim() ? { mapping: { jiraBaseUrl: baseUrl.trim() } } : {}),
 			});
+			setSource("jira");
 			setCsv(text);
 			setFileName(file.name);
 			absorb(next, false);
@@ -238,7 +284,36 @@ function RouteComponent() {
 		}
 	};
 
+	const readGithub = async () => {
+		setIsWorking(true);
+		setIsReading(true);
+		setProgress(null);
+		try {
+			const next = await fetchGithubImport(
+				{
+					workspaceId,
+					repo: repo.trim(),
+					...(token.trim() ? { token: token.trim() } : {}),
+				},
+				setProgress,
+			);
+			// The token was only needed to read the repository.
+			setToken("");
+			setSource("github");
+			setSnapshotId(next.snapshotId);
+			setFileName(repo.trim());
+			absorb(next.dryRun, false);
+		} catch (e) {
+			toastError(e);
+		} finally {
+			setIsWorking(false);
+			setIsReading(false);
+			setProgress(null);
+		}
+	};
+
 	const reset = () => {
+		setSnapshotId(null);
 		setCsv(null);
 		setPlan(null);
 		setResult(null);
@@ -247,14 +322,20 @@ function RouteComponent() {
 	};
 
 	const runImport = async () => {
-		if (csv === null) return;
 		setIsWorking(true);
 		try {
-			const done = await applyJiraImport({
-				workspaceId,
-				csv,
-				mapping: buildMapping(),
-			});
+			const { jiraBaseUrl: _, ...mapping } = buildMapping();
+			const done =
+				source === "github" && snapshotId !== null
+					? await applyGithubImport({ workspaceId, snapshotId, mapping })
+					: csv !== null
+						? await applyJiraImport({
+								workspaceId,
+								csv,
+								mapping: buildMapping(),
+							})
+						: null;
+			if (!done) return;
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ["projects", workspaceId] }),
 				queryClient.invalidateQueries({ queryKey: ["project-members"] }),
@@ -265,6 +346,7 @@ function RouteComponent() {
 			]);
 			setResult(done);
 			setCsv(null);
+			setSnapshotId(null);
 			setPlan(null);
 		} catch (e) {
 			toastError(e);
@@ -283,7 +365,7 @@ function RouteComponent() {
 						items, {result.totals.cycles} cycle(s), {result.totals.comments}{" "}
 						comments and {result.totals.relations} relations were created. The
 						projects are private unless you chose otherwise, and only the
-						importer and the people matched to Jira users are members.
+						importer and the people matched to {sourceName} users are members.
 					</AlertDescription>
 				</Alert>
 				<div className="flex flex-col gap-1">
@@ -311,7 +393,7 @@ function RouteComponent() {
 					</ul>
 				)}
 				<Button variant="outline" className="self-start" onClick={reset}>
-					Import another file
+					Start another import
 				</Button>
 			</div>
 		);
@@ -319,45 +401,100 @@ function RouteComponent() {
 
 	if (!plan) {
 		return (
-			<div className="flex max-w-xl flex-col gap-4">
-				<div>
-					<h2 className="text-sm font-semibold">Import from Jira</h2>
-					<p className="text-xs/relaxed text-muted-foreground">
-						Upload a Jira CSV export ("Export Excel CSV (all fields)" in the
-						issue search). Projects, work items, sub-tasks, assignees, story
-						points, comments, issue links and sprints come across. Attachments
-						don't. The export has no sprint dates, so you give them when you
-						review the import. You'll see exactly what will be created before
-						anything is saved.
-					</p>
-				</div>
-				<label className="flex flex-col gap-1 text-xs font-medium">
-					Jira site address (optional)
-					<Input
-						value={baseUrl}
-						onValueChange={(value) => setBaseUrl(value)}
-						placeholder="https://your-team.atlassian.net"
-					/>
-					<span className="font-normal text-muted-foreground">
-						Adds a link back to Jira on every imported item.
-					</span>
-				</label>
-				<div>
-					<input
-						ref={fileInput}
-						type="file"
-						accept=".csv,text/csv"
-						className="hidden"
-						onChange={(e) => onFile(e.target.files?.[0])}
-					/>
-					<Button
-						disabled={isWorking}
-						onClick={() => fileInput.current?.click()}
-					>
-						{isWorking ? <Spinner /> : null}
-						Choose CSV file
-					</Button>
-				</div>
+			<div className="flex max-w-xl flex-col gap-10">
+				<section className="flex flex-col gap-4">
+					<div>
+						<h2 className="text-sm font-semibold">Import from GitHub</h2>
+						<p className="text-xs/relaxed text-muted-foreground">
+							Read a repository's issues through the GitHub API. Issues,
+							comments, labels and assignees come across, open and closed become
+							states, and milestones become modules. Pull requests and
+							attachments don't. You'll see exactly what will be created before
+							anything is saved.
+						</p>
+					</div>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						Repository
+						<Input
+							value={repo}
+							onValueChange={(value) => setRepo(value)}
+							placeholder="owner/name"
+						/>
+					</label>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						Access token
+						<Input
+							type="password"
+							autoComplete="off"
+							value={token}
+							onValueChange={(value) => setToken(value)}
+							placeholder="github_pat_…"
+						/>
+						<span className="font-normal text-muted-foreground">
+							A fine-grained token with read access to the repository's issues.
+							It's used to read the repository and not kept. A public repository
+							can be read without one, but GitHub allows few requests without a
+							token.
+						</span>
+					</label>
+					<div className="flex flex-wrap items-center gap-3">
+						<Button
+							disabled={isWorking || repo.trim() === ""}
+							onClick={readGithub}
+						>
+							{isReading ? <Spinner /> : null}
+							Read repository
+						</Button>
+						{progress && (
+							<p
+								role="status"
+								className="text-xs text-muted-foreground tabular-nums"
+							>
+								{progressText(progress)}
+							</p>
+						)}
+					</div>
+				</section>
+				<section className="flex flex-col gap-4">
+					<div>
+						<h2 className="text-sm font-semibold">Import from Jira</h2>
+						<p className="text-xs/relaxed text-muted-foreground">
+							Upload a Jira CSV export ("Export Excel CSV (all fields)" in the
+							issue search). Projects, work items, sub-tasks, assignees, story
+							points, comments, issue links and sprints come across. Attachments
+							don't. The export has no sprint dates, so you give them when you
+							review the import. You'll see exactly what will be created before
+							anything is saved.
+						</p>
+					</div>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						Jira site address (optional)
+						<Input
+							value={baseUrl}
+							onValueChange={(value) => setBaseUrl(value)}
+							placeholder="https://your-team.atlassian.net"
+						/>
+						<span className="font-normal text-muted-foreground">
+							Adds a link back to Jira on every imported item.
+						</span>
+					</label>
+					<div>
+						<input
+							ref={fileInput}
+							type="file"
+							accept=".csv,text/csv"
+							className="hidden"
+							onChange={(e) => onFile(e.target.files?.[0])}
+						/>
+						<Button
+							disabled={isWorking}
+							onClick={() => fileInput.current?.click()}
+						>
+							{isWorking && !isReading ? <Spinner /> : null}
+							Choose CSV file
+						</Button>
+					</div>
+				</section>
 			</div>
 		);
 	}
@@ -403,53 +540,55 @@ function RouteComponent() {
 				</Alert>
 			)}
 
-			<label className="flex flex-col gap-1 text-xs font-medium">
-				Jira site address (optional)
-				<Input
-					value={baseUrl}
-					onValueChange={(value) => setBaseUrl(value)}
-					placeholder="https://your-team.atlassian.net"
-				/>
-			</label>
+			{source === "jira" && (
+				<label className="flex flex-col gap-1 text-xs font-medium">
+					Jira site address (optional)
+					<Input
+						value={baseUrl}
+						onValueChange={(value) => setBaseUrl(value)}
+						placeholder="https://your-team.atlassian.net"
+					/>
+				</label>
+			)}
 
 			<section className="flex flex-col gap-2">
 				<SectionTitle>Projects</SectionTitle>
 				{plan.projects.map((project) => {
-					const edit = projects[project.jiraKey];
+					const edit = projects[project.sourceKey];
 					if (!edit) return null;
 					const patch = (change: Partial<ProjectEdit>) =>
 						setProjects({
 							...projects,
-							[project.jiraKey]: { ...edit, ...change },
+							[project.sourceKey]: { ...edit, ...change },
 						});
 					return (
 						<div
-							key={project.jiraKey}
+							key={project.sourceKey}
 							className="flex flex-col gap-2 rounded-md border p-3"
 						>
 							<label className="flex items-center gap-3">
 								<Switch
-									aria-label={`Import ${project.jiraName}`}
+									aria-label={`Import ${project.sourceName}`}
 									checked={edit.include}
 									onCheckedChange={(include) => patch({ include })}
 								/>
 								<span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
-									{project.jiraName}{" "}
+									{project.sourceName}{" "}
 									<span className="font-normal text-muted-foreground">
-										({project.jiraKey})
+										({project.sourceKey})
 									</span>
 								</span>
 							</label>
 							{edit.include && (
 								<div className="flex flex-col gap-2 sm:flex-row">
 									<Input
-										aria-label={`Name for ${project.jiraKey}`}
+										aria-label={`Name for ${project.sourceKey}`}
 										value={edit.name}
 										maxLength={32}
 										onValueChange={(value) => patch({ name: value })}
 									/>
 									<Input
-										aria-label={`Id for ${project.jiraKey}`}
+										aria-label={`Id for ${project.sourceKey}`}
 										className="sm:w-24 sm:shrink-0"
 										value={edit.id}
 										maxLength={5}
@@ -467,7 +606,7 @@ function RouteComponent() {
 										}
 									>
 										<SelectTrigger
-											aria-label={`Access for ${project.jiraKey}`}
+											aria-label={`Access for ${project.sourceKey}`}
 											className="sm:w-28 sm:shrink-0"
 										>
 											<SelectValue />
@@ -497,7 +636,7 @@ function RouteComponent() {
 								{project.workItems} work items ({project.subItems} sub-items),{" "}
 								{project.comments} comments, {project.relations} relations,{" "}
 								{project.labels} labels, {project.cycles} cycle(s),{" "}
-								{project.members} member(s) added
+								{project.modules} module(s), {project.members} member(s) added
 								{project.states.length > 0 &&
 									`. States: ${project.states.join(", ")}`}
 							</p>
@@ -507,7 +646,7 @@ function RouteComponent() {
 			</section>
 
 			<section className="flex flex-col gap-2">
-				<SectionTitle>Jira statuses to smelp states</SectionTitle>
+				<SectionTitle>{sourceName} statuses to smelp states</SectionTitle>
 				{plan.statuses.map((status) => (
 					<div key={status.name} className="flex items-center gap-3">
 						<div className="flex min-w-0 flex-1 flex-col">
@@ -516,7 +655,9 @@ function RouteComponent() {
 							</span>
 							<span className="text-xs text-muted-foreground">
 								{status.count} item(s)
-								{status.category && `, Jira category ${status.category}`}
+								{source === "jira" &&
+									status.category &&
+									`, Jira category ${status.category}`}
 							</span>
 						</div>
 						<Select
@@ -547,7 +688,7 @@ function RouteComponent() {
 					</div>
 				))}
 				<p className="text-xs text-muted-foreground">
-					The original Jira status stays in each item's description.
+					The original {sourceName} status stays in each item's description.
 				</p>
 			</section>
 
@@ -618,10 +759,12 @@ function RouteComponent() {
 			)}
 
 			<section className="flex flex-col gap-2">
-				<SectionTitle>Jira users to people in this workspace</SectionTitle>
+				<SectionTitle>
+					{sourceName} users to people in this workspace
+				</SectionTitle>
 				{plan.users.length === 0 && (
 					<p className="text-xs text-muted-foreground">
-						No assignees or commenters in this file.
+						No assignees or commenters to match.
 					</p>
 				)}
 				{plan.users.map((user) => {
@@ -672,8 +815,8 @@ function RouteComponent() {
 				})}
 				<p className="text-xs text-muted-foreground">
 					Unmatched people's items are left unassigned, and their comments are
-					kept with their Jira name in the text. People you match become members
-					of the projects they appear in.
+					kept with their {sourceName} name in the text. People you match become
+					members of the projects they appear in.
 				</p>
 			</section>
 
