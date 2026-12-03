@@ -71,6 +71,7 @@ import {
 	regenerateGithubSecret,
 	updateGithubStateRules,
 } from "./routes/github";
+import { findProjectInsights } from "./routes/insights";
 import {
 	createPasswordReset,
 	findInstanceStatus,
@@ -351,6 +352,9 @@ export const router = {
 	},
 	states: {
 		find: findStates,
+	},
+	insights: {
+		find: findProjectInsights,
 	},
 	cycles: {
 		find: findCycles,

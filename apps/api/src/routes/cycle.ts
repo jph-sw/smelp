@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted, todayUtc } from "../lib/cycle-snapshot";
 import { Day, daySpan, MAX_CYCLE_DAYS } from "../lib/day";
+import { stateGroupsOf } from "../lib/state-groups";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -413,18 +414,9 @@ export const findCycleBurnup = base
 						oldCycleId: hasCycleIds ? log.oldCycleId : undefined,
 					}));
 
-		const states = (await sql`
-			SELECT id, "group" FROM state WHERE projectId = ${cycle.projectId}
-			UNION ALL
-			SELECT entityId, json_extract(metadata, '$.group') FROM activity_logs
-			WHERE entityType = 'state'
-				AND action = 'state.deleted'
-				AND json_extract(metadata, '$.projectId') = ${cycle.projectId}
-				AND json_type(metadata, '$.group') = 'text'
-		`) as Pick<tables["state"], "id" | "group">[];
 		return burnup(items, logs, days, {
 			cycle,
-			groupOf: new Map(states.map((state) => [state.id, state.group])),
+			groupOf: await stateGroupsOf(cycle.projectId),
 		});
 	});
 
