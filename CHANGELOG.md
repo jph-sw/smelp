@@ -2,6 +2,29 @@
 
 Each release is a git tag. To upgrade, follow [Upgrade](README.md#upgrade) in the README.
 
+## 0.23.0 (2026-12-03)
+
+A features release: replies to comments, a project trash, sub-item progress and blocked markers on the board, signed-in browsers in account settings, and more search filters.
+
+- **Replies:** reply to a comment, and the reply shows a quote of the comment it answers that links back to it. The author of the answered comment is told, even if they stopped watching the item, through a new "Replies to your comments" notification kind.
+- **Trash:** deleting a work item moves it to its project's trash for 30 days, keeping its comments, links and files. Restore items from Project settings → Trash, or with Undo on the delete toast. Project admins can also delete an item for good from the trash right away.
+- **Board and list:** board cards and list rows mark items blocked by an open item, and show sub-item progress like `1/2`.
+- **Search:** filter by `cycle:` (a name, `current` or `none`), `module:`, and `created:` or `updated:` with a day like `>=2026-11-01`. Put a minus before a filter to exclude it, like `-label:bug`.
+- **Descriptions:** a description edit that would overwrite someone else's newer change shows both versions, so you can save yours or keep theirs. Mentioning someone in a description notifies them.
+- **Account:** account settings list your signed-in browsers, and you can sign any of them out, or all but this one.
+- **Reports:** a project's triagers get an inbox notification, and optionally push or email, when a report reaches its triage queue. A burst of reports is one notification until they read it. Webhooks can send the new "Report received" event.
+- **Toasts:** toasts stack behind the newest one and show their type with an icon.
+- **MCP tools:** `add_comment` can reply to a comment, `get_work_item` and `list_activity` give each comment's id and what it replies to, and `search_work_items` takes the new filters.
+- **Fixed:**
+  - Two edits made to one item at the same moment both keep their changes.
+  - A description being typed is saved on reload or browser Back.
+  - Archived projects no longer send due reminders or appear in email digests.
+  - Moving a work item keeps its due reminder and pending digest entries.
+  - List titles get their own line on phones.
+  - The timeline's Today marker no longer covers the date labels.
+
+Upgrading runs 4 database changes automatically. Three add columns and indexes: deleted items, the browser a session signed in from, and which comment a reply answers. Each person's notification choices for comments are copied to the new reply kind. One rebuilds the notification table, keeping its rows, so a notification about a report doesn't need a work item. Back up first, as the README describes.
+
 ## 0.22.0 (2026-12-03)
 
 A small features release: an item context menu and a watchers dropdown.
