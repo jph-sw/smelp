@@ -3,6 +3,7 @@ import { KeyboardSensor, PointerSensor } from "@dnd-kit/dom";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { Blocker } from "@smelp/api";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
 import { MenuContextTrigger, type MenuController } from "@ui-sdk/react/menu";
@@ -11,6 +12,7 @@ import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
 import { formatPoints, formatShortPoints } from "#/lib/points";
 import { cn, initials } from "#/lib/utils";
+import { BlockedMarker } from "../issue/blocked-marker";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { StateItems } from "../issue/item-field-items";
@@ -60,6 +62,7 @@ export function IssueItem({
 	workspaceId,
 	assignee,
 	labels = [],
+	blockedBy,
 	draggable = true,
 	overdue = false,
 	states,
@@ -76,6 +79,8 @@ export function IssueItem({
 	workspaceId: string;
 	assignee?: ProjectMember;
 	labels?: Label[];
+	/** The open items blocking it, which a marker names. */
+	blockedBy?: readonly Blocker[];
 	draggable?: boolean;
 	overdue?: boolean;
 	/**
@@ -162,6 +167,10 @@ export function IssueItem({
 				</div>
 				<div className="text-sm [overflow-wrap:anywhere]">{issue.title}</div>
 				<LabelChips labels={labels} className="mt-1.5" />
+				<BlockedMarker
+					blockers={blockedBy}
+					className="mt-1.5 flex w-fit max-w-full"
+				/>
 				{issue.dueDate && (
 					<div
 						className={cn(

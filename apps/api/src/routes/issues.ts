@@ -9,6 +9,7 @@ import {
 	requireProjectPermission,
 	requireWorkspacePermission,
 	resolveViewer,
+	type Viewer,
 } from "../lib/access";
 import { Day } from "../lib/day";
 import { movedIssueIds } from "../lib/issue-redirect";
@@ -45,7 +46,7 @@ const UpdatedCursor = v.object({ updatedAt: v.number(), id: v.string() });
 export const findIssues = base
 	.input(v.object({ projectId: v.string(), after: v.optional(RankCursor) }))
 	.handler(async ({ input, context }) => {
-		await requireProjectPermission(
+		const { viewer } = await requireProjectPermission(
 			context.headers,
 			input.projectId,
 			"space:read",
@@ -69,16 +70,55 @@ export const findIssues = base
 			rank,
 			id,
 		}));
-		const labelIds = await labelIdsByIssue(page.items.map(({ id }) => id));
+		const ids = page.items.map(({ id }) => id);
+		const [labelIds, blockers] = await Promise.all([
+			labelIdsByIssue(ids),
+			openBlockersByIssue(ids, viewer),
+		]);
 
 		return {
 			items: page.items.map((issue) => ({
 				...issue,
 				labelIds: labelIds.get(issue.id) ?? [],
+				blockedBy: blockers.get(issue.id) ?? [],
 			})),
 			next: page.next,
 		};
 	});
+
+export type Blocker = Pick<tables["issue"], "id" | "title">;
+
+// The open items blocking each open item, oldest relation first. As in Insights,
+// a blocker that is done or cancelled no longer counts, and a done item isn't
+// blocked. Blockers in projects the viewer can't read are left out.
+async function openBlockersByIssue(issueIds: string[], viewer: Viewer) {
+	const byIssue = new Map<string, Blocker[]>();
+	if (issueIds.length === 0) return byIssue;
+	const rows = (await sql`
+		SELECT r.targetId, blocker.id, blocker.title, blocker.projectId
+		FROM issue_relation r
+		JOIN issue blocker ON blocker.id = r.sourceId
+		JOIN state blocker_state ON blocker_state.id = blocker.state
+		JOIN issue blocked ON blocked.id = r.targetId
+		JOIN state blocked_state ON blocked_state.id = blocked.state
+		WHERE r.type = 'blocks'
+			AND r.targetId IN ${sql(issueIds)}
+			AND blocker_state."group" NOT IN ('completed', 'cancelled')
+			AND blocked_state."group" NOT IN ('completed', 'cancelled')
+		ORDER BY r.createdAt, r.rowid
+	`) as (Blocker & { targetId: string; projectId: string })[];
+	const readable = await readableProjectIds(
+		viewer,
+		rows.map((row) => row.projectId),
+	);
+	for (const { targetId, id, title, projectId } of rows) {
+		if (!readable.has(projectId)) continue;
+		const blockers = byIssue.get(targetId) ?? [];
+		blockers.push({ id, title });
+		byIssue.set(targetId, blockers);
+	}
+	return byIssue;
+}
 
 // An item's sub-items, in backlog order. Children always share their parent's
 // project, so reading the parent is enough to read them.
