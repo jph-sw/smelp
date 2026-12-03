@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { inflateRawSync } from "node:zlib";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -72,6 +73,39 @@ const exportKeys = (user: User, format: string, keys: string[]) =>
 		body: new URLSearchParams({ keys: keys.join(" ") }).toString(),
 	});
 
+// Reads a zip's central directory and inflates every file, by name.
+function unzip(bytes: Uint8Array) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const end = bytes.byteLength - 22;
+	expect(view.getUint32(end, true)).toBe(0x06054b50);
+	const count = view.getUint16(end + 10, true);
+	let at = view.getUint32(end + 16, true);
+	const files = new Map<string, string>();
+	const decoder = new TextDecoder();
+	for (let index = 0; index < count; index += 1) {
+		expect(view.getUint32(at, true)).toBe(0x02014b50);
+		const size = view.getUint32(at + 20, true);
+		const nameLength = view.getUint16(at + 28, true);
+		const extra = view.getUint16(at + 30, true);
+		const local = view.getUint32(at + 42, true);
+		const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+		const start =
+			local +
+			30 +
+			view.getUint16(local + 26, true) +
+			view.getUint16(local + 28, true);
+		files.set(
+			name,
+			decoder.decode(inflateRawSync(bytes.subarray(start, start + size))),
+		);
+		at += 46 + nameLength + extra;
+	}
+	return files;
+}
+
+const unzipResponse = async (response: Response) =>
+	unzip(new Uint8Array(await response.arrayBuffer()));
+
 let admin: User;
 let guest: User;
 let outsider: User;
@@ -121,6 +155,21 @@ beforeAll(async () => {
 		id: keys[0] as string,
 		labelIds: [label.id],
 	});
+	await admin.client.comments.create({
+		issueId: keys[0] as string,
+		body: `Looks good, @[Someone else](user:${guest.id}). ![shot](/api/attachments/att-1)`,
+	});
+	await sql`INSERT INTO attachment ${sql({
+		id: "att-1",
+		issueId: keys[0],
+		commentId: null,
+		uploaderId: admin.id,
+		name: "screen [1].png",
+		size: 2048,
+		contentType: "image/png",
+		storageKey: "att-1",
+		createdAt: Date.now(),
+	})}`;
 });
 
 describe("exporting a project's work items", () => {
@@ -243,6 +292,65 @@ describe("exporting a project's work items", () => {
 		expect((await exportAs(outsider, "json")).status).toBe(404);
 		expect((await exportAs(outsider, "csv")).status).toBe(404);
 		expect((await exportAs(null, "json")).status).toBe(401);
+	});
+
+	test("Markdown downloads a zip with a file per item and an index", async () => {
+		const response = await exportAs(guest, "md");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("application/zip");
+		expect(response.headers.get("content-disposition")).toBe(
+			'attachment; filename="EXP-work-items-markdown.zip"',
+		);
+		const files = await unzipResponse(response);
+		expect([...files.keys()]).toEqual([
+			...keys.map((key) => `${key}.md`),
+			"index.md",
+		]);
+		const first = files.get(`${keys[0]}.md`) ?? "";
+		expect(first).toStartWith(
+			`---\nkey: "${keys[0]}"\ntitle: "Plain title"\ntype: "task"\n`,
+		);
+		expect(first).toContain('labels: ["backend"]\n');
+		expect(first).toContain(
+			`url: "http://localhost/${WORKSPACE}/browse/${keys[0]}"\n---\n\n# Plain title\n\nAbout Plain title\n`,
+		);
+		expect(first).toContain(
+			"## Attachments\n\n- [screen \\[1\\].png](http://localhost/api/attachments/att-1) (2.0 KB)\n",
+		);
+		expect(first).toMatch(
+			/## Comments\n\n### ex-admin-\d+, \d{4}-\d\d-\d\d \d\d:\d\d UTC\n\nLooks good, @ex-guest-\d+\. !\[shot\]\(http:\/\/localhost\/api\/attachments\/att-1\)\n$/,
+		);
+		// A title's quotes and line break stay inside the front matter's string.
+		expect(files.get(`${keys[1]}.md`)).toContain(
+			'title: "Has \\"quotes\\", commas\\nand a line break"\n',
+		);
+		expect(files.get("index.md")).toBe(
+			[
+				"# Export",
+				"",
+				`- [${keys[0]}](${keys[0]}.md) Plain title (Backlog)`,
+				`- [${keys[1]}](${keys[1]}.md) Has "quotes", commas and a line break (Backlog)`,
+				`- [${keys[2]}](${keys[2]}.md) =HYPERLINK(1) (Backlog)`,
+				"",
+			].join("\n"),
+		);
+	});
+
+	test("Markdown of the shown items and of a big project", async () => {
+		const shown = await unzipResponse(
+			await exportKeys(guest, "md", [keys[2] as string, "OTHER-1"]),
+		);
+		expect([...shown.keys()]).toEqual([`${keys[2]}.md`, "index.md"]);
+		const big = await unzipResponse(await exportAs(admin, "md", {}, "EXPB"));
+		expect(big.size).toBe(1204);
+		expect(big.get("EXPB-1203.md")).toContain("# Item 1203");
+		const empty = await unzipResponse(await exportAs(admin, "md", {}, "EXPE"));
+		expect([...empty.keys()]).toEqual(["index.md"]);
+	});
+
+	test("an outsider can't export Markdown", async () => {
+		expect((await exportAs(outsider, "md")).status).toBe(404);
+		expect((await exportAs(null, "md")).status).toBe(401);
 	});
 
 	test("an unknown format or method is refused", async () => {

@@ -10,7 +10,13 @@ import {
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
-type Format = "csv" | "json";
+type Format = "csv" | "json" | "md";
+
+const FORMATS: { format: Format; label: string }[] = [
+	{ format: "csv", label: "CSV" },
+	{ format: "json", label: "JSON" },
+	{ format: "md", label: "Markdown (zip)" },
+];
 
 const exportUrl = (projectId: string, format: Format) =>
 	`/api/projects/${encodeURIComponent(projectId)}/export/${format}`;
@@ -44,15 +50,15 @@ export function ExportMenu({
 }) {
 	const choices: { value: string; label: string; run: () => void }[] = [
 		...(filtered
-			? (["csv", "json"] as const).map((format) => ({
+			? FORMATS.map(({ format, label }) => ({
 					value: `shown-${format}`,
-					label: `Shown items as ${format.toUpperCase()}`,
+					label: `Shown items as ${label}`,
 					run: () => download(projectId, format, shownKeys),
 				}))
 			: []),
-		...(["csv", "json"] as const).map((format) => ({
+		...FORMATS.map(({ format, label }) => ({
 			value: `all-${format}`,
-			label: `${filtered ? "All items" : "Work items"} as ${format.toUpperCase()}`,
+			label: `${filtered ? "All items" : "Work items"} as ${label}`,
 			run: () => download(projectId, format),
 		})),
 	];

@@ -109,10 +109,17 @@ describe("exporting", () => {
 		await user.click(
 			await screen.findByRole("menuitem", { name: "All items as JSON" }),
 		);
+		await user.click(screen.getByRole("button", { name: "Export" }));
+		await user.click(
+			await screen.findByRole("menuitem", {
+				name: "Shown items as Markdown (zip)",
+			}),
+		);
 
 		expect(submitted).toEqual([
 			{ action: "/api/projects/WEB/export/csv", method: "post", keys: "WEB-2" },
 			{ action: "/api/projects/WEB/export/json", method: "get", keys: null },
+			{ action: "/api/projects/WEB/export/md", method: "post", keys: "WEB-2" },
 		]);
 	});
 
@@ -122,7 +129,11 @@ describe("exporting", () => {
 		await user.click(screen.getByRole("button", { name: "Export" }));
 		expect(
 			(await screen.findAllByRole("menuitem")).map((item) => item.textContent),
-		).toEqual(["Work items as CSV", "Work items as JSON"]);
+		).toEqual([
+			"Work items as CSV",
+			"Work items as JSON",
+			"Work items as Markdown (zip)",
+		]);
 	});
 });
 
