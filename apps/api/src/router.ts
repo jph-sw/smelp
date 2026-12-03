@@ -162,6 +162,7 @@ import {
 import {
 	bulkRestoreIssues,
 	findTrashedIssues,
+	purgeIssue,
 	restoreIssue,
 } from "./routes/issue-trash";
 import {
@@ -393,6 +394,7 @@ export const router = {
 		duplicate: duplicateIssue,
 		move: moveIssue,
 		restore: restoreIssue,
+		purge: purgeIssue,
 		findTrashed: findTrashedIssues,
 		watchers: findWatchers,
 		setWatching,
