@@ -251,7 +251,8 @@ function RouteComponent() {
 								style={{ left: todayLeft }}
 							/>
 						</div>
-						<div className="sticky top-0 z-20 h-8 border-b bg-background">
+						{/* The tick labels and the Today pill get a row each, so early in a period the pill can't cover that period's label. */}
+						<div className="sticky top-0 z-20 h-12 border-b bg-background">
 							{ticks.map((tick) => (
 								<span
 									key={tick.day}
@@ -262,7 +263,7 @@ function RouteComponent() {
 								</span>
 							))}
 							<span
-								className="absolute top-1.5 z-10 -translate-x-1/2 rounded bg-destructive px-1 text-xs text-white"
+								className="absolute bottom-1.5 z-10 -translate-x-1/2 rounded bg-destructive px-1 text-xs text-white"
 								style={{ left: todayLeft }}
 							>
 								Today
