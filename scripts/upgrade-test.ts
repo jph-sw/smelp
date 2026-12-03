@@ -239,6 +239,16 @@ try {
 	console.log(
 		hasApiTokens ? "  + API token" : "  - no API tokens in this version",
 	);
+	// Before per-kind preferences, email was one switch for everything.
+	const emailOn = await rpc("auth/updateNotificationPreferences", {
+		emailNotifications: true,
+	});
+	const choseEmail = emailOn.status === 200;
+	console.log(
+		choseEmail
+			? "  + notification email turned on"
+			: "  - no single email switch in this version",
+	);
 
 	// Items pointing at a state, parent and person that don't exist, as data from
 	// before those references had foreign keys could.
@@ -470,11 +480,24 @@ try {
 	});
 	if (!missing(inbox.status)) {
 		check(inbox.status === 200, "the inbox works for an old account");
-		const me = await ok<{ user: { notifyByEmail?: number } }>("auth/me");
-		check(
-			!me.user.notifyByEmail,
-			"notification email is off for the old account",
+		const preferences = await rpc<Record<string, { email: boolean }>>(
+			"auth/notificationPreferences",
 		);
+		if (missing(preferences.status)) {
+			const me = await ok<{ user: { notifyByEmail?: number } }>("auth/me");
+			check(
+				!!me.user.notifyByEmail === choseEmail,
+				"keeps the old account's email choice",
+			);
+		} else {
+			check(
+				preferences.status === 200 &&
+					Object.values(preferences.data).every(
+						(channels) => channels.email === choseEmail,
+					),
+				"keeps the old account's email choice for every kind of notification",
+			);
+		}
 	}
 
 	// Phase 3 features, on the project and work item from before the upgrade.

@@ -13,8 +13,6 @@ export type auth_user = {
 	email: string;
 	role: string | null;
 	image: string | null;
-	/** 1 when they asked for notification emails; off (0) by default. */
-	notifyByEmail: number;
 	/** 0 until they confirm the address, for public sign-ups on an instance with email. */
 	emailVerified: number;
 	createdAt: number;

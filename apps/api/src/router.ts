@@ -35,6 +35,7 @@ import {
 	resetPassword,
 } from "./routes/auth/password";
 import {
+	notificationPreferences,
 	removeAvatar,
 	setAvatar,
 	updateNotificationPreferences,
@@ -218,6 +219,7 @@ export const router = {
 		updateProfile,
 		setAvatar,
 		removeAvatar,
+		notificationPreferences,
 		updateNotificationPreferences,
 		verifyEmail,
 		resendEmailVerification,

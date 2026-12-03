@@ -4,6 +4,10 @@ import { SQL } from "bun";
 import * as v from "valibot";
 import { requireSession } from "../../lib/access";
 import { detectImageType, MAX_AVATAR_BYTES } from "../../lib/avatars";
+import {
+	changePreferences,
+	preferencesFor,
+} from "../../lib/notification-preferences";
 import { base } from "../../orpc";
 
 const sql = new DB().sqlite;
@@ -94,13 +98,26 @@ export const removeAvatar = base.handler(async ({ context }) => {
 	return { success: true };
 });
 
+const channels = v.optional(
+	v.object({ inbox: v.optional(v.boolean()), email: v.optional(v.boolean()) }),
+);
+
+export const notificationPreferences = base.handler(async ({ context }) => {
+	const session = await requireSession(context.headers);
+	return preferencesFor(session.userId);
+});
+
+// Only what's passed changes, so one switch can be flipped on its own.
 export const updateNotificationPreferences = base
-	.input(v.object({ emailNotifications: v.boolean() }))
+	.input(
+		v.object({
+			mention: channels,
+			assigned: channels,
+			comment: channels,
+			status_changed: channels,
+		}),
+	)
 	.handler(async ({ input, context }) => {
 		const session = await requireSession(context.headers);
-		await sql`
-			UPDATE auth_user SET notifyByEmail = ${input.emailNotifications ? 1 : 0}
-			WHERE id = ${session.userId}
-		`;
-		return { emailNotifications: input.emailNotifications };
+		return changePreferences(session.userId, input);
 	});

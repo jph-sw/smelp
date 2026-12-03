@@ -481,10 +481,14 @@ describe("notification emails", () => {
 				createdAt: Date.now(),
 			})}`;
 		}
-		const [state] = await owner.client.states.find({ projectId });
+		const states = await owner.client.states.find({ projectId });
+		const state = states[0];
 		if (wantsEmail) {
 			await person.client.auth.updateNotificationPreferences({
-				emailNotifications: true,
+				mention: { email: true },
+				assigned: { email: true },
+				comment: { email: true },
+				status_changed: { email: true },
 			});
 		}
 		const create = (title = "Mail me", assignee?: string) =>
@@ -497,7 +501,12 @@ describe("notification emails", () => {
 				assignee,
 			});
 		const assign = (title?: string) => create(title, person.id);
-		return { owner, person, workspaceId, create, assign };
+		const move = (issueId: string) =>
+			owner.client.issue.update({
+				id: issueId,
+				state: states[states.length - 1]?.id ?? "",
+			});
+		return { owner, person, workspaceId, create, assign, move };
 	};
 
 	test("nothing is sent unless the person turned it on", async () => {
@@ -505,6 +514,30 @@ describe("notification emails", () => {
 		await assign();
 		await notificationsIdle();
 		expect(received.length).toBe(0);
+	});
+
+	test("only the kinds of notification the person chose arrive by email", async () => {
+		const { owner, person, workspaceId, assign, move } = await setup(true);
+		await person.client.auth.updateNotificationPreferences({
+			status_changed: { email: false },
+		});
+		const issue = await assign();
+		await waitForMail(1);
+		await person.client.notifications.markReadForIssue({ issueId: issue.id });
+
+		await move(issue.id);
+		await notificationsIdle();
+		expect(received.length).toBe(1);
+		const [moved] = (await person.client.notifications.find({ workspaceId }))
+			.notifications;
+		expect(moved?.type).toBe("status_changed");
+
+		await owner.client.comments.create({
+			issueId: issue.id,
+			body: `Look @[${person.displayName}](user:${person.id})`,
+		});
+		await waitForMail(2);
+		expect(received[1]?.text).toContain("mentioned you");
 	});
 
 	test("sends a link to the item when it is on", async () => {

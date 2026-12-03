@@ -173,7 +173,6 @@ async function resolve(
 		updatedAt: now,
 		role: "user",
 		image: null,
-		notifyByEmail: 0,
 		// The provider said the address is verified, or we'd have stopped above.
 		emailVerified: 1,
 	};
