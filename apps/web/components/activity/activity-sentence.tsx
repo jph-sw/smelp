@@ -278,6 +278,12 @@ export function ActivitySentence({
 					merged pull request <Strong>#{d.name}</Strong> for {issue} on GitHub
 				</>
 			);
+		case "issue.pull_request_unlinked":
+			return (
+				<>
+					removed {issue} from pull request <Strong>#{d.name}</Strong> on GitHub
+				</>
+			);
 		case "comment.created":
 			return <>commented on {issue}</>;
 		case "comment.updated":

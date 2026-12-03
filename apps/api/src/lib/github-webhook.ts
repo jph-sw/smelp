@@ -2,6 +2,7 @@ import { DB, type tables } from "@smelp/db";
 import { type DomainEvent, eventBus } from "@smelp/events";
 import {
 	type Delivery,
+	type GithubRef,
 	issueKeys,
 	parseDelivery,
 	pullRequestMilestones,
@@ -42,12 +43,55 @@ type LinkedIssue = Pick<
 	"id" | "workspaceId" | "projectId" | "title"
 >;
 
+// A pull request's title, body and branch can be edited, so the items it no
+// longer names lose their link to it. Branches and commits can't lose a key.
+async function unlinkPullRequest(
+	tx: typeof sql,
+	projectId: string,
+	delivery: Delivery,
+	ref: GithubRef,
+	keys: string[],
+): Promise<DomainEvent[]> {
+	if (ref.kind !== "pull_request") return [];
+	const stale = (await tx`
+		SELECT r.id, i.id AS issueId, i.workspaceId, i.projectId, i.title
+		FROM issue_github_ref r JOIN issue i ON i.id = r.issueId
+		WHERE i.projectId = ${projectId} AND r.repo = ${delivery.repo}
+			AND r.kind = 'pull_request' AND r.ref = ${ref.ref}
+	`) as (LinkedIssue & { issueId: string })[];
+
+	const events: DomainEvent[] = [];
+	for (const link of stale) {
+		if (keys.includes(link.issueId)) continue;
+		await tx`DELETE FROM issue_github_ref WHERE id = ${link.id}`;
+		events.push({
+			type: "issue.pull_request_unlinked",
+			entityId: link.issueId,
+			workspaceId: link.workspaceId,
+			actorId: null,
+			payload: {
+				projectId: link.projectId,
+				title: link.title,
+				field: "pull_request",
+				oldValue: ref.ref,
+				newValue: null,
+				repo: delivery.repo,
+				githubLogin: delivery.sender,
+			},
+		});
+	}
+	return events;
+}
+
 // Each ref is stored once per item it names, so a redelivery or an edited pull
 // request updates the row instead of adding one.
 async function linkRefs(projectId: string, delivery: Delivery) {
 	const keysByRef = delivery.refs.map((ref) => issueKeys(ref.text, projectId));
 	const keys = [...new Set(keysByRef.flat())];
-	if (keys.length === 0) return;
+	const hasPullRequest = delivery.refs.some(
+		(ref) => ref.kind === "pull_request",
+	);
+	if (keys.length === 0 && !hasPullRequest) return;
 
 	const issueById = new Map<string, LinkedIssue>();
 	for (let start = 0; start < keys.length; start += KEYS_PER_QUERY) {
@@ -63,6 +107,15 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 	const now = Date.now();
 	await sql.begin(async (tx) => {
 		for (const [index, ref] of delivery.refs.entries()) {
+			events.push(
+				...(await unlinkPullRequest(
+					tx,
+					projectId,
+					delivery,
+					ref,
+					keysByRef[index] ?? [],
+				)),
+			);
 			for (const key of keysByRef[index] ?? []) {
 				const issue = issueById.get(key);
 				if (!issue) continue;

@@ -27,6 +27,13 @@ type PullRequestChange = IssueRef & {
 	repo: string;
 	githubLogin: string | null;
 };
+type PullRequestUnlink = IssueRef & {
+	field: "pull_request";
+	oldValue: string;
+	newValue: null;
+	repo: string;
+	githubLogin: string | null;
+};
 // The ids say which cycle it was even after a rename; the names keep the log readable.
 type CycleChange = IssueRef & {
 	field: "cycle";
@@ -138,6 +145,7 @@ export type DomainEvent =
 			PullRequestChange,
 			null
 	  >
+	| Event<"issue.pull_request_unlinked", PullRequestUnlink, null>
 	| Event<"comment.created", IssueRef & { issueId: string }>
 	| Event<
 			"comment.updated",

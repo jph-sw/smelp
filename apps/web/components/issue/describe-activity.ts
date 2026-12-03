@@ -106,6 +106,8 @@ export function describeActivity(
 			return `linked pull request #${entry.newValue} from GitHub`;
 		case "issue.pull_request_merged":
 			return `merged pull request #${entry.newValue} on GitHub`;
+		case "issue.pull_request_unlinked":
+			return `removed this work item from pull request #${entry.oldValue} on GitHub`;
 		default:
 			return "changed this work item";
 	}

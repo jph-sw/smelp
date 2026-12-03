@@ -430,6 +430,53 @@ describe("webhook deliveries", () => {
 		]);
 	});
 
+	test("an edit that drops a key unlinks the pull request from that item only", async () => {
+		const dropped = await newItem();
+		const kept = await newItem();
+		await deliver(
+			"pull_request",
+			pullRequest({ number: 6, body: `Closes ${dropped} and ${kept}` }),
+		);
+		await deliver("push", {
+			ref: "refs/heads/main",
+			repository,
+			sender,
+			commits: [
+				{
+					id: "c0ffee6",
+					message: `${dropped} first try`,
+					url: `${REPO_URL}/commit/c0ffee6`,
+				},
+			],
+		});
+
+		const edited = pullRequest({
+			number: 6,
+			action: "edited",
+			body: `Closes ${kept}`,
+		});
+		expect((await deliver("pull_request", edited)).status).toBe(200);
+		await deliver("pull_request", edited);
+
+		expect((await refs(dropped)).map(({ kind, ref }) => [kind, ref])).toEqual([
+			["commit", "c0ffee6"],
+		]);
+		expect((await refs(kept)).map(({ kind, ref }) => [kind, ref])).toEqual([
+			["pull_request", "6"],
+		]);
+
+		await eventBus.drain();
+		const activity = await githubActivity(dropped);
+		expect(activity.map(({ action }) => action)).toEqual([
+			"issue.pull_request_linked",
+			"issue.pull_request_unlinked",
+		]);
+		expect(activity[1]).toMatchObject({ oldValue: "6", actorName: "octocat" });
+		expect((await githubActivity(kept)).map(({ action }) => action)).toEqual([
+			"issue.pull_request_linked",
+		]);
+	});
+
 	test("marks a merged pull request and logs the merge once", async () => {
 		const item = await newItem();
 		await deliver("pull_request", pullRequest({ key: item, number: 5 }));
