@@ -57,9 +57,9 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 		const comment = (
 			await sql`SELECT * FROM comment WHERE id = ${event.entityId}`
 		)[0] as tables["comment"] | undefined;
-		const issue = (await sql`SELECT * FROM issue WHERE id = ${issueId}`)[0] as
-			| tables["issue"]
-			| undefined;
+		const issue = (
+			await sql`SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL`
+		)[0] as tables["issue"] | undefined;
 		if (!comment || !issue) return [];
 
 		const draft = {

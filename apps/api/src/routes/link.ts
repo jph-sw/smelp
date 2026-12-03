@@ -41,9 +41,9 @@ const Title = v.pipe(
 );
 
 async function findIssueOrThrow(issueId: string) {
-	const issue = (await sql`SELECT * FROM issue WHERE id = ${issueId}`)[0] as
-		| tables["issue"]
-		| undefined;
+	const issue = (
+		await sql`SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL`
+	)[0] as tables["issue"] | undefined;
 	if (!issue) throw new ORPCError("NOT_FOUND");
 	return issue;
 }

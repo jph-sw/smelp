@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { purgeTrash } = await import("../src/lib/trash");
 const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
@@ -194,13 +195,15 @@ describe("editing work items", () => {
 		}
 	});
 
-	test("deleting removes the work item and its comments", async () => {
+	test("deleting hides the work item, and emptying the trash removes it and its comments", async () => {
 		const { id } = await member.client.issue.create(newIssue());
 		await member.client.comments.create({ issueId: id, body: "Hello" });
 
 		await member.client.issue.delete({ id });
 
 		await expectCode(member.client.issue.find({ issueId: id }), "NOT_FOUND");
+		await purgeTrash(Date.now() + 31 * 24 * 60 * 60 * 1000);
+		expect(await sql`SELECT id FROM issue WHERE id = ${id}`).toHaveLength(0);
 		const comments = await sql`SELECT id FROM comment WHERE issueId = ${id}`;
 		expect(comments.length).toBe(0);
 	});

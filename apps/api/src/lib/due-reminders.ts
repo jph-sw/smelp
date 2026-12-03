@@ -36,6 +36,7 @@ async function remind(now: number) {
 		JOIN state s ON s.id = i.state
 		LEFT JOIN due_reminder r ON r.issueId = i.id AND r.userId = i.assignee
 		WHERE i.assignee IS NOT NULL
+			AND i.deletedAt IS NULL
 			AND i.dueDate IN (${today}, ${tomorrow})
 			AND s."group" NOT IN ('completed', 'cancelled')
 			AND (r.dueDate IS NULL OR r.dueDate != i.dueDate)

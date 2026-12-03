@@ -15,6 +15,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { purgeTrash } = await import("../src/lib/trash");
 const { eventBus } = await import("@smelp/events");
 const {
 	attachmentResponse,
@@ -578,7 +579,7 @@ describe("deleting", () => {
 		expect(rows.length).toBe(0);
 	});
 
-	test("deleting a work item removes the files on it and on its comments", async () => {
+	test("emptying a deleted work item from the trash removes the files on it and on its comments", async () => {
 		const issue = await newIssue("Doomed");
 		const comment = await member.client.comments.create({
 			issueId: issue.id,
@@ -594,7 +595,12 @@ describe("deleting", () => {
 		}
 
 		await member.client.issue.delete({ id: issue.id });
+		// Kept in the trash, so the item can come back with them.
+		for (const key of keys) {
+			expect(existsSync(path.join(attachmentsPath(), key))).toBe(true);
+		}
 
+		await purgeTrash(Date.now() + 31 * 24 * 60 * 60 * 1000);
 		for (const key of keys) {
 			expect(existsSync(path.join(attachmentsPath(), key))).toBe(false);
 		}

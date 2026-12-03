@@ -154,6 +154,7 @@ import {
 	findIssueTemplates,
 	updateIssueTemplate,
 } from "./routes/issue-template";
+import { findTrashedIssues, restoreIssue } from "./routes/issue-trash";
 import {
 	findChildIssues,
 	findIssues,
@@ -377,6 +378,8 @@ export const router = {
 		delete: deleteIssue,
 		duplicate: duplicateIssue,
 		move: moveIssue,
+		restore: restoreIssue,
+		findTrashed: findTrashedIssues,
 		watchers: findWatchers,
 		setWatching,
 		addWatcher,

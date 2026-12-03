@@ -168,7 +168,7 @@ async function detailsOf(ids: string[], baseUrl: string, viewer: Viewer) {
 		JOIN issue other ON other.id = CASE
 			WHEN issue_relation.sourceId = ends.issueId THEN issue_relation.targetId
 			ELSE issue_relation.sourceId
-		END
+		END AND other.deletedAt IS NULL
 		ORDER BY issue_relation.createdAt, issue_relation.rowid
 	`) as (Pick<tables["issue_relation"], "type" | "sourceId" | "createdAt"> & {
 		issueId: string;

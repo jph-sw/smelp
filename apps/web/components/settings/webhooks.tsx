@@ -41,6 +41,7 @@ const EVENT_LABELS: Record<string, string> = {
 	"issue.status_changed": "State changed",
 	"issue.assigned": "Assignee changed",
 	"issue.deleted": "Work item deleted",
+	"issue.restored": "Work item restored",
 	"issue.moved": "Moved to another project",
 	"issue.label_added": "Label added",
 	"issue.label_removed": "Label removed",

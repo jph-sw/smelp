@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { purgeTrash } = await import("../src/lib/trash");
 const { eventBus } = await import("@smelp/events");
 
 const sql = new DB().sqlite;
@@ -313,13 +314,23 @@ describe("links", () => {
 		}
 	});
 
-	test("deleting a work item removes its links", async () => {
+	test("a deleted work item keeps its links until the trash is emptied", async () => {
 		const issue = await member.client.issue.create(newIssue());
 		await member.client.links.create({
 			issueId: issue.id,
 			url: "https://example.com",
 		});
 		await member.client.issue.delete({ id: issue.id });
+		await expect(
+			member.client.links.find({ issueId: issue.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await member.client.issue.restore({ id: issue.id });
+		expect(await member.client.links.find({ issueId: issue.id })).toHaveLength(
+			1,
+		);
+
+		await member.client.issue.delete({ id: issue.id });
+		await purgeTrash(Date.now() + 31 * 24 * 60 * 60 * 1000);
 		const rows = (await sql`
 			SELECT id FROM issue_link WHERE issueId = ${issue.id}
 		`) as unknown[];

@@ -301,9 +301,9 @@ export async function requireWorkspacePermission(
 
 /** Reading a work item, for anyone its project is public for. */
 export async function requireIssueRead(headers: Headers, issueId: string) {
-	const issue = (await sql`SELECT * FROM issue WHERE id = ${issueId}`)[0] as
-		| tables["issue"]
-		| undefined;
+	const issue = (
+		await sql`SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL`
+	)[0] as tables["issue"] | undefined;
 	if (!issue) {
 		throw refusal(await resolveViewer(headers));
 	}

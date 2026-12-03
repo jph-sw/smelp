@@ -126,6 +126,7 @@ export type DomainEvent =
 	  >
 	| Event<"issue.updated", CycleChange>
 	| Event<"issue.deleted", IssueRef>
+	| Event<"issue.restored", IssueRef>
 	// The item moved to projectId and got a new key, which is the event's entityId.
 	| Event<
 			"issue.moved",

@@ -4,7 +4,6 @@ import { eventBus } from "@smelp/events";
 import type { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
-import { removeAttachmentFiles } from "../lib/attachments";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
@@ -42,7 +41,8 @@ const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 // permission check covers them all.
 async function itemsInProject(db: SQL, ids: string[], projectId: string) {
 	const items = (await db`
-		SELECT * FROM issue WHERE id IN ${db(ids)} AND projectId = ${projectId}
+		SELECT * FROM issue
+		WHERE id IN ${db(ids)} AND projectId = ${projectId} AND deletedAt IS NULL
 	`) as Issue[];
 	if (items.length !== ids.length) {
 		throw new ORPCError("NOT_FOUND", {
@@ -399,7 +399,7 @@ async function logChanges(
 	}
 }
 
-// Deletes many items of one project in one transaction. Sub-items of a deleted
+// Moves many items of one project to the trash in one transaction. Sub-items of a deleted
 // item that aren't deleted with it stay, as top-level items.
 export const bulkDeleteIssues = base
 	.input(v.object({ projectId: NonEmpty, ids: Ids }))
@@ -412,37 +412,33 @@ export const bulkDeleteIssues = base
 		);
 		const ids = [...new Set(input.ids)];
 
-		const { items, detached, files } = await sql.begin(
-			"IMMEDIATE",
-			async (tx) => {
-				const items = await itemsInProject(tx, ids, project.id);
-				const files = (
-					(await tx`
-						SELECT storageKey FROM attachment WHERE issueId IN ${tx(ids)}
-					`) as Pick<tables["attachment"], "storageKey">[]
-				).map((row) => row.storageKey);
-				await freezeCompleted(
-					tx,
-					items.map((item) => item.cycleId),
-				);
-				const detached = (await tx`
-					SELECT id, title, parentId FROM issue
-					WHERE parentId IN ${tx(ids)} AND id NOT IN ${tx(ids)}
-				`) as Pick<Issue, "id" | "title" | "parentId">[];
-				if (detached.length > 0) {
-					await tx`
-						UPDATE issue SET
-							parentId = NULL,
-							updatedAt = ${Date.now()},
-							updatedBy = ${caller.userId}
-						WHERE id IN ${tx(detached.map((child) => child.id))}
-					`;
-				}
-				await tx`DELETE FROM issue WHERE id IN ${tx(ids)}`;
-				return { items, detached, files };
-			},
-		);
-		await removeAttachmentFiles(files);
+		// The items go to the trash with their comments, links and files, so they
+		// can be restored.
+		const { items, detached } = await sql.begin("IMMEDIATE", async (tx) => {
+			const items = await itemsInProject(tx, ids, project.id);
+			await freezeCompleted(
+				tx,
+				items.map((item) => item.cycleId),
+			);
+			const detached = (await tx`
+				SELECT id, title, parentId FROM issue
+				WHERE parentId IN ${tx(ids)} AND id NOT IN ${tx(ids)}
+					AND deletedAt IS NULL
+			`) as Pick<Issue, "id" | "title" | "parentId">[];
+			const now = Date.now();
+			await tx`
+				UPDATE issue SET
+					parentId = NULL,
+					updatedAt = ${now},
+					updatedBy = ${caller.userId}
+				WHERE parentId IN ${tx(ids)} AND id NOT IN ${tx(ids)}
+			`;
+			await tx`
+				UPDATE issue SET deletedAt = ${now}, deletedBy = ${caller.userId}
+				WHERE id IN ${tx(ids)}
+			`;
+			return { items, detached };
+		});
 
 		for (const child of detached) {
 			eventBus.emit({

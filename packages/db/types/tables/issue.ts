@@ -33,4 +33,7 @@ export type issue = {
 	updatedAt: number;
 	createdBy: string | null;
 	updatedBy: string | null;
+	/** When the item went to the trash. Null while it isn't deleted. */
+	deletedAt: number | null;
+	deletedBy: string | null;
 };

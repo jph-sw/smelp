@@ -28,7 +28,7 @@ export async function freezeCompleted(
 			TOTAL(CASE WHEN state."group" = 'completed' THEN issue.estimate END),
 			${Date.now()}
 		FROM cycle
-		LEFT JOIN issue ON issue.cycleId = cycle.id
+		LEFT JOIN issue ON issue.cycleId = cycle.id AND issue.deletedAt IS NULL
 		LEFT JOIN state ON state.id = issue.state
 		WHERE cycle.id IN ${db(ids)} AND cycle.endDate < ${today}
 		GROUP BY cycle.id

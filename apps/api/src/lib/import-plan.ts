@@ -857,6 +857,8 @@ export function buildPlan<I extends ImportIssue>(
 				updatedAt: issue.updatedAt ?? created,
 				createdBy: reporterId,
 				updatedBy: null,
+				deletedAt: null,
+				deletedBy: null,
 			});
 
 			for (const comment of issue.comments) {

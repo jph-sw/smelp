@@ -17,6 +17,7 @@ const auth = new Auth();
 
 const MIGRATION = "1796239398010_issue_foreign_keys.sql";
 const SEARCH_MIGRATION = "1796259005199_issue_search.sql";
+const TRASH_MIGRATION = "1796328195105_issue_trash.sql";
 const WORKSPACE = "issue_fk_tests";
 const PROJECT = "IFK";
 const OTHER_PROJECT = "IFO";
@@ -89,6 +90,14 @@ async function runMigrationAgain() {
 			DROP TRIGGER issue_search_comment_update;
 			DROP TRIGGER issue_search_comment_delete;
 			${readFileSync(path.join(import.meta.dir, "../../../migrations", SEARCH_MIGRATION), "utf8")}`,
+		);
+		// The rebuild also drops the columns later migrations added to issue.
+		writeFileSync(
+			path.join(folder, `3_again_${crypto.randomUUID()}_${TRASH_MIGRATION}`),
+			readFileSync(
+				path.join(import.meta.dir, "../../../migrations", TRASH_MIGRATION),
+				"utf8",
+			),
 		);
 		await new Migrator(folder).up();
 	} finally {
@@ -235,10 +244,12 @@ describe("the migration for items with broken references", () => {
 		expect(indexes.map((i) => i.name)).toEqual([
 			"issue_assignee",
 			"issue_cycleId",
+			"issue_deletedAt",
 			"issue_moduleId",
 			"issue_parentId",
 			"issue_project_rank",
 			"issue_project_state",
+			"issue_trash",
 			"issue_workspace_assignee",
 		]);
 	});

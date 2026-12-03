@@ -139,6 +139,7 @@ export async function pageOf(projectId: string, after: Row | undefined) {
 		LEFT JOIN cycle ON cycle.id = issue.cycleId
 		LEFT JOIN module ON module.id = issue.moduleId
 		WHERE issue.projectId = ${projectId}
+			AND issue.deletedAt IS NULL
 			${cursor}
 		ORDER BY issue.rank, issue.id
 		LIMIT ${PAGE_SIZE}

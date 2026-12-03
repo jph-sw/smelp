@@ -266,7 +266,7 @@ async function progressOf(cycleIds: string[]) {
 			TOTAL(issue.estimate) AS points
 		FROM issue
 		JOIN state ON state.id = issue.state
-		WHERE issue.cycleId IN ${sql(cycleIds)}
+		WHERE issue.cycleId IN ${sql(cycleIds)} AND issue.deletedAt IS NULL
 		GROUP BY issue.cycleId, state."group"
 	`) as { cycleId: string; group: string; count: number; points: number }[];
 	for (const row of rows) {
@@ -368,6 +368,7 @@ export const findCycleBurnup = base
 			FROM issue
 			LEFT JOIN state ON state.id = issue.state
 			WHERE issue.projectId = ${cycle.projectId}
+				AND issue.deletedAt IS NULL
 				AND (
 					issue.cycleId = ${cycle.id}
 					OR EXISTS (
@@ -580,7 +581,8 @@ export const deleteCycle = base
 		// Its items stay, without a cycle, rather than pointing at something gone.
 		const released = await sql.begin(async (tx) => {
 			const items = (await tx`
-				SELECT id, title FROM issue WHERE cycleId = ${cycle.id}
+				SELECT id, title FROM issue
+				WHERE cycleId = ${cycle.id} AND deletedAt IS NULL
 			`) as Pick<tables["issue"], "id" | "title">[];
 			await tx`
 				UPDATE issue SET

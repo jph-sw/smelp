@@ -61,6 +61,7 @@ export const findIssues = base
 			SELECT ${cardColumns()}
 			FROM issue
 			WHERE projectId = ${input.projectId}
+				AND deletedAt IS NULL
 				${afterCursor}
 			ORDER BY rank, id
 			LIMIT ${ISSUES_PAGE_SIZE + 1}
@@ -90,7 +91,7 @@ export const findChildIssues = base
 		return (await sql`
 			SELECT id, title, type, state
 			FROM issue
-			WHERE parentId = ${input.issueId}
+			WHERE parentId = ${input.issueId} AND deletedAt IS NULL
 			ORDER BY rank, id
 		`) as Pick<tables["issue"], "id" | "title" | "type" | "state">[];
 	});
@@ -121,6 +122,7 @@ const myOpenIssues = (
 		ON auth_space_member.spaceId = project.spaceId
 		AND auth_space_member.userId = ${userId}
 	WHERE issue.workspaceId = ${workspaceId}
+		AND issue.deletedAt IS NULL
 		AND project.archivedAt IS NULL
 		AND state."group" NOT IN ('completed', 'cancelled')
 		AND ${whose}
@@ -299,6 +301,7 @@ async function findReadableIssues(
 		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
 		${join}
 		WHERE ${readable}
+			AND issue.deletedAt IS NULL
 			AND ${matches}
 		ORDER BY ${orderBy}
 		LIMIT ${SEARCH_LIMIT}
@@ -684,6 +687,7 @@ export const resolveIssueKeys = base
 			FROM issue
 			JOIN state ON state.id = issue.state
 			WHERE issue.id IN ${sql([...new Set([...input.keys, ...moved.values()])])}
+				AND issue.deletedAt IS NULL
 		`) as (WorkItemKeyLink & Pick<tables["issue"], "projectId">)[];
 		const byId = new Map(found.map((row) => [row.id, row]));
 		const rows = input.keys.flatMap((key) => {

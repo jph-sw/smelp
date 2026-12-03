@@ -222,7 +222,7 @@ async function sendDigest(digest: Digest, now: number) {
 				i.title, p.name AS projectName, COALESCE(a.displayName, e.actorLogin) AS actorName,
 				n.readAt
 			FROM email_digest_entry e
-			JOIN issue i ON i.id = e.issueId
+			JOIN issue i ON i.id = e.issueId AND i.deletedAt IS NULL
 			JOIN project p ON p.id = e.projectId
 			LEFT JOIN auth_user a ON a.id = e.actorId
 			LEFT JOIN notification n ON n.userId = e.userId AND n.issueId = e.issueId

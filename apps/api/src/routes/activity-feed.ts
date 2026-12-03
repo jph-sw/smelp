@@ -336,7 +336,10 @@ export const findWorkspaceActivity = base
 					) AS actorName,
 					actor.image AS actorImage,
 					COALESCE(i.title, ci.title) AS issueTitle,
-					(i.id IS NOT NULL OR ci.id IS NOT NULL) AS issueExists,
+					(
+						(i.id IS NOT NULL AND i.deletedAt IS NULL)
+						OR (ci.id IS NOT NULL AND ci.deletedAt IS NULL)
+					) AS issueExists,
 					oldState.name AS oldStateName,
 					newState.name AS newStateName,
 					oldUser.displayName AS oldUserName,
@@ -349,6 +352,7 @@ export const findWorkspaceActivity = base
 							JOIN project rp ON rp.id = ri.projectId
 							JOIN auth_space_member rm ON rm.spaceId = rp.spaceId
 							WHERE ri.id = json_extract(a.metadata, '$.relatedId')
+								AND ri.deletedAt IS NULL
 								AND rm.userId = ${userId}
 						)
 						THEN json_extract(a.metadata, '$.relatedId')

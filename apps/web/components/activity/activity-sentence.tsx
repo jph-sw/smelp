@@ -219,6 +219,8 @@ export function ActivitySentence({
 					{event.issue?.title && ` "${event.issue.title}"`}
 				</>
 			);
+		case "issue.restored":
+			return <>restored {issue} from the trash</>;
 		case "issue.moved":
 			return (
 				<>
