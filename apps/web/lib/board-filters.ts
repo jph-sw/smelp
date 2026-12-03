@@ -96,7 +96,7 @@ export function parseBoardFilters(
 
 // Without "view", the page shows the board, so existing links keep working.
 export type BoardSearch = BoardFilters & {
-	view?: "list";
+	view?: "list" | "calendar";
 	sort?: ListSort;
 	group?: GroupBy;
 };
@@ -105,7 +105,10 @@ export const parseBoardSearch = (
 	search: Record<string, unknown>,
 ): BoardSearch => ({
 	...parseBoardFilters(search),
-	view: search.view === "list" ? "list" : undefined,
+	view:
+		search.view === "list" || search.view === "calendar"
+			? search.view
+			: undefined,
 	sort: isListSort(search.sort) ? search.sort : undefined,
 	group: isGroupBy(search.group) ? search.group : undefined,
 });

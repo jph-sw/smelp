@@ -13,6 +13,7 @@ import { ArchivedBanner } from "#/components/project/archived-banner";
 import { BulkActionBar } from "#/components/project/bulk-action-bar";
 import { ExportMenu } from "#/components/project/export-menu";
 import { ReportButton, TriageButton } from "#/components/project/intake";
+import { IssueCalendar } from "#/components/project/issue-calendar";
 import { IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
@@ -270,8 +271,12 @@ function RouteComponent() {
 					})
 				}
 				groupBy={groupBy}
-				onGroupByChange={(group) =>
-					navigate({ search: { ...search, group }, replace: true })
+				// The calendar places items by day, so it has no groups.
+				onGroupByChange={
+					view === "calendar"
+						? undefined
+						: (group) =>
+								navigate({ search: { ...search, group }, replace: true })
 				}
 				members={members}
 				states={states}
@@ -328,7 +333,17 @@ function RouteComponent() {
 					)}
 				</p>
 			)}
-			{view === "list" ? (
+			{view === "calendar" ? (
+				<IssueCalendar
+					issues={shownIssues}
+					states={states}
+					workspaceId={workspaceId}
+					today={today}
+					onDueDateChange={
+						canWrite ? (id, dueDate) => moveIssue({ id, dueDate }) : undefined
+					}
+				/>
+			) : view === "list" ? (
 				<div className="relative flex min-h-0 flex-1 flex-col">
 					<IssueList
 						issues={visibleIssues}
