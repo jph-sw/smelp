@@ -7,6 +7,7 @@ import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { IssueItem } from "#/components/kanban/issue-item";
 import { StateColumn, sumPoints } from "#/components/kanban/state-column";
 import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
+import { useBoardKeyboard } from "#/components/kanban/use-board-keyboard";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
@@ -191,6 +192,19 @@ function RouteComponent() {
 			: undefined;
 	const firstIssue = issues[0];
 	const lastIssue = issues.at(-1);
+	// Every card shown, in board order: lane by lane, then column by column.
+	const boardOrder = (groups ?? [null])
+		.filter((group) => !group || !closedLanes.has(group.key))
+		.flatMap((group) =>
+			visibleStates
+				.filter((state) => !isCollapsed(state.id))
+				.flatMap((state) => columns[cellId(group, state.id)] ?? []),
+		);
+	const keyboard = useBoardKeyboard({
+		enabled: view !== "list" && view !== "calendar",
+		order: boardOrder,
+		canMove: canWrite,
+	});
 
 	const renderColumn = (
 		state: (typeof states)[number],
@@ -226,6 +240,7 @@ function RouteComponent() {
 						: undefined
 				}
 				cardIds={columns[id] ?? []}
+				pinnedCardId={keyboard.pinnedCard}
 				points={sumPoints(
 					columns[id] ?? [],
 					(cardId) => issueById.get(cardId)?.estimate,
@@ -242,7 +257,11 @@ function RouteComponent() {
 							draggable={canWrite}
 							overdue={isOverdue(issue.dueDate, state.group, today)}
 							states={states}
-							onMove={(stateId) => moveIssue({ id: issue.id, state: stateId })}
+							onMove={(stateId) => {
+								moveIssue({ id: issue.id, state: stateId });
+								keyboard.moved(issue.id, stateId);
+							}}
+							moveMenu={keyboard.moveMenu(issue.id)}
 							assignee={
 								issue.assignee ? memberById.get(issue.assignee) : undefined
 							}
@@ -462,7 +481,10 @@ function RouteComponent() {
 						});
 					}}
 				>
-					<div className="relative flex min-h-0 w-full flex-1">
+					<div
+						ref={keyboard.boardRef}
+						className="relative flex min-h-0 w-full flex-1"
+					>
 						{project.backgroundImage && (
 							<img
 								src={project.backgroundImage}

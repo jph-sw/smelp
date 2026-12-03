@@ -48,6 +48,7 @@ export function StateColumn({
 	cardIds = [],
 	points = null,
 	renderCard,
+	pinnedCardId = null,
 }: {
 	state: tables["state"];
 	/** Its id as a drop target, which differs from the state's in a swimlane. */
@@ -59,6 +60,8 @@ export function StateColumn({
 	/** The cards' story points added up, or null when none has an estimate. */
 	points?: number | null;
 	renderCard?: (id: string, index: number) => ReactNode;
+	/** A card to render wherever it is in a long column, such as the one a shortcut is moving focus to. */
+	pinnedCardId?: string | null;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
@@ -128,7 +131,7 @@ export function StateColumn({
 		ids: cardIds,
 		getScrollElement: () => well,
 		estimateSize: 76,
-		pinned: () => [dragging.current, focus.focusedId()],
+		pinned: () => [dragging.current, focus.focusedId(), pinnedCardId],
 		enabled: !collapsed && Boolean(renderCard),
 	});
 

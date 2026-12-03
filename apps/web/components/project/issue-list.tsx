@@ -13,6 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useItemShortcuts } from "#/hooks/use-item-shortcuts";
 import {
 	longListParts,
 	useFocusedRow,
@@ -614,41 +615,27 @@ export function IssueList({
 			link.focus();
 		}
 	});
-	const step = (by: number) => {
-		if (rowIds.length === 0) return;
-		const at = rowIds.indexOf(focusedRowId() ?? focus.focusedId() ?? "");
-		const next =
-			at === -1 ? 0 : Math.min(Math.max(at + by, 0), rowIds.length - 1);
-		focusRow(rowIds[next]);
-	};
-	useShortcut("j", () => step(1), { description: "Focus the next item" });
-	useShortcut("k", () => step(-1), { description: "Focus the previous item" });
-	useShortcut(
-		"enter",
-		() => (document.activeElement as HTMLElement | null)?.click(),
-		{
-			description: "Open the focused item",
-			when: () => {
-				const id = focusedRowId();
-				return id !== null && document.activeElement === rowLink(id);
-			},
-		},
-	);
 	// Which row's state select is open, and the row whose select S opened, so
 	// focus goes back to that row's link rather than its select: typing on a
 	// focused select would pick a state.
 	const [stateMenuFor, setStateMenuFor] = useState<string | null>(null);
 	const openedByKey = useRef<string | null>(null);
-	useShortcut(
-		onStateChange ? "s" : null,
-		() => {
+	useItemShortcuts({
+		ids: rowIds,
+		focusedId: focusedRowId,
+		lastFocusedId: focus.focusedId,
+		focus: focusRow,
+		isOnLink: () => {
 			const id = focusedRowId();
-			if (!id) return;
-			openedByKey.current = id;
-			setStateMenuFor(id);
+			return id !== null && document.activeElement === rowLink(id);
 		},
-		{ description: "Change the focused item's state" },
-	);
+		onState: onStateChange
+			? (id) => {
+					openedByKey.current = id;
+					setStateMenuFor(id);
+				}
+			: undefined,
+	});
 
 	// Where a shift-click's range starts: the row last picked or unpicked.
 	const anchor = useRef<string | null>(null);
