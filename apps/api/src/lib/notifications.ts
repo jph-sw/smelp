@@ -91,6 +91,18 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 		];
 	},
 
+	// A description notifies the people it mentions when the item is created,
+	// and later only the ones an edit mentions for the first time.
+	"issue.created": async (event) =>
+		"addedMentions" in event.payload
+			? descriptionMentions(event.entityId, event.payload)
+			: [],
+
+	"issue.updated": async (event) =>
+		event.payload.field === "description" && "addedMentions" in event.payload
+			? descriptionMentions(event.entityId, event.payload)
+			: [],
+
 	"issue.status_changed": async (event) => [
 		{
 			type: "status_changed",
@@ -102,6 +114,23 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 		},
 	],
 };
+
+function descriptionMentions(
+	issueId: string,
+	payload: { projectId: string; title: string; addedMentions: string[] },
+): Draft[] {
+	if (payload.addedMentions.length === 0) return [];
+	return [
+		{
+			type: "mention",
+			userIds: payload.addedMentions,
+			issueId,
+			projectId: payload.projectId,
+			commentId: null,
+			title: payload.title,
+		},
+	];
+}
 
 type Recipient = Pick<tables["auth_user"], "id" | "email">;
 

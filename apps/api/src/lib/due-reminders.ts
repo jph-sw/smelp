@@ -26,18 +26,21 @@ async function remind(now: number) {
 		new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1),
 	);
 
-	// Open items assigned to someone, due today or tomorrow, that nobody has
-	// reminded their assignee about for this due date yet.
+	// Open items assigned to someone in a project that isn't archived, due today
+	// or tomorrow, that nobody has reminded their assignee about for this due
+	// date yet.
 	const due = (await sql`
 		SELECT
 			i.id AS issueId, i.projectId, i.workspaceId, i.title,
 			i.assignee AS userId, i.dueDate
 		FROM issue i
 		JOIN state s ON s.id = i.state
+		JOIN project p ON p.id = i.projectId
 		LEFT JOIN due_reminder r ON r.issueId = i.id AND r.userId = i.assignee
 		WHERE i.assignee IS NOT NULL
 			AND i.dueDate IN (${today}, ${tomorrow})
 			AND s."group" NOT IN ('completed', 'cancelled')
+			AND p.archivedAt IS NULL
 			AND (r.dueDate IS NULL OR r.dueDate != i.dueDate)
 	`) as Due[];
 	if (due.length === 0) return;

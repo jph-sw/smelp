@@ -465,6 +465,59 @@ describe("mentions", () => {
 		const [note] = await forIssue(bob, issue.id);
 		expect(note).toMatchObject({ type: "mention", commentId: null });
 	});
+
+	test("a new item's description notifies the people it mentions", async () => {
+		const issue = await alice.client.issue.create({
+			...newIssue("Described"),
+			description: `${mention(bob)}, ${mention(bob)} and ${mention(alice)} @[Nobody](user:doesnotexist1)`,
+		});
+		await settle();
+		expect(await forIssue(bob, issue.id)).toEqual([
+			expect.objectContaining({
+				type: "mention",
+				actorId: alice.id,
+				commentId: null,
+			}),
+		]);
+		expect(await forIssue(alice, issue.id)).toHaveLength(0);
+		expect(await forIssue(carol, issue.id)).toHaveLength(0);
+	});
+
+	test("editing a description tells only the people it newly mentions", async () => {
+		const issue = await alice.client.issue.create({
+			...newIssue("Description edited"),
+			description: `hi ${mention(carol)}`,
+		});
+		await settle();
+		await carol.client.notifications.markReadForIssue({ issueId: issue.id });
+
+		await owner.client.issue.update({
+			id: issue.id,
+			description: `hi ${mention(carol)}, now with ${mention(bob)}`,
+		});
+		await settle();
+		expect(await forIssue(bob, issue.id)).toEqual([
+			expect.objectContaining({
+				type: "mention",
+				actorId: owner.id,
+				commentId: null,
+				readAt: null,
+			}),
+		]);
+		// carol was already mentioned, and alice, the creator, wasn't mentioned.
+		expect((await forIssue(carol, issue.id))[0]?.readAt).not.toBeNull();
+		expect(await forIssue(alice, issue.id)).toHaveLength(0);
+
+		// Saving it again with the same mentions tells nobody.
+		await bob.client.notifications.markReadForIssue({ issueId: issue.id });
+		await owner.client.issue.update({
+			id: issue.id,
+			description: `hello ${mention(carol)} and ${mention(bob)}`,
+		});
+		await settle();
+		expect((await forIssue(bob, issue.id))[0]?.readAt).not.toBeNull();
+		expect((await forIssue(carol, issue.id))[0]?.readAt).not.toBeNull();
+	});
 });
 
 describe("who can read the item", () => {
