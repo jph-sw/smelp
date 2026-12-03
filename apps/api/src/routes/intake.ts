@@ -7,6 +7,7 @@ import {
 	requireProjectPermission,
 	requireUser,
 } from "../lib/access";
+import { notifyTriagers } from "../lib/intake-notifications";
 import { displayNameOf } from "../lib/names";
 import { enforceRateLimit, RateLimiter } from "../lib/rate-limit";
 import { watch } from "../lib/watchers";
@@ -182,6 +183,7 @@ export const submitReport = base
 			createdAt: Date.now(),
 		};
 		await sql`INSERT INTO intake_report ${sql(row)}`;
+		await notifyTriagers(project, row);
 		return { id: row.id };
 	});
 
