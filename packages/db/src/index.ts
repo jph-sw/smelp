@@ -8,6 +8,8 @@ import type {
 	api_token,
 	auth_account,
 	auth_email_verification,
+	auth_passkey,
+	auth_passkey_challenge,
 	auth_password_reset,
 	auth_recovery_code,
 	auth_session,
@@ -255,6 +257,8 @@ export type tables = {
 	auth_two_factor: auth_two_factor;
 	auth_recovery_code: auth_recovery_code;
 	auth_two_factor_challenge: auth_two_factor_challenge;
+	auth_passkey: auth_passkey;
+	auth_passkey_challenge: auth_passkey_challenge;
 	api_token: api_token;
 	oauth_client: oauth_client;
 	oauth_code: oauth_code;

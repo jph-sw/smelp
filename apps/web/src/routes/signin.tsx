@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/client";
+import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
 	createFileRoute,
@@ -24,6 +25,7 @@ import {
 	instanceStatusQueryOptions,
 	publicWorkspacesQueryOptions,
 } from "#/lib/data/instance";
+import { signInWithPasskey, toastPasskeyError } from "#/lib/data/passkeys";
 import {
 	OIDC_ERROR_MESSAGES,
 	signInOptionsQueryOptions,
@@ -91,6 +93,7 @@ function SignIn() {
 	const canBrowse = publicWorkspaces.length > 0;
 	// Set once the password was right and a two-factor code is still owed.
 	const [challenge, setChallenge] = useState<string | null>(null);
+	const [passkeyPending, setPasskeyPending] = useState(false);
 
 	const enter = async () => {
 		await startSession(queryClient);
@@ -98,6 +101,19 @@ function SignIn() {
 			navigate({ to: "/invite/$token", params: { token: invite } });
 		} else {
 			navigate({ href: returnTo ?? "/" });
+		}
+	};
+
+	// A passkey is both factors, so it never stops at the two-factor step.
+	const passkeySignIn = async () => {
+		setPasskeyPending(true);
+		try {
+			await signInWithPasskey();
+			await enter();
+		} catch (error) {
+			toastPasskeyError(error);
+		} finally {
+			setPasskeyPending(false);
 		}
 	};
 
@@ -180,6 +196,16 @@ function SignIn() {
 							<form.SubscribeButton label="Sign in" className="w-full" />
 						</form.AppForm>
 					</form>
+					{browserSupportsWebAuthn() && (
+						<Button
+							variant="outline"
+							className="w-full"
+							disabled={passkeyPending}
+							onClick={passkeySignIn}
+						>
+							Sign in with a passkey
+						</Button>
+					)}
 					<OidcButton invite={invite} next={returnTo} />
 				</CardContent>
 				{(status.signupOpen || invite || status.emailEnabled || canBrowse) && (

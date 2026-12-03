@@ -113,6 +113,30 @@ export type auth_two_factor_challenge = {
 	expiresAt: number;
 };
 
+/** A passkey: a WebAuthn credential that signs in on its own. */
+export type auth_passkey = {
+	/** The credential id, base64url. */
+	id: string;
+	userId: string;
+	name: string;
+	/** The COSE public key from registration. */
+	publicKey: Uint8Array;
+	/** The authenticator's signature counter; most passkeys leave it at 0. */
+	counter: number;
+	/** JSON array of transports, like ["internal","hybrid"], or null. */
+	transports: string | null;
+	createdAt: number;
+	lastUsedAt: number | null;
+};
+
+/** A WebAuthn challenge waiting for an answer. userId is null for sign-in. */
+export type auth_passkey_challenge = {
+	tokenHash: string;
+	userId: string | null;
+	challenge: string;
+	expiresAt: number;
+};
+
 export type auth_user_avatar = {
 	userId: string;
 	contentType: string;

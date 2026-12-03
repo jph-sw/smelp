@@ -5,6 +5,7 @@ import { ApiTokensCard } from "#/components/account/api-tokens-card";
 import { CalendarFeedCard } from "#/components/account/calendar-feed-card";
 import { EmailDigestCard } from "#/components/account/email-digest-card";
 import { NotificationsCard } from "#/components/account/notifications-card";
+import { PasskeysCard } from "#/components/account/passkeys-card";
 import {
 	ChangePasswordCard,
 	SetPasswordCard,
@@ -75,6 +76,7 @@ function RouteComponent() {
 			{accounts.hasPassword ? <ChangePasswordCard /> : <SetPasswordCard />}
 			{/* Two-factor guards password sign-in, so it needs a password to guard. */}
 			{accounts.hasPassword && <TwoFactorCard />}
+			<PasskeysCard />
 			<ApiTokensCard />
 		</div>
 	);
