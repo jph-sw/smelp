@@ -72,9 +72,10 @@ export const findIssues = base
 			id,
 		}));
 		const ids = page.items.map(({ id }) => id);
-		const [labelIds, blockers] = await Promise.all([
+		const [labelIds, blockers, subItems] = await Promise.all([
 			labelIdsByIssue(ids),
 			openBlockersByIssue(ids, viewer),
+			subItemProgressByIssue(ids),
 		]);
 
 		return {
@@ -82,6 +83,7 @@ export const findIssues = base
 				...issue,
 				labelIds: labelIds.get(issue.id) ?? [],
 				blockedBy: blockers.get(issue.id) ?? [],
+				subItems: subItems.get(issue.id) ?? null,
 			})),
 			next: page.next,
 		};
@@ -117,6 +119,30 @@ async function openBlockersByIssue(issueIds: string[], viewer: Viewer) {
 		const blockers = byIssue.get(targetId) ?? [];
 		blockers.push({ id, title });
 		byIssue.set(targetId, blockers);
+	}
+	return byIssue;
+}
+
+export type SubItemProgress = { done: number; total: number };
+
+// How many of each item's sub-items are done, for items that have any. As on
+// the item's page, cancelled counts as done, and deleted sub-items don't count.
+// Children share their parent's project, so the board's reader can see them.
+async function subItemProgressByIssue(issueIds: string[]) {
+	const byIssue = new Map<string, SubItemProgress>();
+	if (issueIds.length === 0) return byIssue;
+	const rows = (await sql`
+		SELECT
+			child.parentId,
+			COUNT(*) AS total,
+			SUM(state."group" IN ('completed', 'cancelled')) AS done
+		FROM issue child
+		JOIN state ON state.id = child.state
+		WHERE child.parentId IN ${sql(issueIds)} AND child.deletedAt IS NULL
+		GROUP BY child.parentId
+	`) as (SubItemProgress & { parentId: string })[];
+	for (const { parentId, done, total } of rows) {
+		byIssue.set(parentId, { done, total });
 	}
 	return byIssue;
 }

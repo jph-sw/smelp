@@ -27,6 +27,7 @@ const item = (id: string, state: string, rank: string) => ({
 	} as tables["issue"]),
 	labelIds: [] as string[],
 	blockedBy: [],
+	subItems: null,
 });
 
 let server: ReturnType<typeof item>[];

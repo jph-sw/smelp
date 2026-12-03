@@ -328,3 +328,47 @@ describe("sub-item hardening", () => {
 		]);
 	});
 });
+
+describe("sub-item progress on the board", () => {
+	const progressOf = async (issueId: string) => {
+		const { items } = await member.client.issues.find({ projectId: PROJECT });
+		return items.find((item) => item.id === issueId)?.subItems;
+	};
+	const stateIn = async (group: string) => {
+		const states = await member.client.states.find({ projectId: PROJECT });
+		const state = states.find((s) => s.group === group);
+		if (!state) throw new Error(`Expected a ${group} state`);
+		return state.id;
+	};
+
+	test("counts done sub-items, with cancelled as done and deleted left out", async () => {
+		const parent = await member.client.issue.create(newIssue("Progress"));
+		expect(await progressOf(parent.id)).toBeNull();
+
+		const [a, b, c] = await Promise.all(
+			["One", "Two", "Three"].map((title) =>
+				member.client.issue.create(newIssue(title, parent.id)),
+			),
+		);
+		if (!a || !b || !c) throw new Error("Expected three sub-items");
+		expect(await progressOf(parent.id)).toEqual({ done: 0, total: 3 });
+
+		await member.client.issue.update({
+			id: a.id,
+			state: await stateIn("completed"),
+		});
+		const cancelled = await admin.client.state.create({
+			projectId: PROJECT,
+			name: "Won't do",
+			color: "#888888",
+			group: "cancelled",
+		});
+		await member.client.issue.update({ id: b.id, state: cancelled.id });
+		expect(await progressOf(parent.id)).toEqual({ done: 2, total: 3 });
+
+		await member.client.issue.delete({ id: c.id });
+		expect(await progressOf(parent.id)).toEqual({ done: 2, total: 2 });
+		// A sub-item without children of its own has no progress.
+		expect(await progressOf(a.id)).toBeNull();
+	});
+});

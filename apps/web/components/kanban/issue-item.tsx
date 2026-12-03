@@ -3,7 +3,7 @@ import { KeyboardSensor, PointerSensor } from "@dnd-kit/dom";
 import { useSortable } from "@dnd-kit/react/sortable";
 import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { Blocker } from "@smelp/api";
+import type { Blocker, SubItemProgress as Progress } from "@smelp/api";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
 import { MenuContextTrigger, type MenuController } from "@ui-sdk/react/menu";
@@ -16,6 +16,7 @@ import { BlockedMarker } from "../issue/blocked-marker";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { StateItems } from "../issue/item-field-items";
+import { SubItemProgress } from "../issue/sub-item-progress";
 import { LabelChips } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -63,6 +64,7 @@ export function IssueItem({
 	assignee,
 	labels = [],
 	blockedBy,
+	subItems,
 	draggable = true,
 	overdue = false,
 	states,
@@ -81,6 +83,8 @@ export function IssueItem({
 	labels?: Label[];
 	/** The open items blocking it, which a marker names. */
 	blockedBy?: readonly Blocker[];
+	/** How many of its sub-items are done, if it has any. */
+	subItems?: Progress | null;
 	draggable?: boolean;
 	overdue?: boolean;
 	/**
@@ -171,6 +175,7 @@ export function IssueItem({
 					blockers={blockedBy}
 					className="mt-1.5 flex w-fit max-w-full"
 				/>
+				<SubItemProgress progress={subItems} className="mt-1.5 flex w-fit" />
 				{issue.dueDate && (
 					<div
 						className={cn(
