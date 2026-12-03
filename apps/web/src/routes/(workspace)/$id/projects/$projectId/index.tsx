@@ -1,8 +1,10 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { createMenuController } from "@ui-sdk/react/menu";
 import { useEffect, useRef, useState } from "react";
 import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-store";
+import { ItemContextMenu } from "#/components/issue/item-context-menu";
 import { BoardFilterBar } from "#/components/kanban/board-filters";
 import { CardFieldMenus } from "#/components/kanban/card-field-menus";
 import { IssueItem } from "#/components/kanban/issue-item";
@@ -219,6 +221,8 @@ function RouteComponent() {
 			: undefined,
 	});
 
+	const [cardMenu] = useState(() => createMenuController<string>());
+
 	const renderColumn = (
 		state: (typeof states)[number],
 		group: IssueGroup | null,
@@ -275,6 +279,7 @@ function RouteComponent() {
 								keyboard.moved(issue.id, stateId);
 							}}
 							moveMenu={keyboard.moveMenu(issue.id)}
+							contextMenu={cardMenu}
 							assignee={
 								issue.assignee ? memberById.get(issue.assignee) : undefined
 							}
@@ -503,6 +508,22 @@ function RouteComponent() {
 						ref={keyboard.boardRef}
 						className="relative flex min-h-0 w-full flex-1"
 					>
+						<ItemContextMenu
+							controller={cardMenu}
+							issue={(id) => issueById.get(id)}
+							workspaceId={workspaceId}
+							states={states}
+							members={members}
+							labels={labels}
+							onMove={
+								canWrite ? (id, state) => moveIssue({ id, state }) : undefined
+							}
+							onFieldChange={
+								canWrite
+									? (id, changes) => moveIssue({ id, ...changes })
+									: undefined
+							}
+						/>
 						{canWrite && (
 							<CardFieldMenus
 								menus={keyboard.fieldMenus}

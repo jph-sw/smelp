@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
 import {
 	createSelectController,
 	type SelectController,
@@ -62,6 +63,7 @@ import {
 } from "../issue/issue-priority-icon";
 import { DueDateProperty } from "../issue/issue-properties";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
+import { ItemContextMenu } from "../issue/item-context-menu";
 import { LabelsContent, labelListItems } from "../issue/label-select";
 import { StateDot } from "../issue/state-dot";
 import { GroupLabel } from "../kanban/swimlane";
@@ -738,6 +740,7 @@ export function IssueList({
 		return controller;
 	};
 	const canLabel = onFieldChange !== undefined && labels.length > 0;
+	const [contextMenu] = useState(() => createMenuController<string>());
 	useItemShortcuts({
 		ids: rowIds,
 		focusedId: focusedRowId,
@@ -836,13 +839,19 @@ export function IssueList({
 			: undefined;
 		const overdue = isOverdue(issue.dueDate, state?.group, today);
 		return (
-			<TableRow
+			<MenuContextTrigger
 				key={issue.id}
-				ref={virtualizer?.measureElement}
-				data-index={index}
-				data-row-id={issue.id}
-				className="group relative bg-row transition-colors duration-150 last:border-0 hover:bg-row-hover"
-				onClick={followRowLink}
+				controller={contextMenu}
+				payload={issue.id}
+				render={
+					<TableRow
+						ref={virtualizer?.measureElement}
+						data-index={index}
+						data-row-id={issue.id}
+						className="group relative bg-row transition-colors duration-150 last:border-0 hover:bg-row-hover"
+						onClick={followRowLink}
+					/>
+				}
 			>
 				{selection && (
 					<TableCell className={cn(SELECT_COLUMN, "py-1")}>
@@ -1046,7 +1055,7 @@ export function IssueList({
 						/>
 					</TableCell>
 				)}
-			</TableRow>
+			</MenuContextTrigger>
 		);
 	};
 
@@ -1059,6 +1068,16 @@ export function IssueList({
 				pickedCount > 0 && "pb-24",
 			)}
 		>
+			<ItemContextMenu
+				controller={contextMenu}
+				issue={(id) => rows.find((issue) => issue.id === id)}
+				workspaceId={workspaceId}
+				states={states}
+				members={members}
+				labels={labels}
+				onMove={onStateChange}
+				onFieldChange={onFieldChange}
+			/>
 			{onFieldChange && (
 				<AssignToMeShortcut
 					members={members}

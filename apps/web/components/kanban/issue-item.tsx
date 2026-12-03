@@ -5,7 +5,7 @@ import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
-import type { MenuController } from "@ui-sdk/react/menu";
+import { MenuContextTrigger, type MenuController } from "@ui-sdk/react/menu";
 import { itemTrailState } from "#/hooks/use-item-trail";
 import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
@@ -13,7 +13,7 @@ import { formatPoints, formatShortPoints } from "#/lib/points";
 import { cn, initials } from "#/lib/utils";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
-import { StateDot } from "../issue/state-dot";
+import { StateItems } from "../issue/item-field-items";
 import { LabelChips } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -22,8 +22,6 @@ import {
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
@@ -67,6 +65,7 @@ export function IssueItem({
 	states,
 	onMove,
 	moveMenu,
+	contextMenu,
 	trail,
 }: {
 	issue: IssueCard;
@@ -87,6 +86,8 @@ export function IssueItem({
 	onMove?: (stateId: string) => void;
 	/** Opens the move menu from outside, as S does. */
 	moveMenu?: MenuController;
+	/** The board's item context menu, which right-click and Shift+F10 open for this card. */
+	contextMenu?: MenuController<string>;
 	/** Every card on the board in order, which J and K on the opened item step through. */
 	trail?: readonly string[];
 }) {
@@ -103,10 +104,17 @@ export function IssueItem({
 	const canMove = Boolean(draggable && states && onMove);
 
 	return (
-		<div
-			className="relative"
-			data-card-id={issue.id}
-			data-card-state={issue.state}
+		<MenuContextTrigger
+			controller={contextMenu}
+			payload={issue.id}
+			disabled={!contextMenu}
+			render={
+				<div
+					className="relative"
+					data-card-id={issue.id}
+					data-card-state={issue.state}
+				/>
+			}
 		>
 			<Link
 				to="/$id/browse/$issueId"
@@ -186,23 +194,15 @@ export function IssueItem({
 					<DropdownMenuContent align="end" className="min-w-48">
 						<DropdownMenuGroup>
 							<DropdownMenuLabel>Move to</DropdownMenuLabel>
-							<DropdownMenuRadioGroup
+							<StateItems
 								value={issue.state}
-								onValueChange={(stateId) => {
-									if (stateId !== issue.state) onMove(String(stateId));
-								}}
-							>
-								{states.map((state) => (
-									<DropdownMenuRadioItem key={state.id} value={state.id}>
-										<StateDot color={state.color} className="size-2.5" />
-										{state.name}
-									</DropdownMenuRadioItem>
-								))}
-							</DropdownMenuRadioGroup>
+								states={states}
+								onChange={onMove}
+							/>
 						</DropdownMenuGroup>
 					</DropdownMenuContent>
 				</DropdownMenu>
 			)}
-		</div>
+		</MenuContextTrigger>
 	);
 }

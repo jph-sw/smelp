@@ -19,6 +19,34 @@ export function CopyItemMenu({
 	issueId: string;
 	title: string;
 }) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				aria-label="Copy"
+				render={<Button variant="ghost" size="icon-xs" />}
+			>
+				<HugeiconsIcon icon={Copy01Icon} className="size-3.5" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start" className="min-w-40">
+				<CopyItemOptions
+					workspaceId={workspaceId}
+					issueId={issueId}
+					title={title}
+				/>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+export function CopyItemOptions({
+	workspaceId,
+	issueId,
+	title,
+}: {
+	workspaceId: string;
+	issueId: string;
+	title: string;
+}) {
 	const options = [
 		{
 			label: "Copy key",
@@ -36,25 +64,12 @@ export function CopyItemMenu({
 			copiedMessage: "Branch name copied.",
 		},
 	];
-
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				aria-label="Copy"
-				render={<Button variant="ghost" size="icon-xs" />}
-			>
-				<HugeiconsIcon icon={Copy01Icon} className="size-3.5" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="min-w-40">
-				{options.map(({ label, text, copiedMessage }) => (
-					<DropdownMenuItem
-						key={label}
-						onSelect={() => copyToClipboard(text(), copiedMessage)}
-					>
-						{label}
-					</DropdownMenuItem>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
+	return options.map(({ label, text, copiedMessage }) => (
+		<DropdownMenuItem
+			key={label}
+			onSelect={() => copyToClipboard(text(), copiedMessage)}
+		>
+			{label}
+		</DropdownMenuItem>
+	));
 }

@@ -8,6 +8,9 @@ import {
 	MenuRadioGroup,
 	MenuRadioItem,
 	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
 	MenuTrigger,
 } from "@ui-sdk/react/menu";
 import type * as React from "react";
@@ -43,5 +46,8 @@ export {
 	MenuItem as DropdownMenuItem,
 	MenuRadioGroup as DropdownMenuRadioGroup,
 	MenuSeparator as DropdownMenuSeparator,
+	MenuSub as DropdownMenuSub,
+	MenuSubContent as DropdownMenuSubContent,
+	MenuSubTrigger as DropdownMenuSubTrigger,
 	MenuTrigger as DropdownMenuTrigger,
 };
