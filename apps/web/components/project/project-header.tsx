@@ -5,7 +5,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLinkProps } from "@tanstack/react-router";
 import { projectQueryOptions } from "#/lib/data/project";
 import { DynamicIcon } from "../dynamic-icon";
 import { Button } from "../ui/button";
@@ -75,12 +75,18 @@ export function ProjectHeader({
 		projectQueryOptions({ projectId }),
 	);
 
+	// The router marks every link to the project root current on all its pages,
+	// and the open tab already says which page this is.
+	const { "aria-current": _ariaCurrent, ...projectLinkProps } = useLinkProps({
+		to: "/$id/projects/$projectId",
+		params: { projectId: project.id, id: workspaceId },
+	});
+
 	return (
 		<div className="flex w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-1.5 sm:h-11 sm:flex-nowrap sm:overflow-x-auto sm:py-0">
-			<Link
+			<a
+				{...projectLinkProps}
 				className="group flex min-w-0 items-center gap-2"
-				to="/$id/projects/$projectId"
-				params={{ projectId: project.id, id: workspaceId }}
 			>
 				<div className="flex shrink-0 items-center justify-center rounded-sm bg-secondary p-1.5">
 					<DynamicIcon name={project.icon} className="size-4" />
@@ -88,7 +94,7 @@ export function ProjectHeader({
 				<h3 className="max-w-48 truncate font-medium group-hover:underline sm:max-w-none sm:whitespace-nowrap">
 					{project.name}
 				</h3>
-			</Link>
+			</a>
 			<div className="order-last -m-1 flex w-[calc(100%+0.5rem)] items-center gap-2 overflow-x-auto p-1 sm:order-none sm:my-0 sm:me-0 sm:p-0 sm:ms-3 sm:w-auto sm:shrink-0 sm:overflow-visible">
 				<Button
 					render={
