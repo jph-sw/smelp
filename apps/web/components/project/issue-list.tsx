@@ -124,7 +124,8 @@ export type ListSelection = {
 };
 
 const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
-	key: { label: "Key", className: "w-28 lg:w-30" },
+	// Below sm the key moves under the title, so the title gets the room.
+	key: { label: "Key", className: "hidden w-28 sm:table-cell lg:w-30" },
 	title: { label: "Title" },
 	state: { label: "State", className: "w-11 sm:w-16 lg:w-28" },
 	assignee: { label: "Assignee", className: "w-10 sm:w-24 lg:w-32" },
@@ -879,7 +880,14 @@ export function IssueList({
 					</span>
 				</TableCell>
 				<TableCell className={CELL}>
-					<span className="flex min-w-0 items-center gap-1.5">
+					{/* On phones the title takes the first line and the rest wraps under it. */}
+					<span className="flex min-w-0 items-center gap-1.5 max-sm:flex-wrap max-sm:gap-y-0.5">
+						<span className="flex min-w-0 items-center gap-1.5 sm:hidden">
+							<IssueTypeIcon type={issue.type} className={ABOVE_ROW_LINK} />
+							<span className="truncate text-xs font-semibold text-foreground/70">
+								{issue.id}
+							</span>
+						</span>
 						{issue.priority !== "none" && (
 							<IssuePriorityIcon
 								priority={issue.priority}
@@ -892,7 +900,7 @@ export function IssueList({
 							params={{ id: workspaceId, issueId: issue.id }}
 							state={itemTrailState(rowIds)}
 							data-compact
-							className="truncate outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+							className="truncate outline-none max-sm:order-first max-sm:basis-full after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
 						>
 							{issue.title}
 						</Link>
