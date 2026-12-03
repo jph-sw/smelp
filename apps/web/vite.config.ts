@@ -69,6 +69,7 @@ export default defineConfig({
 			"/api": "http://localhost:3000",
 			"/rpc": "http://localhost:3000",
 			"/mcp": "http://localhost:3000",
+			"/ics": "http://localhost:3000",
 			"/.well-known/oauth-": "http://localhost:3000",
 			"/oauth/register": "http://localhost:3000",
 			"/oauth/token": "http://localhost:3000",
