@@ -183,6 +183,18 @@ export const duplicateIssue = ({ id }: { id: string }) =>
 export const moveIssue = (input: { id: string; projectId: string }) =>
 	orpc.issue.move(input);
 
+export type BulkChange = Omit<
+	Parameters<typeof orpc.issues.bulkUpdate>[0],
+	"projectId" | "ids"
+>;
+
+export const bulkUpdateIssues = (
+	input: Parameters<typeof orpc.issues.bulkUpdate>[0],
+) => orpc.issues.bulkUpdate(input);
+
+export const bulkDeleteIssues = (input: { projectId: string; ids: string[] }) =>
+	orpc.issues.bulkDelete(input);
+
 export const linksQueryOptions = ({ issueId }: { issueId: string }) =>
 	queryOptions({
 		queryKey: ["links", issueId],
