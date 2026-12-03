@@ -38,6 +38,7 @@ export const updateState = (input: {
 	color?: string;
 	group?: StateGroup;
 	isDefault?: true;
+	wipLimit?: number | null;
 }) => orpc.state.update(input);
 
 export const deleteState = (input: { id: string; moveToStateId: string }) =>

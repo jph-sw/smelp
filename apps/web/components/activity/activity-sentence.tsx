@@ -399,6 +399,12 @@ export function ActivitySentence({
 								changed the color of {name} in {project}
 							</>
 						);
+					case "wipLimit":
+						return (
+							<>
+								changed the WIP limit of {name} in {project}
+							</>
+						);
 				}
 			}
 			return (
