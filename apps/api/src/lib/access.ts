@@ -118,7 +118,7 @@ type Membership =
 export type Access = Membership | { kind: "public" } | { kind: "none" };
 export type ReadAccess = Exclude<Access, { kind: "none" }>;
 
-async function membership(
+export async function membership(
 	viewer: Viewer,
 	spaceId: string,
 ): Promise<Membership | null> {

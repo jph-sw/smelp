@@ -220,7 +220,7 @@ import {
 	updateState,
 } from "./routes/state";
 import { findStates } from "./routes/states";
-import { findWatchers, setWatching } from "./routes/watchers";
+import { addWatcher, findWatchers, setWatching } from "./routes/watchers";
 import {
 	createWebhook,
 	deleteWebhook,
@@ -379,6 +379,7 @@ export const router = {
 		move: moveIssue,
 		watchers: findWatchers,
 		setWatching,
+		addWatcher,
 		setLabels: setIssueLabels,
 	},
 	issueRelations: {

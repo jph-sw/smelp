@@ -3,6 +3,7 @@ import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import {
 	type Access,
+	membership,
 	requireIssueRead,
 	requireUser,
 	type Viewer,
@@ -90,5 +91,32 @@ export const setWatching = base
 		if (input.watching) await watch(issue.id, [caller.userId]);
 		else await unwatch(issue.id, caller.userId);
 
+		return describeWatchers(viewer, access, issue, project);
+	});
+
+// Only adds. Who else watches is theirs to undo, through setWatching.
+export const addWatcher = base
+	.input(v.object({ issueId: v.string(), userId: v.string() }))
+	.handler(async ({ input, context }) => {
+		const { issue, viewer, access, project } = await requireIssueRead(
+			context.headers,
+			input.issueId,
+		);
+		if (!(await mayWatch(viewer, access, issue, project))) {
+			throw new ORPCError("FORBIDDEN");
+		}
+
+		const target: Viewer = { kind: "user", userId: input.userId };
+		const targetAccess: Access = (await membership(
+			target,
+			project.spaceId,
+		)) ?? { kind: "none" };
+		if (!(await mayWatch(target, targetAccess, issue, project))) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "Only members of the item's project can watch it",
+			});
+		}
+
+		await watch(issue.id, [input.userId]);
 		return describeWatchers(viewer, access, issue, project);
 	});

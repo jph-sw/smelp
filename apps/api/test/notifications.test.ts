@@ -777,6 +777,53 @@ describe("watching", () => {
 		});
 		expect((await watchers(alice, issue.id)).count).toBe(1);
 	});
+
+	test("a member can add another project member as a watcher, more than once", async () => {
+		const added = await createUser("added-watcher");
+		await addMember(WORKSPACE, added.id, "member");
+		await addMember(PROJECT, added.id, "member");
+		const issue = await alice.client.issue.create(newIssue("Added by alice"));
+
+		for (let i = 0; i < 2; i++) {
+			const result = await alice.client.issue.addWatcher({
+				issueId: issue.id,
+				userId: added.id,
+			});
+			expect(result).toMatchObject({ watching: true, count: 2 });
+		}
+		expect(await watchers(added, issue.id)).toMatchObject({ watching: true });
+
+		await bob.client.comments.create({ issueId: issue.id, body: "news" });
+		await settle();
+		expect((await forIssue(added, issue.id))[0]).toMatchObject({
+			type: "comment",
+		});
+	});
+
+	test("someone outside the project can't be added as a watcher", async () => {
+		const issue = await alice.client.issue.create(newIssue("Not for them"));
+		const workspaceOnly = await createUser("workspace-only");
+		await addMember(WORKSPACE, workspaceOnly.id, "member");
+		const stranger = await createUser("stranger");
+
+		for (const userId of [workspaceOnly.id, stranger.id, "no-such-user"]) {
+			await expect(
+				alice.client.issue.addWatcher({ issueId: issue.id, userId }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		}
+		expect((await watchers(alice, issue.id)).count).toBe(1);
+	});
+
+	test("only someone who can watch can add a watcher", async () => {
+		const issue = await alice.client.issue.create(newIssue("Not yours"));
+		const admin = await createUser("outside-admin-adder");
+		await sql`UPDATE auth_user SET role = 'admin' WHERE id = ${admin.id}`;
+
+		await expect(
+			admin.client.issue.addWatcher({ issueId: issue.id, userId: bob.id }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect((await watchers(alice, issue.id)).count).toBe(1);
+	});
 });
 
 describe("read and unread", () => {

@@ -30,7 +30,7 @@ export function MemberAvatar({
 	member,
 	className,
 }: {
-	member: ProjectMember;
+	member: Pick<ProjectMember, "displayName" | "image">;
 	className?: string;
 }) {
 	return (
@@ -54,11 +54,13 @@ export function sortMembers(
 
 export function peopleListItems(
 	people: ProjectMember[],
-	unassignedValue: string,
+	unassignedValue?: string,
 	noneLabel = "Unassigned",
 ) {
 	return [
-		{ value: unassignedValue, label: noneLabel },
+		...(unassignedValue === undefined
+			? []
+			: [{ value: unassignedValue, label: noneLabel }]),
 		...people.map((member) => ({
 			value: member.userId,
 			label: member.displayName,
@@ -118,11 +120,13 @@ export function PeopleContent({
 	unassignedValue,
 	noneLabel,
 	currentUserId,
+	emptyLabel = "No people found.",
 }: {
 	people: ProjectMember[];
-	unassignedValue: string;
+	unassignedValue?: string;
 	noneLabel?: string;
 	currentUserId?: string;
+	emptyLabel?: string;
 }) {
 	const memberById = new Map(people.map((member) => [member.userId, member]));
 
@@ -136,11 +140,14 @@ export function PeopleContent({
 				/>
 				<SelectInput aria-label="Search people" placeholder="Search people…" />
 			</div>
-			<SelectEmpty>No people found.</SelectEmpty>
+			<SelectEmpty>{emptyLabel}</SelectEmpty>
 			<SelectList className="pt-1">
 				{(state) =>
 					(state.items as { value: string }[]).map((item) => {
-						if (item.value === unassignedValue) {
+						if (
+							unassignedValue !== undefined &&
+							item.value === unassignedValue
+						) {
 							return (
 								<UnassignedOption
 									key={item.value}
