@@ -18,7 +18,7 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 
 	step("Open Home in the app, so My work is cached");
 	await page.getByRole("link", { name: "Home" }).click();
-	await myWork.getByText(`${key} in ${seed.projectName}, Backlog`).waitFor();
+	await myWork.getByText(`${key}, Backlog`).waitFor();
 	await shot("my-work-before");
 
 	step("Open the board and move the card to In Progress from its menu");
@@ -56,7 +56,7 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 	await myWork.waitFor();
 	const myWorkText = await myWork.innerText();
 	await shot("my-work-after");
-	expect(myWorkText.includes(`${key} in ${seed.projectName}, In Progress`), "My work reads In Progress on open");
+	expect(myWorkText.includes(`${key}, In Progress`), "My work reads In Progress on open");
 	step(`fetches held while checking: ${JSON.stringify(held)}`);
 
 	step("Reload the item: the state persisted");
