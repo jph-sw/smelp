@@ -531,7 +531,16 @@ describe("notification emails", () => {
 					githubLogin: "octocat",
 				},
 			});
-		return { owner, person, workspaceId, create, assign, move, moveFromForge };
+		return {
+			owner,
+			person,
+			workspaceId,
+			projectId,
+			create,
+			assign,
+			move,
+			moveFromForge,
+		};
 	};
 
 	test("nothing is sent unless the person turned it on", async () => {
@@ -781,6 +790,18 @@ describe("notification emails", () => {
 			expect(received.length).toBe(1);
 			await sendDueDigests(at("2026-06-01T10:01:00Z"));
 			expect(received.length).toBe(1);
+		});
+
+		test("a project archived before the digest goes out is left out of it", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { owner, person, projectId, assign } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			await assign("Before the archive");
+			await notificationsIdle();
+			await owner.client.project.archive({ projectId });
+
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(0);
 		});
 
 		test("mentions still arrive right away unless the person says otherwise", async () => {
