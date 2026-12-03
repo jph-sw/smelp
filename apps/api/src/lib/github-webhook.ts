@@ -11,6 +11,7 @@ import {
 	pullRequestMilestones,
 	signatureMatches,
 } from "./github";
+import { parseGitlabDelivery, tokenMatches } from "./gitlab";
 import { RateLimiter } from "./rate-limit";
 import { readBody } from "./read-body";
 
@@ -291,6 +292,16 @@ const GITEA: Forge = {
 	parse: parseGiteaDelivery,
 };
 
+// GitLab sends the secret itself in a header rather than signing the body, and
+// names the event in the payload's object_kind too.
+const GITLAB: Forge = {
+	provider: "gitlab",
+	signatureMatches: (secret, _body, headers) =>
+		tokenMatches(secret, headers.get("x-gitlab-token")),
+	event: (headers) => headers.get("x-gitlab-event") ?? "",
+	parse: (_event, payload) => parseGitlabDelivery(payload),
+};
+
 /** The address a connection's webhook posts to. */
 export const webhookPath = (provider: ForgeProvider, connectionId: string) =>
 	`/api/${provider}/webhook/${connectionId}`;
@@ -339,7 +350,7 @@ async function webhookResponse(
 
 	const delivery = forge.parse(event, payload);
 	if (!delivery) return reply(200, "Ignored: not an event smelp follows");
-	// GitHub and Gitea names are case-insensitive.
+	// GitHub, Gitea and GitLab names are case-insensitive.
 	if (delivery.repo.toLowerCase() !== connection.repo.toLowerCase()) {
 		return reply(200, "Ignored: this webhook is for another repository");
 	}
@@ -361,3 +372,7 @@ export const githubWebhookResponse = (request: Request, connectionId: string) =>
 /** POST /api/gitea/webhook/:connectionId, for a Gitea or Forgejo webhook. */
 export const giteaWebhookResponse = (request: Request, connectionId: string) =>
 	webhookResponse(request, connectionId, GITEA);
+
+/** POST /api/gitlab/webhook/:connectionId, for a GitLab webhook. */
+export const gitlabWebhookResponse = (request: Request, connectionId: string) =>
+	webhookResponse(request, connectionId, GITLAB);
