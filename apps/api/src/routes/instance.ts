@@ -3,6 +3,7 @@ import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { requireInstanceAdmin } from "../lib/access";
 import { useSecureCookies } from "../lib/cookies";
+import { isTimeZone } from "../lib/email-digest";
 import { markEmailVerified } from "../lib/email-verification";
 import {
 	isFirstRun,
@@ -17,6 +18,11 @@ import {
 	sendPasswordResetEmail,
 } from "../lib/mail";
 import { createPasswordResetLink } from "../lib/password-reset";
+import {
+	backupSchedule,
+	changeBackupSchedule,
+	lastBackup,
+} from "../lib/scheduled-backups";
 import { removeTwoFactor } from "../lib/two-factor";
 import { version } from "../lib/version";
 import { base } from "../orpc";
@@ -159,3 +165,33 @@ export const sendTestEmail = base.handler(async ({ context }) => {
 	}
 	return { to: admin.email };
 });
+
+// The schedule, and how the last backup went, scheduled or not.
+export const findInstanceBackups = base.handler(async ({ context }) => {
+	await requireInstanceAdmin(context.headers);
+	return {
+		schedule: await backupSchedule(),
+		last: (await lastBackup()) ?? null,
+	};
+});
+
+export const updateInstanceBackups = base
+	.input(
+		v.object({
+			frequency: v.picklist(["off", "hourly", "daily"]),
+			hour: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23)),
+			timeZone: v.pipe(
+				v.string(),
+				v.maxLength(100),
+				v.check(isTimeZone, "Unknown time zone"),
+			),
+			keep: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
+		}),
+	)
+	.handler(async ({ input, context }) => {
+		await requireInstanceAdmin(context.headers);
+		return {
+			schedule: await changeBackupSchedule(input),
+			last: (await lastBackup()) ?? null,
+		};
+	});

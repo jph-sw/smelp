@@ -7,6 +7,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConfirmButton } from "#/components/confirm-button";
 import { CopyLink } from "#/components/copy-link";
+import { BackupsCard } from "#/components/instance/backups-card";
 import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
@@ -16,6 +17,7 @@ import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	createPasswordReset,
+	instanceBackupsQueryOptions,
 	instanceStatusQueryOptions,
 	instanceUsersQueryOptions,
 	instanceVersionQueryOptions,
@@ -34,6 +36,7 @@ export const Route = createFileRoute("/ceo/")({
 			queryClient.ensureQueryData(instanceStatusQueryOptions),
 			queryClient.ensureQueryData(instanceUsersQueryOptions),
 			queryClient.ensureQueryData(instanceVersionQueryOptions),
+			queryClient.ensureQueryData(instanceBackupsQueryOptions),
 		]),
 });
 
@@ -184,6 +187,7 @@ function RouteComponent() {
 					)}
 				</CardContent>
 			</Card>
+			<BackupsCard />
 			{resetLink && (
 				<CopyLink
 					title={
