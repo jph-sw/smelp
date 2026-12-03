@@ -214,7 +214,7 @@ describe("account notifications", () => {
 			{
 				"auth/linkedAccounts": () => ({
 					providers: [],
-					linkable: false,
+					linkable: [],
 					hasPassword: true,
 				}),
 				"apiTokens/find": () => [],
@@ -278,7 +278,7 @@ describe("account notifications", () => {
 			{
 				"auth/linkedAccounts": () => ({
 					providers: [],
-					linkable: false,
+					linkable: [],
 					hasPassword: true,
 				}),
 				"apiTokens/find": () => [],
@@ -315,7 +315,7 @@ describe("account email delivery", () => {
 			{
 				"auth/linkedAccounts": () => ({
 					providers: [],
-					linkable: false,
+					linkable: [],
 					hasPassword: true,
 				}),
 				"apiTokens/find": () => [],
@@ -351,5 +351,37 @@ describe("account email delivery", () => {
 		expect(
 			screen.getByText(new RegExp(`Times are in ${timeZone}`)),
 		).toBeTruthy();
+	});
+});
+
+describe("account single sign-on", () => {
+	test("lists each linked provider, offers the rest, and unlinks the one pressed", async () => {
+		serve(
+			{},
+			{
+				"auth/linkedAccounts": () => ({
+					providers: [
+						{ id: "link-1", label: "Authentik" },
+						{ id: "link-2", label: "GitLab" },
+					],
+					linkable: [{ id: "google", name: "Google" }],
+					hasPassword: false,
+				}),
+				"auth/unlinkOidc": () => ({ success: true }),
+				"apiTokens/find": () => [],
+			},
+		);
+		const { user } = await renderApp("/account");
+		expect(await screen.findByText("Linked to Authentik")).toBeTruthy();
+		expect(screen.getByText("Linked to GitLab")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Link Google" })).toBeTruthy();
+
+		// Without a password, the other provider is what keeps the account reachable.
+		const unlinks = screen.getAllByRole("button", { name: "Unlink" });
+		expect(unlinks).toHaveLength(2);
+		await user.click(unlinks[1] as HTMLElement);
+		await waitFor(() =>
+			expect(api.inputsTo("auth/unlinkOidc")).toEqual([{ id: "link-2" }]),
+		);
 	});
 });

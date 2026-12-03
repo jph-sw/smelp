@@ -11,9 +11,10 @@ export const linkedAccountsQueryOptions = queryOptions({
 	queryFn: () => orpc.auth.linkedAccounts(),
 });
 
-export const unlinkOidc = () => orpc.auth.unlinkOidc();
+export const unlinkOidc = (id: string) => orpc.auth.unlinkOidc({ id });
 
-export const startOidcLink = () => orpc.auth.startOidcLink();
+export const startOidcLink = (provider: string) =>
+	orpc.auth.startOidcLink({ provider });
 
 export const setPassword = (newPassword: string) =>
 	orpc.auth.setPassword({ newPassword });
@@ -44,11 +45,10 @@ export const OIDC_LINK_MESSAGES: Record<string, string> = {
 	failed: "Linking didn't work. Please try again.",
 };
 
-export function oidcStartUrl(invite?: string, next?: string) {
+export function oidcStartUrl(provider: string, invite?: string, next?: string) {
+	const path = `/api/auth/oidc/${encodeURIComponent(provider)}/start`;
 	const search = new URLSearchParams();
 	if (invite) search.set("invite", invite);
 	if (next) search.set("next", next);
-	return search.size > 0
-		? `/api/auth/oidc/start?${search}`
-		: "/api/auth/oidc/start";
+	return search.size > 0 ? `${path}?${search}` : path;
 }

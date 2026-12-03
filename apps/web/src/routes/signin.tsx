@@ -10,7 +10,7 @@ import {
 import { useState } from "react";
 import * as v from "valibot";
 import { InsecureCookieWarning } from "#/components/insecure-cookie-warning";
-import { OidcButton } from "#/components/oidc-button";
+import { OidcButtons } from "#/components/oidc-button";
 import { Button } from "#/components/ui/button";
 import {
 	Card,
@@ -206,7 +206,7 @@ function SignIn() {
 							Sign in with a passkey
 						</Button>
 					)}
-					<OidcButton invite={invite} next={returnTo} />
+					<OidcButtons invite={invite} next={returnTo} />
 				</CardContent>
 				{(status.signupOpen || invite || status.emailEnabled || canBrowse) && (
 					<CardFooter className="flex-col items-start gap-2">

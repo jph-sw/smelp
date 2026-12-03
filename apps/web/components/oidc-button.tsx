@@ -5,9 +5,9 @@ import {
 	signInOptionsQueryOptions,
 } from "#/lib/data/sign-in-options";
 
-// Shows only when the server has single sign-on set up. A plain link, since the
-// whole page leaves for the provider and comes back signed in.
-export function OidcButton({
+// One button for each single sign-on provider the server has set up. Plain links,
+// since the whole page leaves for the provider and comes back signed in.
+export function OidcButtons({
 	invite,
 	next,
 }: {
@@ -15,15 +15,14 @@ export function OidcButton({
 	next?: string;
 }) {
 	const { data } = useSuspenseQuery(signInOptionsQueryOptions);
-	if (!data.oidc) return null;
-
-	return (
+	return data.providers.map((provider) => (
 		<Button
+			key={provider.id}
 			variant="outline"
 			className="w-full"
-			render={<a href={oidcStartUrl(invite, next)} />}
+			render={<a href={oidcStartUrl(provider.id, invite, next)} />}
 		>
-			{data.oidc.label}
+			{provider.label}
 		</Button>
-	);
+	));
 }

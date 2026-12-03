@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import * as v from "valibot";
 import { InsecureCookieWarning } from "#/components/insecure-cookie-warning";
-import { OidcButton } from "#/components/oidc-button";
+import { OidcButtons } from "#/components/oidc-button";
 import {
 	Card,
 	CardContent,
@@ -208,7 +208,7 @@ function SignUpForm({
 							/>
 						</form.AppForm>
 					</form>
-					<OidcButton invite={invite} />
+					<OidcButtons invite={invite} />
 				</CardContent>
 				{!needsSetup && (
 					<CardFooter>

@@ -15,18 +15,20 @@ export function SignInMethodsCard({
 }: {
 	accounts: {
 		hasPassword: boolean;
-		providers: { label: string }[];
-		linkable: { name: string } | null;
+		providers: { id: string; label: string }[];
+		linkable: { id: string; name: string }[];
 	};
 }) {
 	const queryClient = useQueryClient();
 	const [isUnlinking, setIsUnlinking] = useState(false);
 	const [isLinking, setIsLinking] = useState(false);
+	// Unlinking one provider is safe while a password or another provider remains.
+	const canUnlink = accounts.hasPassword || accounts.providers.length > 1;
 
-	const link = async () => {
+	const link = async (provider: string) => {
 		setIsLinking(true);
 		try {
-			const { url } = await startOidcLink();
+			const { url } = await startOidcLink(provider);
 			// Leaves for the provider, which sends the browser back here.
 			window.location.assign(url);
 		} catch (e) {
@@ -35,10 +37,10 @@ export function SignInMethodsCard({
 		}
 	};
 
-	const unlink = async () => {
+	const unlink = async (id: string) => {
 		setIsUnlinking(true);
 		try {
-			await unlinkOidc();
+			await unlinkOidc(id);
 			await queryClient.invalidateQueries({
 				queryKey: linkedAccountsQueryOptions.queryKey,
 			});
@@ -54,35 +56,36 @@ export function SignInMethodsCard({
 		<SettingsSection title="Single sign-on" className="space-y-2">
 			{accounts.providers.map((provider) => (
 				<div
-					key={provider.label}
+					key={provider.id}
 					className="flex items-center justify-between gap-4"
 				>
 					<span className="text-sm [overflow-wrap:anywhere]">
 						Linked to {provider.label}
 					</span>
-					{accounts.hasPassword && (
+					{canUnlink && (
 						<Button
 							type="button"
 							variant="outline"
 							disabled={isUnlinking}
-							onClick={unlink}
+							onClick={() => unlink(provider.id)}
 						>
 							Unlink
 						</Button>
 					)}
 				</div>
 			))}
-			{accounts.linkable && (
+			{accounts.linkable.map((provider) => (
 				<Button
+					key={provider.id}
 					type="button"
 					variant="outline"
 					disabled={isLinking}
-					onClick={link}
+					onClick={() => link(provider.id)}
 				>
-					Link {accounts.linkable.name}
+					Link {provider.name}
 				</Button>
-			)}
-			{!accounts.hasPassword && accounts.providers.length > 0 && (
+			))}
+			{!canUnlink && accounts.providers.length > 0 && (
 				<p className="text-xs text-muted-foreground">
 					This is the only way you can sign in, because your account has no
 					password, so it can't be unlinked.
