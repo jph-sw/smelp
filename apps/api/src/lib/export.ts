@@ -12,11 +12,11 @@ export const EXPORT_FORMATS = ["csv", "json", "md"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 // Rows are read and written a page at a time, so a big project never sits in memory whole.
-const PAGE_SIZE = 500;
+export const PAGE_SIZE = 500;
 // Room for about a hundred thousand keys, the most a filtered export can ask for.
 const MAX_KEYS_BYTES = 2 * 1024 * 1024;
 
-type Row = Pick<
+export type Row = Pick<
 	tables["issue"],
 	| "id"
 	| "title"
@@ -109,7 +109,7 @@ function csvLine(item: ExportedItem) {
 // Label names are joined with a control character no name can hold, then split again.
 const LABEL_SEPARATOR = "\u001f";
 
-async function pageOf(projectId: string, after: Row | undefined) {
+export async function pageOf(projectId: string, after: Row | undefined) {
 	const cursor = after
 		? sql`AND (issue.rank, issue.id) > (${after.rank}, ${after.id})`
 		: sql``;
@@ -145,7 +145,7 @@ async function pageOf(projectId: string, after: Row | undefined) {
 	`) as Row[];
 }
 
-const toItem =
+export const toItem =
 	(baseUrl: string, workspaceId: string) =>
 	(row: Row): ExportedItem => ({
 		key: row.id,

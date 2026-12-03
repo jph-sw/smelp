@@ -33,6 +33,7 @@ import { mcpResponse } from "./lib/mcp";
 import { oauthRoutes } from "./lib/oauth";
 import { logOidcStatus } from "./lib/oidc";
 import { projectBackgroundResponse } from "./lib/project-backgrounds";
+import { projectFullExportResponse } from "./lib/project-export";
 import { startScheduledBackups } from "./lib/scheduled-backups";
 import {
 	setSecurityHeaders,
@@ -169,6 +170,8 @@ const server = Bun.serve({
 				request.params.projectId,
 				request.params.format,
 			),
+		"/api/projects/:projectId/full-export": (request) =>
+			projectFullExportResponse(request, request.params.projectId),
 		"/api/instance/backups/:name": (request) =>
 			backupDownloadResponse(request, request.params.name),
 		"/api/instance/backups/:name/attachments": (request) =>
