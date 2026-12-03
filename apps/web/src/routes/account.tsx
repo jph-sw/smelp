@@ -3,6 +3,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ApiTokensCard } from "#/components/account/api-tokens-card";
 import { CalendarFeedCard } from "#/components/account/calendar-feed-card";
+import { EmailDigestCard } from "#/components/account/email-digest-card";
 import { NotificationsCard } from "#/components/account/notifications-card";
 import {
 	ChangePasswordCard,
@@ -64,6 +65,7 @@ function RouteComponent() {
 			</div>
 			{user && <ProfileCard user={user} />}
 			{user && <NotificationsCard />}
+			{user && <EmailDigestCard />}
 			{user && <CalendarFeedCard />}
 			{(accounts.providers.length > 0 || accounts.linkable) && (
 				<SignInMethodsCard accounts={accounts} />

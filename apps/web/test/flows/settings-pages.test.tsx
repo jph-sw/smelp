@@ -266,3 +266,57 @@ describe("account notifications", () => {
 		).toBe("false");
 	});
 });
+
+describe("account email delivery", () => {
+	test("switching to a daily digest shows when it goes out", async () => {
+		const immediately = {
+			frequency: "immediately",
+			hour: 9,
+			weekday: 1,
+			timeZone: null,
+			mentionsImmediate: true,
+		};
+		const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		serve(
+			{},
+			{
+				"auth/linkedAccounts": () => ({
+					providers: [],
+					linkable: false,
+					hasPassword: true,
+				}),
+				"apiTokens/find": () => [],
+				"auth/emailDigest": () => immediately,
+				"auth/updateEmailDigest": (input) => input,
+			},
+		);
+		const { user } = await renderApp("/account");
+		const delivery = await screen.findByRole("combobox", {
+			name: "Send notification emails",
+		});
+		await waitFor(() =>
+			expect(delivery.getAttribute("aria-disabled")).not.toBe("true"),
+		);
+		expect(screen.queryByRole("combobox", { name: "Time" })).toBe(null);
+
+		await user.click(delivery);
+		await user.click(
+			await screen.findByRole("option", { name: "Daily digest" }),
+		);
+		await waitFor(() =>
+			expect(api.inputsTo("auth/updateEmailDigest")).toEqual([
+				{ ...immediately, frequency: "daily", timeZone },
+			]),
+		);
+		expect(await screen.findByRole("combobox", { name: "Time" })).toBeTruthy();
+		expect(screen.queryByRole("combobox", { name: "Day" })).toBe(null);
+		expect(
+			screen
+				.getByRole("switch", { name: "Send mentions right away" })
+				.getAttribute("aria-checked"),
+		).toBe("true");
+		expect(
+			screen.getByText(new RegExp(`Times are in ${timeZone}`)),
+		).toBeTruthy();
+	});
+});

@@ -54,3 +54,14 @@ export type NotificationPreferences = Awaited<
 export const updateNotificationPreferences = (
 	input: Parameters<typeof orpc.auth.updateNotificationPreferences>[0],
 ) => orpc.auth.updateNotificationPreferences(input);
+
+export const emailDigestQueryOptions = queryOptions({
+	queryKey: ["email-digest"],
+	queryFn: () => orpc.auth.emailDigest(),
+});
+
+export type EmailDigest = Awaited<ReturnType<typeof orpc.auth.emailDigest>>;
+
+export const updateEmailDigest = (
+	input: Parameters<typeof orpc.auth.updateEmailDigest>[0],
+) => orpc.auth.updateEmailDigest(input);

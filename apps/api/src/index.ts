@@ -15,6 +15,7 @@ import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
 import { calendarFeedResponse } from "./lib/calendar-feed";
 import { clientIp as clientIpFrom } from "./lib/client-ip";
+import { startEmailDigests } from "./lib/email-digest";
 import { projectExportResponse } from "./lib/export";
 import {
 	giteaWebhookResponse,
@@ -45,6 +46,7 @@ await migrator.up();
 logMailStatus();
 logOidcStatus();
 startWebhookDelivery();
+startEmailDigests();
 sweepAttachments()
 	.then((removed) => {
 		if (removed > 0) {
