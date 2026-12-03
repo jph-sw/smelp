@@ -10,6 +10,7 @@ import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import { ExportMenu } from "#/components/project/export-menu";
 import { ReportButton, TriageButton } from "#/components/project/intake";
 import { IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
@@ -108,9 +109,10 @@ function RouteComponent() {
 	const visibleStates = filters.state
 		? states.filter((state) => state.id === filters.state)
 		: states;
-	const shownCount = visibleIssues.filter((issue) =>
+	const shownIssues = visibleIssues.filter((issue) =>
 		visibleStates.some((state) => state.id === issue.state),
-	).length;
+	);
+	const shownCount = shownIssues.length;
 
 	// Grouped, each group is a swimlane of state columns, and each of its
 	// columns is a drop target of its own: a cell. Ungrouped, a cell is a state.
@@ -283,6 +285,11 @@ function RouteComponent() {
 						{!canWrite && !isArchived && project.intake === 1 && (
 							<ReportButton projectId={projectId} signedIn={user != null} />
 						)}
+						<ExportMenu
+							projectId={projectId}
+							shownKeys={shownIssues.map((issue) => issue.id)}
+							filtered={isFiltered(filters)}
+						/>
 						{/* Anyone in the project, guests too, may keep views of their own. */}
 						{canComment && (
 							<SaveViewButton

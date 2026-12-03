@@ -80,6 +80,52 @@ describe("board filters", () => {
 	});
 });
 
+describe("exporting", () => {
+	const submitted: { action: string; method: string; keys: string | null }[] =
+		[];
+	const submit = HTMLFormElement.prototype.submit;
+	beforeEach(() => {
+		submitted.length = 0;
+		HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
+			submitted.push({
+				action: new URL(this.action).pathname,
+				method: this.method,
+				keys: new FormData(this).get("keys") as string | null,
+			});
+		};
+	});
+	afterEach(() => {
+		HTMLFormElement.prototype.submit = submit;
+	});
+
+	test("a filtered board downloads what it shows, or every item", async () => {
+		serve();
+		const { user } = await openBoard("?q=ship");
+		await user.click(screen.getByRole("button", { name: "Export" }));
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Shown items as CSV" }),
+		);
+		await user.click(screen.getByRole("button", { name: "Export" }));
+		await user.click(
+			await screen.findByRole("menuitem", { name: "All items as JSON" }),
+		);
+
+		expect(submitted).toEqual([
+			{ action: "/api/projects/WEB/export/csv", method: "post", keys: "WEB-2" },
+			{ action: "/api/projects/WEB/export/json", method: "get", keys: null },
+		]);
+	});
+
+	test("an unfiltered board offers the whole project only", async () => {
+		serve();
+		const { user } = await openBoard();
+		await user.click(screen.getByRole("button", { name: "Export" }));
+		expect(
+			(await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+		).toEqual(["Work items as CSV", "Work items as JSON"]);
+	});
+});
+
 const result = (issue: FakeIssue) => ({
 	id: issue.id,
 	title: issue.title,
