@@ -138,6 +138,14 @@ export const moveIssue = base
 				WHERE issueId = ${old.id}
 					AND userId IN (SELECT userId FROM auth_space_member WHERE spaceId = ${target.spaceId})
 			`;
+			// So the assignee isn't reminded again about the same due date, and
+			// pending digest lines still go out.
+			await tx`UPDATE due_reminder SET issueId = ${newId} WHERE issueId = ${old.id}`;
+			await tx`
+				UPDATE email_digest_entry SET issueId = ${newId}, projectId = ${target.id}
+				WHERE issueId = ${old.id}
+					AND userId IN (SELECT userId FROM auth_space_member WHERE spaceId = ${target.spaceId})
+			`;
 			await tx`
 				INSERT INTO issue_label (issueId, labelId)
 				SELECT ${newId}, theirs.id
@@ -176,8 +184,8 @@ export const moveIssue = base
 				VALUES (${old.id}, ${newId}, ${now})
 			`;
 
-			// What's still attached to the old row (labels, watchers and inbox rows
-			// that couldn't come along) goes with it.
+			// What's still attached to the old row (labels, watchers, inbox and
+			// digest rows that couldn't come along) goes with it.
 			await tx`DELETE FROM issue WHERE id = ${old.id}`;
 
 			return { old, issue: row, children };
