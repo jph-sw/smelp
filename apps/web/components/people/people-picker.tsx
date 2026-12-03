@@ -55,9 +55,10 @@ export function sortMembers(
 export function peopleListItems(
 	people: ProjectMember[],
 	unassignedValue: string,
+	noneLabel = "Unassigned",
 ) {
 	return [
-		{ value: unassignedValue, label: "Unassigned" },
+		{ value: unassignedValue, label: noneLabel },
 		...people.map((member) => ({
 			value: member.userId,
 			label: member.displayName,
@@ -68,9 +69,15 @@ export function peopleListItems(
 	];
 }
 
-export function UnassignedOption({ value }: { value: string }) {
+export function UnassignedOption({
+	value,
+	label = "Unassigned",
+}: {
+	value: string;
+	label?: string;
+}) {
 	return (
-		<SelectItem value={value} label="Unassigned">
+		<SelectItem value={value} label={label}>
 			<SelectItemIcon>
 				<NobodyAvatar />
 			</SelectItemIcon>
@@ -109,10 +116,12 @@ export function MemberOption({
 export function PeopleContent({
 	people,
 	unassignedValue,
+	noneLabel,
 	currentUserId,
 }: {
 	people: ProjectMember[];
 	unassignedValue: string;
+	noneLabel?: string;
 	currentUserId?: string;
 }) {
 	const memberById = new Map(people.map((member) => [member.userId, member]));
@@ -133,7 +142,11 @@ export function PeopleContent({
 					(state.items as { value: string }[]).map((item) => {
 						if (item.value === unassignedValue) {
 							return (
-								<UnassignedOption key={item.value} value={unassignedValue} />
+								<UnassignedOption
+									key={item.value}
+									value={unassignedValue}
+									label={noneLabel}
+								/>
 							);
 						}
 						const member = memberById.get(item.value);

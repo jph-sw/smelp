@@ -78,6 +78,11 @@ const GROUP_LABELS: Record<string, string> = {
 	cancelled: "Cancelled",
 };
 
+const PROJECT_CHANGE_WORDS: Record<string, string> = {
+	boardOpensOnCurrentCycle: "board default cycle",
+	defaultAssignee: "default assignee",
+};
+
 function listWords(words: string[]) {
 	if (words.length <= 1) return words.join("");
 	return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -321,9 +326,12 @@ export function ActivitySentence({
 					</>
 				);
 			}
+			const words = changes.map(
+				(change) => PROJECT_CHANGE_WORDS[change] ?? change,
+			);
 			return (
 				<>
-					updated the {listWords(changes.length ? changes : ["details"])} of{" "}
+					updated the {listWords(words.length ? words : ["details"])} of{" "}
 					{project}
 				</>
 			);

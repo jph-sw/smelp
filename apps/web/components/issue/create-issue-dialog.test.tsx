@@ -15,7 +15,11 @@ const project = {
 	projectName: "Project",
 };
 
-function renderDialog() {
+function renderDialog({
+	defaultAssignee = null,
+}: {
+	defaultAssignee?: string | null;
+} = {}) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
 	});
@@ -26,8 +30,15 @@ function renderDialog() {
 	);
 	queryClient.setQueryData(
 		["project-members", project.projectId],
-		[{ userId: "user-1", displayName: "Me", fullName: "Me" }],
+		[
+			{ userId: "user-1", displayName: "Me", fullName: "Me" },
+			{ userId: "user-2", displayName: "Sam", fullName: "Sam" },
+		],
 	);
+	queryClient.setQueryData(["project", project.projectId], {
+		id: project.projectId,
+		defaultAssigneeUserId: defaultAssignee,
+	});
 	render(
 		<QueryClientProvider client={queryClient}>
 			<CreateIssueDialog />
@@ -307,6 +318,18 @@ describe("CreateIssueDialog create another", () => {
 		await waitFor(() => expect(creates).toBe(1));
 		const request = fetchSpy.mock.calls[0]?.[0] as Request;
 		expect((await request.json()).json.assignee).toBe("user-1");
+	});
+
+	test("shows the project's default assignee and leaves the choice to the server", async () => {
+		const user = renderDialog({ defaultAssignee: "user-2" });
+		await open();
+		expect(
+			screen.getByRole("combobox", { name: "Assignee: Sam" }),
+		).toBeTruthy();
+		await user.type(title(), "First{Enter}");
+		await waitFor(() => expect(creates).toBe(1));
+		const request = fetchSpy.mock.calls[0]?.[0] as Request;
+		expect("assignee" in (await request.json()).json).toBe(false);
 	});
 
 	test("Ctrl+Enter in the description creates the item", async () => {

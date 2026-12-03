@@ -22,6 +22,8 @@ export function AssigneeSelect({
 	className,
 	offerSelf,
 	selfClassName,
+	label = "Assignee",
+	noneLabel = "Unassigned",
 	onChange,
 }: {
 	value: string | null;
@@ -31,6 +33,8 @@ export function AssigneeSelect({
 	offerSelf?: boolean;
 	/** Classes for the "Assign to me" link. */
 	selfClassName?: string;
+	label?: string;
+	noneLabel?: string;
 	onChange: (value: string | null) => void;
 }) {
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
@@ -40,7 +44,7 @@ export function AssigneeSelect({
 	const memberById = new Map(members.map((member) => [member.userId, member]));
 	const labelOf = (id: string) =>
 		id === UNASSIGNED
-			? "Unassigned"
+			? noneLabel
 			: (memberById.get(id)?.displayName ?? "Former member");
 	const selected = value === null ? undefined : memberById.get(value);
 	const canTakeOver =
@@ -53,7 +57,7 @@ export function AssigneeSelect({
 				modal={false}
 				presentation="auto"
 				disabled={disabled}
-				items={peopleListItems(people, UNASSIGNED)}
+				items={peopleListItems(people, UNASSIGNED, noneLabel)}
 				value={value ?? UNASSIGNED}
 				onValueChange={(next) =>
 					next != null && onChange(next === UNASSIGNED ? null : next)
@@ -62,7 +66,7 @@ export function AssigneeSelect({
 			>
 				<SelectTrigger
 					ref={buttonRef}
-					aria-label={`Assignee: ${displayLabel}`}
+					aria-label={`${label}: ${displayLabel}`}
 					className={cn("min-w-0", className)}
 				>
 					<span aria-hidden className="flex shrink-0">
@@ -76,13 +80,14 @@ export function AssigneeSelect({
 						)}
 					</span>
 					<span className="min-w-0 flex-1 truncate text-start">
-						<span className="sr-only">Assignee: </span>
+						<span className="sr-only">{label}: </span>
 						{displayLabel}
 					</span>
 				</SelectTrigger>
 				<PeopleContent
 					people={people}
 					unassignedValue={UNASSIGNED}
+					noneLabel={noneLabel}
 					currentUserId={user?.id}
 				/>
 			</Select>
