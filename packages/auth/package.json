@@ -13,6 +13,7 @@
 		"typescript": "^5"
 	},
 	"dependencies": {
+		"@simplewebauthn/server": "13.2.2",
 		"@smelp/db": "*",
 		"@smelp/events": "*",
 		"argon2": "^0.45.1"

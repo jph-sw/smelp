@@ -8,6 +8,7 @@ import { eventBus } from "@smelp/events";
 import type { SQL } from "bun";
 import { type Permission, roleHasPermission } from "./permission";
 
+export * from "./passkey";
 export * from "./totp";
 export { type Permission, roleHasPermission };
 

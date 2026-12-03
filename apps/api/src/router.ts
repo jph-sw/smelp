@@ -36,6 +36,14 @@ import {
 	unlinkOidc,
 } from "./routes/auth/oidc";
 import {
+	listPasskeys,
+	registerPasskey,
+	removePasskey,
+	signInWithPasskey,
+	startPasskeyRegistration,
+	startPasskeySignIn,
+} from "./routes/auth/passkeys";
+import {
 	changePassword,
 	previewPasswordReset,
 	requestPasswordReset,
@@ -282,6 +290,14 @@ export const router = {
 			enable: enableTwoFactor,
 			disable: disableTwoFactor,
 			regenerateRecoveryCodes,
+		},
+		passkeys: {
+			list: listPasskeys,
+			startRegistration: startPasskeyRegistration,
+			register: registerPasskey,
+			remove: removePasskey,
+			startSignIn: startPasskeySignIn,
+			signIn: signInWithPasskey,
 		},
 	},
 	apiTokens: {
