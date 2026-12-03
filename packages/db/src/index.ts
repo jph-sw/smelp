@@ -44,6 +44,7 @@ import type { module } from "../types/tables/module";
 import type { notification } from "../types/tables/notification";
 import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
+import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
 import type { workspace } from "../types/tables/workspace";
 
@@ -259,6 +260,7 @@ export type tables = {
 	cycle_snapshot: cycle_snapshot;
 	label: label;
 	issue_label: issue_label;
+	saved_view: saved_view;
 };
 
 export const DEFAULTS = {
