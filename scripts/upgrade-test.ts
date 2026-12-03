@@ -358,6 +358,17 @@ try {
 			"search finds the old work item",
 		);
 	}
+	// Versions whose results say where they matched also search comments.
+	if (hasComments && search.data.some((i) => "match" in i)) {
+		const byComment = await rpc<{ id: string }[]>("issues/search", {
+			workspaceId: workspace.id,
+			query: "comment",
+		});
+		check(
+			byComment.status === 200 && byComment.data.some((i) => i.id === issue.id),
+			"search finds the old work item by its comment",
+		);
+	}
 	const feed = await rpc<{ events: { type: string }[] }>(
 		"activity/findWorkspace",
 		{

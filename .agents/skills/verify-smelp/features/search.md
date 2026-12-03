@@ -1,12 +1,13 @@
 # Search
 
-A member finds work items by title or key across every project they're in from the search bar in the middle of the top nav. Each board also has its own search box that filters the cards in place.
+A member finds work items by key, title, description or comment text across every project they're in from the search bar in the middle of the top nav. Each board also has its own search box that filters the cards in place.
 
 ## Sub-features
 
 - `search-hint`: under two characters, the dropdown shows a hint, unless the box is empty and there are recent items.
 - `search-recent`: with an empty box, the dropdown lists the last ten items opened in this workspace under `Recent`, newest first. The list is kept per person in this browser. Deleted or unreadable items drop out.
-- `search-match`: a matching query lists results as options with the title, key, project and state.
+- `search-match`: a matching query lists results as options with the title, key, project and state. The key comes first, then title matches, then the rest by relevance.
+- `search-full-text`: a word found only in a description or comment lists the item with a third line, `Description: …` or `Comment: …`, holding a short snippet without Markdown. Each word typed also matches longer words it starts.
 - `search-empty`: a query with no matches shows `No work items match “<query>”.`
 - `search-open`: choosing a result (click, or ArrowDown then Enter) opens the work item and clears the bar.
 - `search-shortcut`: pressing `/` anywhere outside a text field focuses the header bar without typing the slash. The bar shows a `/` hint while unfocused, from `md` width up.
@@ -28,6 +29,7 @@ Steps:
 - **Open.** On `/verify_team`, find `getByRole("banner").getByRole("combobox", { name: "Search work items" })`. Fill it with `s`. The dropdown shows `Type at least two characters, or an ID like WEB-12.`
 - **Match.** Fill it with `seeded`. The listbox contains `option "Backlog Seeded work item VER-1 in Verification, Backlog"`.
 - **Key match.** Fill it with `VER-1`. The same option appears.
+- **Full text.** Post a comment on `VER-1` holding a made-up word, then search for it. The option for `VER-1` has a line starting `Comment: ` with the comment's words. `journeys/search-full-text.mjs` drives this.
 - **No match.** Fill it with `volcano`. There are no options, and the dropdown shows `No work items match “volcano”.`
 - **Open result.** Press ArrowDown, then Enter, or click the option. The URL becomes `/verify_team/browse/VER-1`, the detail page shows `textbox "Title"` holding `Seeded work item`, and the bar is empty.
 - **Recent.** Open two work items, then press `/`. The listbox has a `Recent` group with the last opened item first. ArrowDown to an option and press Enter to open it. Focus leaves the bar, so the next `/` opens the list again. Typing replaces the group with results, and clearing the box brings it back.

@@ -217,6 +217,18 @@ const SEARCH_LIMIT = 50;
 // "!" is the escape character, so "%" and "_" in what someone typed match themselves.
 const escapeLike = (text: string) => text.replace(/[!%_]/g, "!$&");
 
+// Each word becomes a quoted prefix, so "log in" finds "login page" and nothing
+// typed is read as FTS5 syntax. Words are what the unicode61 tokenizer keeps:
+// letters, digits and combining marks.
+function ftsQuery(text: string): string | null {
+	const words = text.match(/[\p{L}\p{N}\p{M}]+/gu);
+	return words ? words.map((word) => `"${word}"*`).join(" ") : null;
+}
+
+export type SearchMatch =
+	| { field: "key" | "title" }
+	| { field: "description" | "comment"; snippet: string };
+
 export type SearchResult = Pick<
 	tables["issue"],
 	"id" | "title" | "projectId" | "assignee" | "updatedAt" | "rank"
@@ -239,6 +251,7 @@ async function findReadableIssues(
 	userId: string,
 	matches: SQL.Query<unknown>,
 	orderBy: SQL.Query<unknown> = sql`issue.updatedAt DESC`,
+	join: SQL.Query<unknown> = sql``,
 ) {
 	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
 
@@ -261,6 +274,7 @@ async function findReadableIssues(
 		JOIN project ON project.id = issue.projectId
 		JOIN state ON state.id = issue.state
 		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
+		${join}
 		WHERE project.workspaceId = ${workspaceId}
 			AND (
 				(${isInstanceAdmin} = 1 AND project.access = 'public')
@@ -285,6 +299,85 @@ async function findReadableIssues(
 	);
 }
 
+// snippet() marks matched words with these, which tells which column matched.
+const HIT_START = "\u0002";
+const HIT_END = "\u0003";
+
+// The snippet is cut from Markdown, so links, mentions and emphasis are reduced
+// to their words. A construct cut off at either end loses its punctuation too.
+// A result shows one truncated line, so at most three words lead up to the
+// first match.
+function plainSnippet(text: string): string {
+	const start = text.indexOf(HIT_START);
+	const before = text.slice(0, Math.max(start, 0)).split(/\s+/);
+	const lead =
+		before.length > 4 ? `…${before.slice(-4).join(" ")}` : before.join(" ");
+	return (lead + text.slice(Math.max(start, 0)))
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/\]\([^)\s]*\)?/g, "")
+		.replace(new RegExp(`[${HIT_START}${HIT_END}*_\`#>|~[\\]]`, "g"), "")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+async function issuesMatching(
+	match: string,
+	ids: string[],
+): Promise<{ issueId: string; description: string; comments: string }[]> {
+	if (ids.length === 0) return [];
+	return (await sql`
+		SELECT
+			r.issueId,
+			snippet(issue_search, 1, ${HIT_START}, ${HIT_END}, '…', 12) AS description,
+			snippet(issue_search, 2, ${HIT_START}, ${HIT_END}, '…', 12) AS comments
+		FROM issue_search
+		JOIN issue_search_row r ON r.id = issue_search.rowid
+		WHERE issue_search MATCH ${match} AND r.issueId IN ${sql(ids)}
+	`) as { issueId: string; description: string; comments: string }[];
+}
+
+// Where each result matched. The key and the title win over the description,
+// and the description over a comment.
+async function searchMatches(
+	issues: SearchResult[],
+	query: string,
+	match: string | null,
+): Promise<(SearchResult & { match: SearchMatch })[]> {
+	const ids = issues.map(({ id }) => id);
+	const titleHits = new Set(
+		match
+			? (await issuesMatching(`title : (${match})`, ids)).map((r) => r.issueId)
+			: [],
+	);
+	const snippets = new Map(
+		match
+			? (await issuesMatching(match, ids)).map((row) => [row.issueId, row])
+			: [],
+	);
+
+	const lowerQuery = query.toLowerCase();
+	return issues.map((issue) => {
+		const snippet = snippets.get(issue.id);
+		const found: SearchMatch =
+			issue.id.toLowerCase() === lowerQuery
+				? { field: "key" }
+				: titleHits.has(issue.id) ||
+						issue.title.toLowerCase().includes(lowerQuery) ||
+						!snippet
+					? { field: "title" }
+					: snippet.description.includes(HIT_START)
+						? {
+								field: "description",
+								snippet: plainSnippet(snippet.description),
+							}
+						: { field: "comment", snippet: plainSnippet(snippet.comments) };
+		return { ...issue, match: found };
+	});
+}
+
+// Finds an exact key, a title containing the text, or the text's words anywhere
+// in an item's title, description or comments. By default the key comes first,
+// then title matches, each ranked by bm25 and then by the newest change.
 export const searchIssues = base
 	.input(
 		v.object({
@@ -305,23 +398,47 @@ export const searchIssues = base
 		if (query.length < 2) return [];
 
 		const pattern = `%${escapeLike(query)}%`;
-		const textMatch = sql`(
-			issue.title LIKE ${pattern} ESCAPE '!'
-			OR lower(issue.id) = lower(${query})
-		)`;
+		const match = ftsQuery(query);
+		const isKey = sql`lower(issue.id) = lower(${query})`;
+		const titleLike = sql`issue.title LIKE ${pattern} ESCAPE '!'`;
+		// bm25 weighs a word in the title ten times one in a comment. Lower is better.
+		const hits = match
+			? sql`LEFT JOIN (
+					SELECT r.issueId, bm25(issue_search, 10.0, 2.0, 1.0) AS score
+					FROM issue_search
+					JOIN issue_search_row r ON r.id = issue_search.rowid
+					WHERE issue_search MATCH ${match}
+				) hit ON hit.issueId = issue.id
+				LEFT JOIN (
+					SELECT r.issueId
+					FROM issue_search
+					JOIN issue_search_row r ON r.id = issue_search.rowid
+					WHERE issue_search MATCH ${`title : (${match})`}
+				) title_hit ON title_hit.issueId = issue.id`
+			: sql``;
+		const textMatch = match
+			? sql`(${isKey} OR ${titleLike} OR hit.issueId IS NOT NULL)`
+			: sql`(${isKey} OR ${titleLike})`;
 		const matches = input.projectId
 			? sql`issue.projectId = ${input.projectId} AND ${textMatch}`
 			: textMatch;
 		const orderBy =
 			input.order === "rank"
 				? sql`issue.rank, issue.id`
-				: sql`issue.updatedAt DESC`;
-		return findReadableIssues(
+				: match
+					? sql`${isKey} DESC,
+						(${titleLike} OR title_hit.issueId IS NOT NULL) DESC,
+						hit.score IS NULL, hit.score,
+						issue.updatedAt DESC`
+					: sql`${isKey} DESC, issue.updatedAt DESC`;
+		const issues = await findReadableIssues(
 			input.workspaceId,
 			caller.userId,
 			matches,
 			orderBy,
+			hits,
 		);
+		return searchMatches(issues, query, match);
 	});
 
 // Answers in the order asked, leaving out items that are gone or can't be read.

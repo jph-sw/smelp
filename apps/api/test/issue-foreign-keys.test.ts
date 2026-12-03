@@ -16,6 +16,7 @@ const sql = new DB().sqlite;
 const auth = new Auth();
 
 const MIGRATION = "1796239398010_issue_foreign_keys.sql";
+const SEARCH_MIGRATION = "1796259005199_issue_search.sql";
 const WORKSPACE = "issue_fk_tests";
 const PROJECT = "IFK";
 const OTHER_PROJECT = "IFO";
@@ -78,6 +79,16 @@ async function runMigrationAgain() {
 		writeFileSync(
 			path.join(folder, `1_again_${crypto.randomUUID()}_${MIGRATION}`),
 			text,
+		);
+		// Rebuilding issue drops its search triggers, so the search index is built
+		// again after it, as a migration that rebuilds issue today would have to.
+		writeFileSync(
+			path.join(folder, `2_again_${crypto.randomUUID()}_${SEARCH_MIGRATION}`),
+			`DROP TABLE issue_search; DROP TABLE issue_search_row;
+			DROP TRIGGER issue_search_comment_insert;
+			DROP TRIGGER issue_search_comment_update;
+			DROP TRIGGER issue_search_comment_delete;
+			${readFileSync(path.join(import.meta.dir, "../../../migrations", SEARCH_MIGRATION), "utf8")}`,
 		);
 		await new Migrator(folder).up();
 	} finally {

@@ -39,7 +39,8 @@ function IssueOption({
 	issue,
 	workspaceId,
 }: {
-	issue: IssueResult;
+	// Recent items come without a match.
+	issue: Omit<IssueResult, "match"> & Partial<Pick<IssueResult, "match">>;
 	workspaceId: string;
 }) {
 	return (
@@ -63,6 +64,14 @@ function IssueOption({
 					{issue.id} in {issue.projectName}, {issue.stateName}
 					{issue.projectArchived && " · Archived"}
 				</span>
+				{issue.match && "snippet" in issue.match && (
+					<span className="block truncate text-xs text-muted-foreground">
+						<span className="font-medium">
+							{issue.match.field === "comment" ? "Comment" : "Description"}:
+						</span>{" "}
+						{issue.match.snippet}
+					</span>
+				)}
 			</span>
 			{issue.assigneeName && (
 				<Avatar size="sm" title={`Assigned to ${issue.assigneeName}`}>
@@ -162,7 +171,7 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 										: state.loading
 											? "Searching…"
 											: results.length >= RESULT_LIMIT
-												? `The ${RESULT_LIMIT} most recently updated matches. A longer search narrows it down.`
+												? `The ${RESULT_LIMIT} best matches. A longer search narrows it down.`
 												: ""
 						}
 					</AutocompleteStatus>

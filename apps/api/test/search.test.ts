@@ -217,18 +217,161 @@ describe("issues.search", () => {
 		expect(await search(owner, " l ")).toEqual([]);
 	});
 
-	test("treats LIKE wildcards and the escape character literally", async () => {
-		expect(idsOf(await search(owner, "100%"))).toEqual([
+	test("reads typed punctuation as text, never as syntax", async () => {
+		expect(idsOf(await search(owner, "100%"))).toContain(
 			keys["Reach 100% coverage"] as string,
-		]);
+		);
 		expect(idsOf(await search(owner, "user_id"))).toEqual([
 			keys["Rename user_id"] as string,
 		]);
-		expect(idsOf(await search(owner, "wow!"))).toEqual([
+		expect(idsOf(await search(owner, "wow!"))).toContain(
 			keys["Wow! Great"] as string,
-		]);
+		);
 		expect(await search(owner, "%%")).toEqual([]);
 		expect(await search(owner, "__")).toEqual([]);
+		// FTS5 operators and quotes are just words or separators here.
+		expect(idsOf(await search(owner, 'login" NEAR(')).length).toBe(0);
+		expect(idsOf(await search(owner, '"login" OR')).length).toBe(0);
+		expect(idsOf(await search(owner, "login*"))).toHaveLength(3);
+	});
+});
+
+describe("issues.search full text", () => {
+	const PREFIX = "Fulltext";
+	let inDescription: string;
+	let inComment: string;
+	let inTitle: string;
+
+	beforeAll(async () => {
+		const [state] = await owner.client.states.find({ projectId: ALPHA });
+		if (!state) throw new Error("Expected a state");
+		const create = async (title: string, description: string) =>
+			(
+				await owner.client.issue.create({
+					title,
+					description,
+					state: state.id,
+					workspaceId: WORKSPACE,
+					projectId: ALPHA,
+				})
+			).id;
+		inDescription = await create(
+			`${PREFIX} described`,
+			"The **marmalade** importer chokes on [big files](https://example.test/x).",
+		);
+		inComment = await create(`${PREFIX} discussed`, "");
+		await owner.client.comments.create({
+			issueId: inComment,
+			body: `@[Owner](user:${owner.id}) seeing quokka errors after the deploy`,
+		});
+		inTitle = await create(`${PREFIX} quokka in the title`, "");
+	});
+
+	test("finds a word that appears only in a comment, with a snippet", async () => {
+		const results = await search(owner, "quokka");
+		const hit = results.find((r) => r.id === inComment);
+		expect(hit?.match).toEqual({
+			field: "comment",
+			snippet: "@Owner seeing quokka errors after the deploy",
+		});
+	});
+
+	test("starts a snippet a few words before the match", async () => {
+		await owner.client.comments.create({
+			issueId: inDescription,
+			body: "one two three four five six seven eight bilby nine ten",
+		});
+		const [hit] = await search(owner, "bilby");
+		expect(hit?.match).toEqual({
+			field: "comment",
+			snippet: "…six seven eight bilby nine ten",
+		});
+	});
+
+	test("finds a word in the description, without its Markdown", async () => {
+		const [hit] = await search(owner, "marmalade");
+		expect(hit?.id).toBe(inDescription);
+		expect(hit?.match).toEqual({
+			field: "description",
+			snippet: "The marmalade importer chokes on big files.",
+		});
+	});
+
+	test("ranks title matches first", async () => {
+		const results = await search(owner, "quokka");
+		expect(results.map((r) => r.id)).toEqual([inTitle, inComment]);
+		expect(results[0]?.match).toEqual({ field: "title" });
+	});
+
+	test("matches word prefixes and words spread over the item", async () => {
+		expect(idsOf(await search(owner, "marma"))).toEqual([inDescription]);
+		expect(idsOf(await search(owner, "discussed deploy"))).toEqual([inComment]);
+	});
+
+	test("marks an exact key match", async () => {
+		const [hit] = await search(owner, inComment);
+		expect(hit?.match).toEqual({ field: "key" });
+	});
+
+	test("follows comment edits and deletes", async () => {
+		const comment = await owner.client.comments.create({
+			issueId: inDescription,
+			body: "wombat sighting",
+		});
+		expect(idsOf(await search(owner, "wombat"))).toEqual([inDescription]);
+
+		await owner.client.comments.update({
+			commentId: comment.id,
+			body: "numbat sighting",
+		});
+		expect(await search(owner, "wombat")).toEqual([]);
+		expect(idsOf(await search(owner, "numbat"))).toEqual([inDescription]);
+
+		await owner.client.comments.delete({ id: comment.id });
+		expect(await search(owner, "numbat")).toEqual([]);
+	});
+
+	test("follows title and description edits, and deleted items", async () => {
+		const [state] = await owner.client.states.find({ projectId: ALPHA });
+		const item = await owner.client.issue.create({
+			title: `${PREFIX} editable`,
+			description: "platypus",
+			state: state?.id as string,
+			workspaceId: WORKSPACE,
+			projectId: ALPHA,
+		});
+		await owner.client.comments.create({ issueId: item.id, body: "echidna" });
+		expect(idsOf(await search(owner, "platypus"))).toEqual([item.id]);
+
+		await owner.client.issue.update({
+			id: item.id,
+			title: `${PREFIX} renamed`,
+			description: "dingo",
+		});
+		expect(await search(owner, "platypus")).toEqual([]);
+		expect(idsOf(await search(owner, "dingo"))).toEqual([item.id]);
+		expect(idsOf(await search(owner, "echidna"))).toEqual([item.id]);
+
+		await owner.client.issue.delete({ id: item.id });
+		expect(await search(owner, "dingo")).toEqual([]);
+		expect(await search(owner, "echidna")).toEqual([]);
+	});
+
+	test("never shows a comment match from a project the user can't read", async () => {
+		const secret = await createIssue(
+			owner,
+			WORKSPACE,
+			SECRET,
+			"Private follow-up",
+		);
+		await owner.client.comments.create({
+			issueId: secret.id,
+			body: "the axolotl plan",
+		});
+		expect(idsOf(await search(owner, "axolotl"))).toEqual([secret.id]);
+		expect(await search(alphaMember, "axolotl")).toEqual([]);
+		expect(await search(instanceAdmin, "axolotl")).toEqual([]);
+		expect(await search(otherOwner, "axolotl", OTHER_WORKSPACE)).toEqual([]);
 	});
 });
 

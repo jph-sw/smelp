@@ -688,7 +688,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"Find work items whose title contains the text, or whose key is exactly it, at most 50. Within one project they come in the project's backlog order, top first. Across projects, newest changes first.",
+				"Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. Within one project they come in the project's backlog order, top first. Across projects, newest changes first.",
 			inputSchema: {
 				query: z.string().min(2).max(200),
 				project: ProjectKey.optional().describe(
