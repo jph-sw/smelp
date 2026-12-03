@@ -55,6 +55,7 @@ import { GroupLabel } from "../kanban/swimlane";
 import { LabelChips, labelLookup } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -101,6 +102,12 @@ type ListReorder = {
 	onMove: (id: string, placement: Placement) => void;
 };
 
+// Which rows are picked for a bulk change, by item id.
+export type ListSelection = {
+	selected: ReadonlySet<string>;
+	onChange: (selected: Set<string>) => void;
+};
+
 const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 	key: { label: "Key", className: "w-28 lg:w-30" },
 	title: { label: "Title" },
@@ -123,6 +130,7 @@ const CELL_TRIGGER =
 	"h-6 w-full min-w-0 justify-center gap-1.5 border-transparent bg-transparent px-1 font-normal shadow-none hover:bg-accent after:hidden sm:-mx-1 sm:w-[calc(100%+0.5rem)] sm:justify-start";
 // Fits the 44px touch target at every width.
 const MOVE_COLUMN = "w-11";
+const SELECT_COLUMN = "w-8 ps-2 pe-0";
 
 // The row's link covers the row and would hide the cells' tooltips, so anything
 // with a tooltip sits above the link and passes its clicks on. The cells'
@@ -130,7 +138,7 @@ const MOVE_COLUMN = "w-11";
 function followRowLink(event: ReactMouseEvent<HTMLTableRowElement>) {
 	if (
 		(event.target as Element).closest(
-			"button, input, [role=menu], [role=listbox], [role=dialog]",
+			"button, input, [role=menu], [role=listbox], [role=dialog], [role=checkbox]",
 		)
 	) {
 		return;
@@ -478,8 +486,11 @@ function DueDatePicker({
 // `reorder`, each row in backlog order has a menu to move it. With
 // `onStateChange`, each row's state is a select, and with `onFieldChange` its
 // assignee, priority and due date open pickers too. With `grouping`, the rows
-// fall into sections, each under a header with its count. J and K move focus
-// between rows, Enter opens the focused row's item, and S opens its state.
+// fall into sections, each under a header with its count. With `selection`,
+// each row has a checkbox, shift-clicking one picks the range from the last one
+// clicked, and the header's checkbox picks every row shown. J and K move focus
+// between rows, Enter opens the focused row's item, S opens its state and X
+// picks it.
 export function IssueList({
 	issues,
 	states,
@@ -491,6 +502,7 @@ export function IssueList({
 	onStateChange,
 	onFieldChange,
 	grouping,
+	selection,
 }: {
 	issues: (IssueCard & { labelIds?: string[] })[];
 	states: tables["state"][];
@@ -502,6 +514,7 @@ export function IssueList({
 	onStateChange?: (issueId: string, stateId: string) => void;
 	onFieldChange?: (issueId: string, changes: IssueFieldChanges) => void;
 	grouping?: { by: GroupBy; groups: IssueGroup[] };
+	selection?: ListSelection;
 }) {
 	const rows = sortIssues(issues, sorting?.sort, { states, members });
 	// What the table shows, top first: each row with its neighbours for the move
@@ -637,9 +650,40 @@ export function IssueList({
 		{ description: "Change the focused item's state" },
 	);
 
+	// Where a shift-click's range starts: the row last picked or unpicked.
+	const anchor = useRef<string | null>(null);
+	const select = (id: string, picked: boolean, range = false) => {
+		if (!selection) return;
+		const next = new Set(selection.selected);
+		const from = anchor.current ? rowIds.indexOf(anchor.current) : -1;
+		const to = rowIds.indexOf(id);
+		const ids =
+			range && from !== -1 && to !== -1
+				? rowIds.slice(Math.min(from, to), Math.max(from, to) + 1)
+				: [id];
+		for (const each of ids) {
+			if (picked) next.add(each);
+			else next.delete(each);
+		}
+		anchor.current = id;
+		selection.onChange(next);
+	};
+	useShortcut(
+		selection ? "x" : null,
+		() => {
+			const id = focusedRowId();
+			if (id) select(id, !selection?.selected.has(id));
+		},
+		{ description: "Select the focused item" },
+	);
+
 	if (rows.length === 0) return null;
 
-	const columnCount = LIST_SORT_COLUMNS.length + (moving ? 1 : 0);
+	const pickedCount = selection
+		? rowIds.filter((id) => selection.selected.has(id)).length
+		: 0;
+	const columnCount =
+		LIST_SORT_COLUMNS.length + (moving ? 1 : 0) + (selection ? 1 : 0);
 	const renderEntry = (entry: Entry, index: number) => {
 		if (entry.kind === "row") return renderRow(entry, index);
 		return (
@@ -692,6 +736,23 @@ export function IssueList({
 				className="group relative bg-row transition-colors duration-150 last:border-0 hover:bg-row-hover"
 				onClick={followRowLink}
 			>
+				{selection && (
+					<TableCell className={cn(SELECT_COLUMN, "py-1")}>
+						<span className={cn(ABOVE_ROW_LINK, "flex")}>
+							<Checkbox
+								aria-label={`Select ${issue.id}`}
+								checked={selection.selected.has(issue.id)}
+								onCheckedChange={(checked, details) =>
+									select(
+										issue.id,
+										checked === true,
+										details.event?.shiftKey === true,
+									)
+								}
+							/>
+						</span>
+					</TableCell>
+				)}
 				<TableCell className={cn(COLUMNS.key.className, CELL)}>
 					<span className="flex min-w-0 items-center gap-1.5">
 						<IssueTypeIcon type={issue.type} className={ABOVE_ROW_LINK} />
@@ -875,7 +936,14 @@ export function IssueList({
 	};
 
 	return (
-		<div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
+		<div
+			ref={scrollRef}
+			// Room below the last row for the bulk action bar that floats there.
+			className={cn(
+				"min-h-0 flex-1 overflow-y-auto p-4",
+				pickedCount > 0 && "pb-24",
+			)}
+		>
 			{sorting && <CompactSortBar sorting={sorting} />}
 			<div className="overflow-hidden rounded-md border">
 				<Table
@@ -884,6 +952,27 @@ export function IssueList({
 				>
 					<TableHeader className="hidden bg-muted/60 sm:table-header-group">
 						<TableRow>
+							{selection && (
+								<TableHead className={cn("h-8", SELECT_COLUMN)}>
+									<span className="flex">
+										<Checkbox
+											aria-label="Select all shown items"
+											checked={
+												pickedCount === 0
+													? false
+													: pickedCount === rowIds.length
+														? true
+														: "indeterminate"
+											}
+											onCheckedChange={(checked) =>
+												selection.onChange(
+													new Set(checked === true ? rowIds : []),
+												)
+											}
+										/>
+									</span>
+								</TableHead>
+							)}
 							{LIST_SORT_COLUMNS.map((column) => (
 								<ColumnHeader key={column} column={column} sorting={sorting} />
 							))}

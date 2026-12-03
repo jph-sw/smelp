@@ -10,6 +10,7 @@ import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import { BulkActionBar } from "#/components/project/bulk-action-bar";
 import { ExportMenu } from "#/components/project/export-menu";
 import { ReportButton, TriageButton } from "#/components/project/intake";
 import { IssueList } from "#/components/project/issue-list";
@@ -113,6 +114,13 @@ function RouteComponent() {
 		visibleStates.some((state) => state.id === issue.state),
 	);
 	const shownCount = shownIssues.length;
+
+	// Rows picked in the list for a bulk change. Only the rows shown count, so a
+	// filter never leaves hidden items picked.
+	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+	const selectedIds = shownIssues
+		.filter((issue) => picked.has(issue.id))
+		.map((issue) => issue.id);
 
 	// Grouped, each group is a swimlane of state columns, and each of its
 	// columns is a drop target of its own: a cell. Ungrouped, a cell is a state.
@@ -321,36 +329,57 @@ function RouteComponent() {
 				</p>
 			)}
 			{view === "list" ? (
-				<IssueList
-					issues={visibleIssues}
-					states={visibleStates}
-					members={members}
-					labels={labels}
-					workspaceId={workspaceId}
-					grouping={groups && groupBy ? { by: groupBy, groups } : undefined}
-					onStateChange={
-						canWrite ? (id, state) => moveIssue({ id, state }) : undefined
-					}
-					onFieldChange={
-						canWrite
-							? (id, changes) => moveIssue({ id, ...changes })
-							: undefined
-					}
-					reorder={
-						canWrite && firstIssue && lastIssue
-							? {
-									firstId: firstIssue.id,
-									lastId: lastIssue.id,
-									onMove: (id, placement) => moveIssue({ id, ...placement }),
-								}
-							: undefined
-					}
-					sorting={{
-						sort,
-						onChange: (next) =>
-							navigate({ search: { ...search, sort: next }, replace: true }),
-					}}
-				/>
+				<div className="relative flex min-h-0 flex-1 flex-col">
+					<IssueList
+						issues={visibleIssues}
+						states={visibleStates}
+						members={members}
+						labels={labels}
+						workspaceId={workspaceId}
+						grouping={groups && groupBy ? { by: groupBy, groups } : undefined}
+						onStateChange={
+							canWrite ? (id, state) => moveIssue({ id, state }) : undefined
+						}
+						onFieldChange={
+							canWrite
+								? (id, changes) => moveIssue({ id, ...changes })
+								: undefined
+						}
+						reorder={
+							canWrite && firstIssue && lastIssue
+								? {
+										firstId: firstIssue.id,
+										lastId: lastIssue.id,
+										onMove: (id, placement) => moveIssue({ id, ...placement }),
+									}
+								: undefined
+						}
+						sorting={{
+							sort,
+							onChange: (next) =>
+								navigate({ search: { ...search, sort: next }, replace: true }),
+						}}
+						selection={
+							canWrite ? { selected: picked, onChange: setPicked } : undefined
+						}
+					/>
+					{canWrite && selectedIds.length > 0 && (
+						<BulkActionBar
+							projectId={projectId}
+							selected={selectedIds}
+							shownCount={shownCount}
+							onSelectAll={() =>
+								setPicked(new Set(shownIssues.map((issue) => issue.id)))
+							}
+							onClear={() => setPicked(new Set())}
+							states={states}
+							members={members}
+							labels={labels}
+							cycles={cycles}
+							modules={modules}
+						/>
+					)}
+				</div>
 			) : (
 				<DragDropProvider
 					onDragStart={() => {
