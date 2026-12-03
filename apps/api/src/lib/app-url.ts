@@ -27,3 +27,8 @@ export function appUrlFromHeaders(headers: Headers) {
 	const host = headers.get("host") ?? "localhost";
 	return (configured() ?? `${scheme}://${host}`).replace(/\/+$/, "");
 }
+
+/** appUrl for work that runs outside any request, given the address last seen. */
+export function appUrlOutsideRequest(lastSeen: string | null) {
+	return (configured() ?? lastSeen ?? "http://localhost").replace(/\/+$/, "");
+}

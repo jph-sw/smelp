@@ -2,8 +2,16 @@ import { createHmac } from "node:crypto";
 import { DB, type tables, Utils } from "@smelp/db";
 import type { DomainEvent, DomainEventType } from "@smelp/events";
 import { eventBus } from "@smelp/events";
+import { appUrlOutsideRequest } from "./app-url";
 import { outboundRefusal } from "./outbound-address";
 import { version } from "./version";
+import {
+	type ChatMessage,
+	chatMessage,
+	chatRequest,
+	type StoredEvent,
+	testMessage,
+} from "./webhook-formats";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -87,30 +95,108 @@ function eventBody(eventId: string, event: WebhookEvent, createdAt: number) {
 type Delivery = tables["webhook_delivery"];
 type Webhook = tables["webhook"];
 
+type Outgoing = Pick<Delivery, "id" | "eventId" | "eventType" | "body">;
+
 /**
  * What one attempt sends. Everything specific to the receiving end lives here,
- * so a webhook that posts to a chat service can shape its own request from the
+ * so a webhook that posts to a chat service shapes its own request from the
  * same stored event.
  */
-function buildRequest(webhook: Webhook, delivery: Delivery): RequestInit {
+async function buildRequest(
+	webhook: Webhook,
+	outgoing: Outgoing,
+	message?: ChatMessage,
+): Promise<{ url: string; init: RequestInit }> {
 	const timestamp = String(Math.floor(Date.now() / 1000));
+	let url = webhook.url;
+	let contentType = "application/json";
+	let body = outgoing.body;
+	if (webhook.format !== "json") {
+		const chat = chatRequest(
+			webhook.format,
+			webhook.url,
+			message ??
+				(await chatMessage(
+					JSON.parse(outgoing.body) as StoredEvent,
+					appUrlOutsideRequest(webhook.appUrl),
+				)),
+		);
+		({ url, contentType, body } = chat);
+	}
 	return {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			"User-Agent": `smelp-webhooks/${version}`,
-			"X-Smelp-Event": delivery.eventType,
-			"X-Smelp-Event-Id": delivery.eventId,
-			"X-Smelp-Delivery": delivery.id,
-			"X-Smelp-Timestamp": timestamp,
-			"X-Smelp-Signature": webhookSignature(
-				webhook.secret,
-				timestamp,
-				delivery.body,
-			),
+		url,
+		init: {
+			method: "POST",
+			headers: {
+				"Content-Type": contentType,
+				"User-Agent": `smelp-webhooks/${version}`,
+				"X-Smelp-Event": outgoing.eventType,
+				"X-Smelp-Event-Id": outgoing.eventId,
+				"X-Smelp-Delivery": outgoing.id,
+				"X-Smelp-Timestamp": timestamp,
+				"X-Smelp-Signature": webhookSignature(webhook.secret, timestamp, body),
+			},
+			body,
 		},
-		body: delivery.body,
 	};
+}
+
+/** Makes one attempt, and says what came back or why it failed. */
+async function send(
+	webhook: Webhook,
+	outgoing: Outgoing,
+	message?: ChatMessage,
+): Promise<{ responseStatus: number | null; error: string | null }> {
+	let responseStatus: number | null = null;
+	let error: string | null = null;
+	try {
+		error = await outboundRefusal(webhook.url);
+		if (error === null) {
+			const request = await buildRequest(webhook, outgoing, message);
+			// A redirect could point anywhere, including past the address check.
+			const response = await fetch(request.url, {
+				...request.init,
+				redirect: "manual",
+				signal: AbortSignal.timeout(TIMEOUT_MS),
+			});
+			responseStatus = response.status;
+			await response.body?.cancel().catch(() => {});
+			if (!response.ok) error = `The address answered ${response.status}`;
+		}
+	} catch (failure) {
+		error = failureMessage(failure);
+	}
+	return { responseStatus, error };
+}
+
+/**
+ * Sends a made-up event right away, outside the delivery log, so whoever sets
+ * the webhook up sees whether it arrives.
+ */
+export function sendTestMessage(
+	webhook: Webhook,
+	actor: { id: string; name: string },
+) {
+	const eventId = crypto.randomUUID();
+	return send(
+		webhook,
+		{
+			id: crypto.randomUUID(),
+			eventId,
+			eventType: "webhook.test",
+			body: JSON.stringify({
+				id: eventId,
+				type: "webhook.test",
+				createdAt: new Date().toISOString(),
+				workspaceId: webhook.workspaceId,
+				projectId: webhook.projectId,
+				actorId: actor.id,
+				entityId: webhook.id,
+				payload: {},
+			}),
+		},
+		testMessage(actor.name),
+	);
 }
 
 // Tests wait on this instead of guessing how long the work takes.
@@ -209,28 +295,10 @@ async function attempt(delivery: Delivery) {
 	if (!webhook) return;
 
 	const attempts = delivery.attempts + 1;
-	let responseStatus: number | null = null;
-	let error: string | null = null;
-	if (webhook.active !== 1) {
-		error = "The webhook is paused";
-	} else {
-		try {
-			error = await outboundRefusal(webhook.url);
-			if (error === null) {
-				// A redirect could point anywhere, including past the address check.
-				const response = await fetch(webhook.url, {
-					...buildRequest(webhook, delivery),
-					redirect: "manual",
-					signal: AbortSignal.timeout(TIMEOUT_MS),
-				});
-				responseStatus = response.status;
-				await response.body?.cancel().catch(() => {});
-				if (!response.ok) error = `The address answered ${response.status}`;
-			}
-		} catch (failure) {
-			error = failureMessage(failure);
-		}
-	}
+	const { responseStatus, error } =
+		webhook.active === 1
+			? await send(webhook, delivery)
+			: { responseStatus: null, error: "The webhook is paused" };
 
 	const now = Date.now();
 	const retryIn =

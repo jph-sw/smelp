@@ -57,7 +57,7 @@ async function addMember(spaceId: string, userId: string, role: string) {
 	await sql`INSERT INTO auth_space_member ${sql(member)}`;
 }
 
-type Received = { headers: Headers; body: string };
+type Received = { url: string; headers: Headers; body: string };
 
 // A local receiver that records each delivery and answers with whatever status
 // the test asks for next.
@@ -67,7 +67,11 @@ const listener = Bun.serve({
 	port: 0,
 	hostname: "127.0.0.1",
 	async fetch(request) {
-		received.push({ headers: request.headers, body: await request.text() });
+		received.push({
+			url: request.url,
+			headers: request.headers,
+			body: await request.text(),
+		});
 		return new Response("ok", { status: answers.shift() ?? 200 });
 	},
 });
@@ -350,6 +354,166 @@ describe("delivering", () => {
 	});
 });
 
+describe("chat presets", () => {
+	// The names chat messages use: display names, as createUser sets them.
+	const ADMIN = "wh-admin-1";
+	const MEMBER = "wh-member-2";
+	const itemPath = (issueId: string) => `/${WORKSPACE}/browse/${issueId}`;
+
+	test("a Discord webhook posts who moved which item, with its link", async () => {
+		await reset();
+		const issueId = await newItem();
+		const states = await admin.client.states.find({ projectId: PROJECT });
+		await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["issue.status_changed"],
+			format: "discord",
+		});
+
+		await admin.client.issue.update({ id: issueId, state: stateIds[1] });
+		await settle();
+
+		expect(received).toHaveLength(1);
+		const delivery = received[0] as Received;
+		expect(delivery.headers.get("content-type")).toBe("application/json");
+		const body = JSON.parse(delivery.body);
+		expect(body.allowed_mentions).toEqual({ parse: [] });
+		const [embed] = body.embeds;
+		expect(embed.title).toBe(`${issueId} Hooked item`);
+		expect(embed.url).toStartWith("http");
+		expect(embed.url).toEndWith(itemPath(issueId));
+		expect(embed.description).toBe(
+			`**${ADMIN}** moved ${issueId} from ${states[0]?.name} to ${states[1]?.name}`,
+		);
+	});
+
+	test("Slack, Mattermost and ntfy get a comment in their own shape", async () => {
+		await reset();
+		const issueId = await newItem();
+		for (const format of ["slack", "mattermost", "ntfy"] as const) {
+			await admin.client.webhooks.create({
+				workspaceId: WORKSPACE,
+				projectId: PROJECT,
+				url: `${listenerUrl}?to=${format}`,
+				events: ["comment.created"],
+				format,
+			});
+		}
+		const comment = await admin.client.comments.create({
+			issueId,
+			body: `Looks <good> to @[Someone](user:${member.id})`,
+		});
+		await settle();
+
+		const by = (format: string) => {
+			const delivery = received.find(
+				(d) => new URL(d.url).searchParams.get("to") === format,
+			);
+			if (!delivery) throw new Error(`nothing reached ${format}`);
+			return delivery;
+		};
+		const link = (url: string) => {
+			expect(url).toEndWith(`${itemPath(issueId)}?comment=${comment.id}`);
+			return url;
+		};
+
+		const slack = JSON.parse(by("slack").body);
+		expect(slack.text).toBe(`${ADMIN} commented on ${issueId}`);
+		const mrkdwn = slack.blocks[0].text.text as string;
+		const slackUrl = mrkdwn.match(/<([^|]+)\|/)?.[1] ?? "";
+		link(slackUrl);
+		expect(mrkdwn).toBe(
+			`*${ADMIN}* commented on <${slackUrl}|${issueId} Hooked item>\n>Looks &lt;good&gt; to @${MEMBER}`,
+		);
+
+		const mattermost = JSON.parse(by("mattermost").body).text as string;
+		const mattermostUrl = mattermost.match(/\]\(([^)]+)\)/)?.[1] ?? "";
+		link(mattermostUrl);
+		expect(mattermost).toBe(
+			`**${ADMIN}** commented on [${issueId} Hooked item](${mattermostUrl})\n>Looks \\<good\\> to @\u200b${MEMBER}`,
+		);
+
+		const ntfy = by("ntfy");
+		const query = new URL(ntfy.url).searchParams;
+		expect(query.get("title")).toBe(`${issueId} Hooked item`);
+		link(query.get("click") ?? "");
+		expect(ntfy.headers.get("content-type")).toStartWith("text/plain");
+		expect(ntfy.body).toBe(
+			`${ADMIN} commented on ${issueId}\n\nLooks <good> to @${MEMBER}`,
+		);
+	});
+
+	test("a raw JSON webhook can be switched to a preset", async () => {
+		await reset();
+		const webhook = await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["issue.created"],
+		});
+		expect(webhook.format).toBe("json");
+		const updated = await admin.client.webhooks.update({
+			webhookId: webhook.id,
+			format: "slack",
+		});
+		expect(updated.format).toBe("slack");
+		const issueId = await newItem();
+		await settle();
+		expect(JSON.parse((received[0] as Received).body).text).toBe(
+			`${ADMIN} created ${issueId}`,
+		);
+	});
+
+	test("Send test message posts right away and reports the answer", async () => {
+		await reset();
+		const webhook = await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["issue.created"],
+			format: "discord",
+		});
+		expect(await admin.client.webhooks.test({ webhookId: webhook.id })).toEqual(
+			{ responseStatus: 200, error: null },
+		);
+		const [embed] = JSON.parse((received[0] as Received).body).embeds;
+		expect(embed.description).toBe(
+			`**${ADMIN}** connected this webhook to smelp. Work item updates will show up here.`,
+		);
+
+		answers = [500];
+		expect(await admin.client.webhooks.test({ webhookId: webhook.id })).toEqual(
+			{ responseStatus: 500, error: "The address answered 500" },
+		);
+		expect(
+			await admin.client.webhooks.deliveries({ webhookId: webhook.id }),
+		).toEqual([]);
+		await expectCode(
+			member.client.webhooks.test({ webhookId: webhook.id }),
+			"FORBIDDEN",
+		);
+	});
+
+	test("a raw JSON test message is a signed webhook.test event", async () => {
+		await reset();
+		const webhook = await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			url: listenerUrl,
+			events: ["issue.created"],
+		});
+		await admin.client.webhooks.test({ webhookId: webhook.id });
+		const delivery = received[0] as Received;
+		expect(verify(webhook.secret, delivery)).toBe(true);
+		expect(JSON.parse(delivery.body)).toMatchObject({
+			type: "webhook.test",
+			workspaceId: WORKSPACE,
+			actorId: admin.id,
+		});
+	});
+});
+
 describe("managing", () => {
 	test("the secret is only shown when it is made", async () => {
 		await reset();
@@ -368,6 +532,7 @@ describe("managing", () => {
 				workspaceId: WORKSPACE,
 				projectId: null,
 				url: listenerUrl,
+				format: "json",
 				events: ["issue.created"],
 				active: true,
 				createdAt: webhook.createdAt,

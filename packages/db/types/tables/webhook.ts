@@ -1,3 +1,10 @@
+export type WebhookFormat =
+	| "json"
+	| "slack"
+	| "discord"
+	| "mattermost"
+	| "ntfy";
+
 export type webhook = {
 	id: string;
 	workspaceId: string;
@@ -9,6 +16,10 @@ export type webhook = {
 	secret: string;
 	/** 1 while deliveries go out; 0 while it is paused. */
 	active: number;
+	/** What the request looks like: smelp's signed JSON, or a chat service's message. */
+	format: WebhookFormat;
+	/** Where smelp was reached when the webhook was saved, for links in chat messages. */
+	appUrl: string | null;
 	createdBy: string | null;
 	createdAt: number;
 };
