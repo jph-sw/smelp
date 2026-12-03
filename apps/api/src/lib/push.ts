@@ -141,6 +141,9 @@ async function deliver(
 		);
 		if (result === "gone") {
 			await sql`DELETE FROM push_subscription WHERE endpoint = ${subscription.endpoint}`;
+			utils.logger.info(
+				"Forgot a browser's push subscription, which its push service no longer knows",
+			);
 		} else if (result === "failed") {
 			throw new Error("The push service refused it");
 		}
