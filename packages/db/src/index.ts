@@ -296,7 +296,10 @@ export type {
 } from "../types/tables/github";
 export type { IssuePriority, IssueType } from "../types/tables/issue";
 export type { StateGroup } from "../types/tables/state";
-export type { WebhookDeliveryStatus } from "../types/tables/webhook";
+export type {
+	WebhookDeliveryStatus,
+	WebhookFormat,
+} from "../types/tables/webhook";
 
 export type ProjectMember = tables["auth_space_member"] &
 	Pick<tables["auth_user"], "fullName" | "displayName" | "image"> & {

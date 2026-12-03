@@ -6,8 +6,14 @@ import {
 	requireProjectPermission,
 	requireWorkspacePermission,
 } from "../lib/access";
+import { appUrlFromHeaders } from "../lib/app-url";
 import { outboundRefusal } from "../lib/outbound-address";
-import { redeliver, WEBHOOK_EVENT_TYPES } from "../lib/webhooks";
+import { CHAT_DEFAULT_EVENTS, WEBHOOK_FORMATS } from "../lib/webhook-formats";
+import {
+	redeliver,
+	sendTestMessage,
+	WEBHOOK_EVENT_TYPES,
+} from "../lib/webhooks";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -38,6 +44,8 @@ const Events = v.pipe(
 	v.transform((events) => [...new Set(events)]),
 );
 
+const Format = v.picklist(WEBHOOK_FORMATS);
+
 type Webhook = tables["webhook"];
 type Delivery = tables["webhook_delivery"];
 
@@ -47,6 +55,7 @@ const view = (webhook: Webhook) => ({
 	workspaceId: webhook.workspaceId,
 	projectId: webhook.projectId,
 	url: webhook.url,
+	format: webhook.format,
 	events: JSON.parse(webhook.events) as string[],
 	active: webhook.active === 1,
 	createdAt: webhook.createdAt,
@@ -135,11 +144,20 @@ export const findWebhooks = base
 		return {
 			webhooks: webhooks.map(view),
 			eventTypes: [...WEBHOOK_EVENT_TYPES],
+			formats: [...WEBHOOK_FORMATS],
+			chatDefaultEvents: [...CHAT_DEFAULT_EVENTS],
 		};
 	});
 
 export const createWebhook = base
-	.input(v.object({ ...Scope.entries, url: Url, events: Events }))
+	.input(
+		v.object({
+			...Scope.entries,
+			url: Url,
+			events: Events,
+			format: v.optional(Format, "json"),
+		}),
+	)
 	.handler(async ({ input, context }) => {
 		const caller = await requireScope(context.headers, input);
 		await requireReachable(input.url);
@@ -159,6 +177,8 @@ export const createWebhook = base
 			events: JSON.stringify(input.events),
 			secret: newSecret(),
 			active: 1,
+			format: input.format,
+			appUrl: appUrlFromHeaders(context.headers),
 			createdBy: caller.userId,
 			createdAt: Date.now(),
 		};
@@ -172,6 +192,7 @@ export const updateWebhook = base
 			webhookId: v.string(),
 			url: v.optional(Url),
 			events: v.optional(Events),
+			format: v.optional(Format),
 			active: v.optional(v.boolean()),
 		}),
 	)
@@ -181,6 +202,8 @@ export const updateWebhook = base
 		const changed: Webhook = {
 			...webhook,
 			url: input.url ?? webhook.url,
+			format: input.format ?? webhook.format,
+			appUrl: appUrlFromHeaders(context.headers),
 			events:
 				input.events === undefined
 					? webhook.events
@@ -191,6 +214,8 @@ export const updateWebhook = base
 		await sql`
 			UPDATE webhook SET
 				url = ${changed.url},
+				format = ${changed.format},
+				appUrl = ${changed.appUrl},
 				events = ${changed.events},
 				active = ${changed.active}
 			WHERE id = ${webhook.id}
@@ -240,4 +265,21 @@ export const redeliverWebhook = base
 		if (!delivery) throw new ORPCError("NOT_FOUND");
 		await requireWebhook(context.headers, delivery.webhookId);
 		return deliveryView(await redeliver(delivery));
+	});
+
+export const testWebhook = base
+	.input(v.object({ webhookId: v.string() }))
+	.handler(async ({ input, context }) => {
+		const webhook = await requireWebhook(context.headers, input.webhookId);
+		const caller = await requireScope(context.headers, {
+			workspaceId: webhook.workspaceId,
+			projectId: webhook.projectId ?? undefined,
+		});
+		const user = (
+			await sql`SELECT displayName, fullName FROM auth_user WHERE id = ${caller.userId}`
+		)[0] as Pick<tables["auth_user"], "displayName" | "fullName"> | undefined;
+		return sendTestMessage(webhook, {
+			id: caller.userId,
+			name: user?.displayName || user?.fullName || "Someone",
+		});
 	});

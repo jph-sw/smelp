@@ -188,6 +188,7 @@ import {
 	findWebhooks,
 	redeliverWebhook,
 	regenerateWebhookSecret,
+	testWebhook,
 	updateWebhook,
 } from "./routes/webhook";
 import {
@@ -357,6 +358,7 @@ export const router = {
 		delete: deleteWebhook,
 		deliveries: findWebhookDeliveries,
 		redeliver: redeliverWebhook,
+		test: testWebhook,
 	},
 	modules: {
 		find: findModules,

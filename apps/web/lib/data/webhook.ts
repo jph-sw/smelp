@@ -44,3 +44,6 @@ export const deleteWebhook = (input: { webhookId: string }) =>
 
 export const redeliverWebhook = (input: { deliveryId: string }) =>
 	orpc.webhooks.redeliver(input);
+
+export const testWebhook = (input: { webhookId: string }) =>
+	orpc.webhooks.test(input);
