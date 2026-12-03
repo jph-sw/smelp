@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { agentTools, createAgent } from "@ui-sdk/react/agent";
 import { type RpcHandler, renderApp } from "#/test/app";
 import { cleanup, screen, waitFor } from "#/test/dom";
-import { me, workspaceApi } from "./workspace-api";
+import { me, workItem, workspaceApi } from "./workspace-api";
 
 // One bridge for the file: it has no destroy, and it keeps components earlier
 // tests removed as offPage, so every check below skips those.
@@ -30,9 +30,12 @@ const project = (fields: Record<string, unknown> = {}) => ({
 	...fields,
 });
 
-const serve = (overrides: Record<string, RpcHandler> = {}) => {
+const serve = (
+	overrides: Record<string, RpcHandler> = {},
+	items: ReturnType<typeof workItem>[] = [],
+) => {
 	api = workspaceApi(
-		{ items: [] },
+		{ items },
 		{
 			"workspace/find": () => ({
 				id: "team",
@@ -209,5 +212,77 @@ describe("agent tools", () => {
 		await renderApp("/team/settings/workspace");
 		await screen.findByRole("textbox", { name: "Workspace name" });
 		expect(onPage().filter((entry) => !entry.label)).toEqual([]);
+	});
+
+	const unnamedAvatars = () =>
+		onPage().filter((entry) => entry.component === "avatar" && !entry.label);
+	const grace = {
+		userId: "user-2",
+		displayName: "Grace",
+		fullName: "Grace Hopper",
+		email: "grace@example.test",
+		image: null,
+	};
+
+	test("every avatar on the board, in assignee swimlanes, is named or hidden", async () => {
+		serve(
+			{
+				"projectMembers/find": () => [
+					{ ...grace, role: "member" },
+					{
+						userId: me.id,
+						role: "admin",
+						displayName: me.displayName,
+						fullName: me.fullName,
+						email: me.email,
+					},
+				],
+			},
+			[workItem("WEB-1", { assignee: grace.userId })],
+		);
+		await renderApp("/team/projects/WEB?group=assignee");
+		await screen.findByTitle("Assigned to Grace");
+		expect(unnamedAvatars()).toEqual([]);
+		expect(onPage().map((entry) => entry.label)).toContain("Assigned to Grace");
+	});
+
+	test("every avatar on an issue with a comment is named or hidden", async () => {
+		serve(
+			{
+				"comments/find": () => ({
+					items: [
+						{
+							id: "c1",
+							issueId: "WEB-1",
+							authorId: grace.userId,
+							authorName: grace.displayName,
+							authorImage: null,
+							body: "Looks good",
+							createdAt: 0,
+							editedAt: null,
+							reactions: [],
+						},
+					],
+					next: null,
+				}),
+			},
+			[workItem("WEB-1", { assignee: me.id })],
+		);
+		await renderApp("/team/browse/WEB-1");
+		await screen.findByText("Looks good");
+		expect(unnamedAvatars()).toEqual([]);
+	});
+
+	test("every avatar on the workspace members page is named or hidden", async () => {
+		serve({
+			"workspaceMembers/find": () => [
+				{ ...me, id: "m1", userId: me.id, role: "admin", image: null },
+				{ id: "m2", role: "member", ...grace },
+			],
+			"workspaceInvites/find": () => [],
+		});
+		await renderApp("/team/settings/workspace/members");
+		await screen.findByText("grace@example.test");
+		expect(unnamedAvatars()).toEqual([]);
 	});
 });

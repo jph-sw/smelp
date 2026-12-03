@@ -112,7 +112,11 @@ export function IssueItem({
 							<IssuePriorityIcon priority={issue.priority} />
 						)}
 						{assignee && (
-							<Avatar size="sm" title={`Assigned to ${assignee.displayName}`}>
+							<Avatar
+								size="sm"
+								title={`Assigned to ${assignee.displayName}`}
+								label={`Assigned to ${assignee.displayName}`}
+							>
 								<AvatarImage src={assignee.image ?? undefined} alt="" />
 								<AvatarFallback>
 									{initials(assignee.displayName)}
