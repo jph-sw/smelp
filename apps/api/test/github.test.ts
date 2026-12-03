@@ -92,7 +92,7 @@ async function connectedProject(projectId: string) {
 	});
 	return {
 		itemId: item.id,
-		connectionId: connection.webhookPath.split("/").at(-1) ?? "",
+		connectionId: connection.id,
 		secret: connection.secret,
 	};
 }
@@ -226,21 +226,24 @@ beforeAll(async () => {
 		projectId: PROJECT,
 		repo: ` https://github.com/${REPO}.git `,
 	});
-	connectionId = connection.webhookPath.split("/").at(-1) ?? "";
+	connectionId = connection.id;
 	secret = connection.secret;
 });
 
 describe("connecting a repository", () => {
 	test("gives the webhook address and secret once, and reads never show the secret", async () => {
 		expect(issueId).toBe(`${PROJECT}-1`);
-		const found = await admin.client.githubRepo.find({ projectId: PROJECT });
-		expect(found).toEqual({
-			repo: REPO,
-			webhookPath: `/api/github/webhook/${connectionId}`,
-			createdAt: expect.any(Number),
-			openedStateId: null,
-			mergedStateId: null,
-		});
+		const found = await admin.client.githubRepo.list({ projectId: PROJECT });
+		expect(found).toEqual([
+			{
+				id: connectionId,
+				repo: REPO,
+				webhookPath: `/api/github/webhook/${connectionId}`,
+				createdAt: expect.any(Number),
+				openedStateId: null,
+				mergedStateId: null,
+			},
+		]);
 		expect(JSON.stringify(found)).not.toContain(secret);
 		expect(secret).toMatch(/^[0-9a-f]{64}$/);
 	});
@@ -254,22 +257,25 @@ describe("connecting a repository", () => {
 			"NOT_FOUND",
 		);
 		await expectCode(
-			member.client.githubRepo.regenerateSecret({ projectId: PROJECT }),
+			member.client.githubRepo.regenerateSecret({ connectionId }),
 			"FORBIDDEN",
 		);
 		await expectCode(
-			member.client.githubRepo.disconnect({ projectId: PROJECT }),
+			member.client.githubRepo.disconnect({ connectionId }),
 			"FORBIDDEN",
 		);
 		await expectCode(
-			member.client.githubRepo.find({ projectId: PROJECT }),
+			member.client.githubRepo.list({ projectId: PROJECT }),
 			"FORBIDDEN",
 		);
 	});
 
-	test("refuses a second repository and a malformed name", async () => {
+	test("refuses the same repository twice, in any case, and a malformed name", async () => {
 		await expectCode(
-			admin.client.githubRepo.connect({ projectId: PROJECT, repo: "a/b" }),
+			admin.client.githubRepo.connect({
+				projectId: PROJECT,
+				repo: REPO.toUpperCase(),
+			}),
 			"CONFLICT",
 		);
 		await expectCode(
@@ -681,7 +687,7 @@ describe("state rules", () => {
 		expect(started).toBeString();
 		expect(done).toBeString();
 		const rules = await admin.client.githubRepo.updateStateRules({
-			projectId: "GHS",
+			connectionId: project.connectionId,
 			openedStateId: started ?? null,
 			mergedStateId: done ?? null,
 		});
@@ -733,7 +739,7 @@ describe("state rules", () => {
 		const project = await connectedProject("GHT");
 		const { "In Progress": started, Done: done } = await states("GHT");
 		await admin.client.githubRepo.updateStateRules({
-			projectId: "GHT",
+			connectionId: project.connectionId,
 			openedStateId: started ?? null,
 			mergedStateId: done ?? null,
 		});
@@ -772,7 +778,7 @@ describe("state rules", () => {
 		)[0]?.id;
 		await expectCode(
 			admin.client.githubRepo.updateStateRules({
-				projectId: OTHER_PROJECT,
+				connectionId: crypto.randomUUID(),
 				openedStateId: null,
 				mergedStateId: null,
 			}),
@@ -781,7 +787,7 @@ describe("state rules", () => {
 		const project = await connectedProject("GHU");
 		await expectCode(
 			admin.client.githubRepo.updateStateRules({
-				projectId: "GHU",
+				connectionId: project.connectionId,
 				openedStateId: otherState ?? null,
 				mergedStateId: null,
 			}),
@@ -789,13 +795,105 @@ describe("state rules", () => {
 		);
 		await expectCode(
 			member.client.githubRepo.updateStateRules({
-				projectId: "GHU",
+				connectionId: project.connectionId,
 				openedStateId: null,
 				mergedStateId: null,
 			}),
 			"FORBIDDEN",
 		);
-		expect(project.connectionId).toBeString();
+	});
+});
+
+describe("several repositories on one project", () => {
+	const push = (repo: string, sha: string, message: string) => ({
+		ref: "refs/heads/main",
+		before: "0".repeat(40),
+		after: sha,
+		deleted: false,
+		repository: { full_name: repo, html_url: `https://github.com/${repo}` },
+		sender,
+		commits: [
+			{
+				id: sha,
+				message,
+				url: `https://github.com/${repo}/commit/${sha}`,
+				author: { name: "Octo Cat", username: "octocat" },
+			},
+		],
+	});
+
+	test("each delivers signed pushes with its own secret, and both commits show on the item", async () => {
+		const backend = await connectedProject("GHM");
+		const frontend = await admin.client.githubRepo.connect({
+			projectId: "GHM",
+			repo: "octo-org/smelp-web",
+		});
+		expect(frontend.id).not.toBe(backend.connectionId);
+		expect(frontend.secret).not.toBe(backend.secret);
+		expect(
+			(await admin.client.githubRepo.list({ projectId: "GHM" })).map(
+				(connection) => connection.repo,
+			),
+		).toEqual([REPO, "octo-org/smelp-web"]);
+
+		const item = backend.itemId;
+		const apiSha = "c".repeat(40);
+		const webSha = "d".repeat(40);
+		const fromWeb = push("octo-org/smelp-web", webSha, `${item} web side`);
+
+		// A secret only signs for its own repository's webhook.
+		const swapped = await deliver("push", fromWeb, {
+			id: frontend.id,
+			key: backend.secret,
+		});
+		expect(swapped.status).toBe(401);
+
+		const api = await deliver("push", push(REPO, apiSha, `${item} api side`), {
+			id: backend.connectionId,
+			key: backend.secret,
+		});
+		const web = await deliver("push", fromWeb, {
+			id: frontend.id,
+			key: frontend.secret,
+		});
+		expect([api.status, web.status]).toEqual([200, 200]);
+
+		const commits = (await refs(item))
+			.filter((ref) => ref.kind === "commit")
+			.map(({ repo, ref }) => [repo, ref]);
+		expect(commits).toContainEqual([REPO, apiSha]);
+		expect(commits).toContainEqual(["octo-org/smelp-web", webSha]);
+
+		// One repository's webhook doesn't take the other's events.
+		const crossed = await deliver(
+			"push",
+			push(REPO, "e".repeat(40), `${item} crossed`),
+			{ id: frontend.id, key: frontend.secret },
+		);
+		expect(await crossed.text()).toStartWith("Ignored");
+	});
+
+	test("disconnecting one leaves the other delivering", async () => {
+		const first = await connectedProject("GHK");
+		const second = await admin.client.githubRepo.connect({
+			projectId: "GHK",
+			repo: "octo-org/smelp-docs",
+		});
+		await admin.client.githubRepo.disconnect({
+			connectionId: first.connectionId,
+		});
+		expect(
+			(await admin.client.githubRepo.list({ projectId: "GHK" })).map(
+				(connection) => connection.id,
+			),
+		).toEqual([second.id]);
+		const id = second.id;
+		const key = second.secret;
+		expect((await deliver("ping", {}, { id, key })).status).toBe(200);
+		expect(
+			(await deliver("ping", {}, { id: first.connectionId, key: first.secret }))
+				.status,
+		).toBe(404);
 	});
 });
 
@@ -803,7 +901,7 @@ describe("regenerating and disconnecting", () => {
 	test("a regenerated secret replaces the old one", async () => {
 		const { connectionId: id, secret: old } = await connectedProject("GHR");
 		const regenerated = await admin.client.githubRepo.regenerateSecret({
-			projectId: "GHR",
+			connectionId: id,
 		});
 		expect(regenerated.secret).not.toBe(old);
 		expect((await deliver("ping", {}, { id, key: old })).status).toBe(401);
@@ -844,7 +942,7 @@ describe("on a public project", () => {
 		const linked = await refs(itemId, visitor);
 		expect(linked.map((ref) => ref.kind)).toContain("pull_request");
 		await expectCode(
-			visitor.githubRepo.find({ projectId: "GHP" }),
+			visitor.githubRepo.list({ projectId: "GHP" }),
 			"UNAUTHORIZED",
 		);
 	});
@@ -856,8 +954,10 @@ describe("on a public project", () => {
 			secret: key,
 		} = await connectedProject("GHD");
 		await deliver("pull_request", pullRequest({ key: itemId }), { id, key });
-		await admin.client.githubRepo.disconnect({ projectId: "GHD" });
-		expect(await admin.client.githubRepo.find({ projectId: "GHD" })).toBeNull();
+		await admin.client.githubRepo.disconnect({ connectionId: id });
+		expect(await admin.client.githubRepo.list({ projectId: "GHD" })).toEqual(
+			[],
+		);
 		expect((await deliver("ping", {}, { id, key })).status).toBe(404);
 		expect((await refs(itemId)).length).toBeGreaterThan(0);
 	});
