@@ -350,7 +350,7 @@ If you turned on two-factor authentication and lost both your authenticator and 
 
 ## Development
 
-You need [Bun](https://bun.com) 1.3.10.
+You need [Bun](https://bun.com) 1.3.14.
 
 ```sh
 bun install

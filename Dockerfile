@@ -1,5 +1,5 @@
 # Pinned to the Bun version the tests run on. Change it deliberately.
-ARG BUN_IMAGE=oven/bun:1.3.10-slim
+ARG BUN_IMAGE=oven/bun:1.3.14-slim
 
 FROM $BUN_IMAGE AS base
 WORKDIR /app
