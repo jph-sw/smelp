@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { toPage } from "../lib/pages";
-import { TRASH_DAYS } from "../lib/trash";
+import { purgeTrashedIssue, TRASH_DAYS } from "../lib/trash";
 import { base } from "../orpc";
 import { MAX_BULK_ITEMS } from "./issue-bulk";
 
@@ -137,6 +137,27 @@ export const restoreIssue = base
 		const [issue] = await restore(found.projectId, [input.id], caller.userId);
 		if (!issue) throw new ORPCError("NOT_FOUND");
 		return issue;
+	});
+
+// Deletes a trashed item for good right away, with its comments, links and files,
+// for something that shouldn't wait 30 days, like a leaked secret. Restoring is
+// for anyone who can edit, but only project admins may destroy.
+export const purgeIssue = base
+	.input(v.object({ id: v.string() }))
+	.handler(async ({ input, context }) => {
+		const found = (
+			await sql`SELECT projectId FROM issue WHERE id = ${input.id} AND deletedAt IS NOT NULL`
+		)[0] as Pick<tables["issue"], "projectId"> | undefined;
+		if (!found) throw new ORPCError("NOT_FOUND");
+		await requireProjectPermission(
+			context.headers,
+			found.projectId,
+			"space:update",
+		);
+		if (!(await purgeTrashedIssue(found.projectId, input.id))) {
+			throw new ORPCError("NOT_FOUND");
+		}
+		return { id: input.id };
 	});
 
 // Undoes a bulk delete: the items come back together, sub-items under their

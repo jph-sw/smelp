@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -7,6 +9,7 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { purgeTrash, TRASH_DAYS } = await import("../src/lib/trash");
+const { attachmentsPath } = await import("../src/lib/attachments");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -279,5 +282,58 @@ describe("the trash", () => {
 			0,
 		);
 		await expectCode(member.client.issue.restore({ id: item.id }), "NOT_FOUND");
+	});
+
+	test("a project admin deletes an item for good at once, with its comments and files", async () => {
+		const item = await create("Leaked secret");
+		const comment = await member.client.comments.create({
+			issueId: item.id,
+			body: "token=hunter2",
+		});
+		const storageKey = crypto.randomUUID();
+		mkdirSync(attachmentsPath(), { recursive: true });
+		const onDisk = path.join(attachmentsPath(), storageKey);
+		writeFileSync(onDisk, "secret");
+		await sql`INSERT INTO attachment ${sql({
+			id: crypto.randomUUID(),
+			issueId: item.id,
+			commentId: null,
+			uploaderId: member.id,
+			name: "secret.txt",
+			size: 6,
+			contentType: "text/plain",
+			storageKey,
+			createdAt: Date.now(),
+		})}`;
+		await member.client.issue.delete({ id: item.id });
+
+		expect(await admin.client.issue.purge({ id: item.id })).toEqual({
+			id: item.id,
+		});
+		expect(existsSync(onDisk)).toBe(false);
+		expect(await trashIds()).not.toContain(item.id);
+		expect(await sql`SELECT id FROM issue WHERE id = ${item.id}`).toHaveLength(
+			0,
+		);
+		expect(
+			await sql`SELECT id FROM comment WHERE id = ${comment.id}`,
+		).toHaveLength(0);
+		expect(
+			await sql`SELECT id FROM attachment WHERE storageKey = ${storageKey}`,
+		).toHaveLength(0);
+		await expectCode(member.client.issue.restore({ id: item.id }), "NOT_FOUND");
+	});
+
+	test("only project admins delete for good, and only from the trash", async () => {
+		const item = await create("Kept for now");
+		await expectCode(admin.client.issue.purge({ id: item.id }), "NOT_FOUND");
+		await member.client.issue.delete({ id: item.id });
+		await expectCode(member.client.issue.purge({ id: item.id }), "FORBIDDEN");
+		await expectCode(guest.client.issue.purge({ id: item.id }), "FORBIDDEN");
+		expect(await trashIds()).toContain(item.id);
+		await expectCode(
+			admin.client.issue.purge({ id: "TRS-99999" }),
+			"NOT_FOUND",
+		);
 	});
 });

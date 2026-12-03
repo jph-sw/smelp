@@ -2,11 +2,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { IssueTypeIcon } from "#/components/issue/issue-type-icon";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	invalidateRestored,
+	purgeIssue,
 	restoreIssue,
 	type TrashedIssue,
 	trashQueryOptions,
@@ -30,10 +42,12 @@ function TrashRow({
 	item,
 	workspaceId,
 	projectId,
+	canManage,
 }: {
 	item: TrashedIssue;
 	workspaceId: string;
 	projectId: string;
+	canManage: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -60,6 +74,16 @@ function TrashRow({
 		onError: (error) =>
 			toastError(error, `Couldn't restore ${item.id}. Please try again.`),
 	});
+	const { mutateAsync: purge, isPending: purging } = useMutation({
+		mutationFn: purgeIssue,
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: ["trash", projectId] });
+			toast({ type: "success", description: `Deleted ${item.id} for good.` });
+		},
+		onError: (error) =>
+			toastError(error, `Couldn't delete ${item.id}. Please try again.`),
+	});
+	const busy = restore.isPending || purging;
 	const deletedBy = item.deletedByName ?? "Someone";
 
 	return (
@@ -78,11 +102,46 @@ function TrashRow({
 			<Button
 				variant="outline"
 				size="xs"
-				disabled={restore.isPending}
+				disabled={busy}
 				onClick={() => restore.mutate({ id: item.id })}
 			>
 				Restore<span className="sr-only"> {item.id}</span>
 			</Button>
+			{canManage && (
+				<AlertDialog pendingAnnouncement={`Deleting ${item.id}`}>
+					<AlertDialogTrigger
+						disabled={busy}
+						render={
+							<Button
+								variant="ghost"
+								size="xs"
+								className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+							/>
+						}
+					>
+						Delete for good<span className="sr-only"> {item.id}</span>
+					</AlertDialogTrigger>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>Delete {item.id} for good?</AlertDialogTitle>
+							<AlertDialogDescription>
+								It's removed right away with its comments, links and files, and
+								can't be restored.
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel>Cancel</AlertDialogCancel>
+							<AlertDialogAction
+								variant="destructive"
+								// onError already reports the failure.
+								action={() => purge({ id: item.id }).catch(() => {})}
+							>
+								Delete for good
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
+			)}
 		</li>
 	);
 }
@@ -90,7 +149,7 @@ function TrashRow({
 function RouteComponent() {
 	usePageTitle("Trash");
 	const { id: workspaceId, projectId } = Route.useParams();
-	const { canWrite, isArchived } = useProjectAccess(projectId);
+	const { canWrite, canManage, isArchived } = useProjectAccess(projectId);
 	const trash = useQuery({
 		...trashQueryOptions({ projectId }),
 		enabled: canWrite,
@@ -102,7 +161,7 @@ function RouteComponent() {
 			<p className="text-sm text-muted-foreground">
 				Deleted work items stay here with their comments, links and files for 30
 				days, then they're deleted for good. Restore one to put it back where it
-				was.
+				was. Project admins can also delete one for good right away.
 			</p>
 		</div>
 	);
@@ -151,6 +210,7 @@ function RouteComponent() {
 							item={item}
 							workspaceId={workspaceId}
 							projectId={projectId}
+							canManage={canManage}
 						/>
 					))}
 				</ul>
