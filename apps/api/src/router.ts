@@ -104,6 +104,12 @@ import {
 	removeIssueRelation,
 } from "./routes/issue-relation";
 import {
+	createIssueTemplate,
+	deleteIssueTemplate,
+	findIssueTemplates,
+	updateIssueTemplate,
+} from "./routes/issue-template";
+import {
 	findChildIssues,
 	findIssues,
 	findIssuesByIds,
@@ -341,6 +347,12 @@ export const router = {
 		create: createSavedView,
 		update: updateSavedView,
 		delete: deleteSavedView,
+	},
+	issueTemplates: {
+		find: findIssueTemplates,
+		create: createIssueTemplate,
+		update: updateIssueTemplate,
+		delete: deleteIssueTemplate,
 	},
 	labels: {
 		find: findLabels,

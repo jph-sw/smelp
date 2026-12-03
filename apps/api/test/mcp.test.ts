@@ -417,6 +417,65 @@ describe("working on an item", () => {
 		expect(refused.isError).toBe(true);
 	});
 
+	test("starts an item from a template, keeping what the agent passes", async () => {
+		const missing = await call(agent, "create_work_item", {
+			project: PROJECT,
+			title: "No templates yet",
+			template: "Bug report",
+		});
+		expect(missing.isError).toBe(true);
+		expect(missing.text).toContain("has no work item templates");
+
+		const label = await ada.client.labels.create({
+			projectId: PROJECT,
+			name: "from-template",
+			color: "#aa3366",
+		});
+		await ada.client.issueTemplates.create({
+			projectId: PROJECT,
+			name: "Bug report",
+			type: "bug",
+			description: "## Steps\n\n## Expected\n\n## Actual",
+			priority: "high",
+			labelIds: [label.id],
+		});
+
+		const filled = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Crash on save",
+			template: "bug REPORT",
+		});
+		expect(filled).toMatchObject({
+			type: "bug",
+			priority: "high",
+			labels: ["from-template"],
+		});
+		expect(
+			(await ada.client.issue.find({ issueId: filled.key })).description,
+		).toBe("## Steps\n\n## Expected\n\n## Actual");
+
+		const own = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Crash on load",
+			template: "Bug report",
+			description: "Already known",
+			priority: "low",
+			labels: [],
+		});
+		expect(own).toMatchObject({ type: "bug", priority: "low", labels: [] });
+		expect(
+			(await ada.client.issue.find({ issueId: own.key })).description,
+		).toBe("Already known");
+
+		const unknown = await call(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Wrong template",
+			template: "Feature",
+		});
+		expect(unknown.isError).toBe(true);
+		expect(unknown.text).toContain("Templates: Bug report");
+	});
+
 	test("sets, shows and clears the due date", async () => {
 		const created = await value(agent, "create_work_item", {
 			project: PROJECT,

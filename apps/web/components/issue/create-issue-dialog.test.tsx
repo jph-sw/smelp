@@ -15,10 +15,33 @@ const project = {
 	projectName: "Project",
 };
 
+const BUG_TEMPLATE = {
+	id: "template-bug",
+	projectId: project.projectId,
+	name: "Bug report",
+	type: "bug",
+	description: "Steps / Expected / Actual",
+	priority: "high",
+	labelIds: ["label-1"],
+	createdAt: 0,
+	updatedAt: 0,
+};
+const TASK_TEMPLATE = {
+	...BUG_TEMPLATE,
+	id: "template-task",
+	name: "Chore",
+	type: "task",
+	description: "Why it matters",
+	priority: "none",
+	labelIds: [],
+};
+
 function renderDialog({
 	defaultAssignee = null,
+	templates,
 }: {
 	defaultAssignee?: string | null;
+	templates?: (typeof BUG_TEMPLATE)[];
 } = {}) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
@@ -39,6 +62,21 @@ function renderDialog({
 		id: project.projectId,
 		defaultAssigneeUserId: defaultAssignee,
 	});
+	if (templates) {
+		queryClient.setQueryData(["issue-templates", project.projectId], templates);
+		queryClient.setQueryData(
+			["labels", project.projectId],
+			[
+				{
+					id: "label-1",
+					projectId: project.projectId,
+					name: "triage",
+					color: "#ff0000",
+					createdAt: 0,
+				},
+			],
+		);
+	}
 	render(
 		<QueryClientProvider client={queryClient}>
 			<CreateIssueDialog />
@@ -360,5 +398,102 @@ describe("CreateIssueDialog create another", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog") === null).toBe(true),
 		);
+	});
+});
+
+describe("CreateIssueDialog templates", () => {
+	afterEach(() => {
+		cleanup();
+		act(() => closeCreateIssueDialog());
+		clearCreateIssueDrafts();
+	});
+
+	const type = () => screen.getByRole("combobox", { name: "Type" });
+	const template = () => screen.getByRole("combobox", { name: "Template" });
+	const chooseType = async (
+		user: ReturnType<typeof userEvent.setup>,
+		name: string,
+	) => {
+		await user.click(type());
+		await user.click(await screen.findByRole("option", { name }));
+	};
+
+	test("choosing Bug fills in the Bug template", async () => {
+		const user = renderDialog({ templates: [BUG_TEMPLATE] });
+		await open();
+		expect(template().textContent).toContain("No template");
+		expect(description().textContent).toBe("");
+		await chooseType(user, "Bug");
+		expect(template().textContent).toContain("Bug report");
+		expect(description().textContent).toBe("Steps / Expected / Actual");
+		expect(
+			screen.getByRole("combobox", { name: "Labels: triage" }),
+		).toBeTruthy();
+		await chooseType(user, "Task");
+		expect(template().textContent).toContain("No template");
+		expect(description().textContent).toBe("");
+		expect(
+			screen.getByRole("combobox", { name: "Labels: No labels" }),
+		).toBeTruthy();
+	});
+
+	test("a description the user typed stays when the type's template applies", async () => {
+		const user = renderDialog({ templates: [BUG_TEMPLATE] });
+		await open();
+		await user.click(description());
+		await user.keyboard("Already written");
+		await user.click(title());
+		await chooseType(user, "Bug");
+		expect(template().textContent).toContain("Bug report");
+		expect(description().textContent).toBe("Already written");
+	});
+
+	test("a fresh dialog starts from the task template and offers no discard", async () => {
+		const user = renderDialog({ templates: [BUG_TEMPLATE, TASK_TEMPLATE] });
+		await open();
+		await waitFor(() =>
+			expect(description().textContent).toBe("Why it matters"),
+		);
+		expect(discard()).toBeNull();
+		await user.keyboard("{Escape}");
+		expect(screen.queryByRole("dialog") === null).toBe(true);
+	});
+
+	test("the template's labels and priority go out with the new item", async () => {
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () =>
+			Response.json({
+				json: { id: "VER-2", title: "Created", labelIds: ["label-1"] },
+			})) as unknown as typeof fetch);
+		try {
+			const user = renderDialog({ templates: [BUG_TEMPLATE] });
+			await open();
+			await chooseType(user, "Bug");
+			await user.type(title(), "Crash{Enter}");
+			await waitFor(() => expect(fetchSpy.mock.calls.length).toBe(2));
+			const [create, labels] = fetchSpy.mock.calls.map(
+				(call) => call[0] as Request,
+			) as [Request, Request];
+			expect((await create.json()).json).toMatchObject({
+				type: "bug",
+				priority: "high",
+				description: "Steps / Expected / Actual",
+			});
+			expect(labels.url).toContain("issue/setLabels");
+			expect((await labels.json()).json).toEqual({
+				id: "VER-2",
+				labelIds: ["label-1"],
+			});
+		} finally {
+			fetchSpy.mockRestore();
+		}
+	});
+
+	test("picking a template sets its type", async () => {
+		const user = renderDialog({ templates: [BUG_TEMPLATE, TASK_TEMPLATE] });
+		await open();
+		await user.click(template());
+		await user.click(await screen.findByRole("option", { name: "Bug report" }));
+		expect(type().textContent).toContain("Bug");
+		expect(description().textContent).toBe("Steps / Expected / Actual");
 	});
 });

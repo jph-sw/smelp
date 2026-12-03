@@ -13,10 +13,13 @@ export default function SelectField({
 	label,
 	items,
 	className,
+	onChange,
 }: {
 	label: string;
 	items: { label: string; value: string; icon?: React.ReactNode }[];
 	className?: React.ComponentProps<"select">["className"];
+	/** Runs after the field takes a value the user picked. */
+	onChange?: (value: string) => void;
 }) {
 	const field = useFieldContext();
 	const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
@@ -27,7 +30,10 @@ export default function SelectField({
 			<Select
 				items={items}
 				value={field.state.value}
-				onValueChange={field.handleChange}
+				onValueChange={(value) => {
+					field.handleChange(value);
+					onChange?.(value as string);
+				}}
 			>
 				<SelectTrigger className="w-full">
 					<SelectValueWithIcon

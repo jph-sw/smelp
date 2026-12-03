@@ -46,6 +46,7 @@ import { Route as workspaceIdSettingsProjectsProjectIdGithubRouteImport } from '
 import { Route as workspaceIdSettingsProjectsProjectIdLabelsRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.labels'
 import { Route as workspaceIdSettingsProjectsProjectIdMembersRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.members'
 import { Route as workspaceIdSettingsProjectsProjectIdStatesRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.states'
+import { Route as workspaceIdSettingsProjectsProjectIdTemplatesRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.templates'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -253,6 +254,12 @@ const workspaceIdSettingsProjectsProjectIdStatesRoute =
     path: '/states',
     getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
   } as any)
+const workspaceIdSettingsProjectsProjectIdTemplatesRoute =
+  workspaceIdSettingsProjectsProjectIdTemplatesRouteImport.update({
+    id: '/templates',
+    path: '/templates',
+    getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -288,6 +295,7 @@ export interface FileRoutesByFullPath {
   '/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
   '/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
+  '/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
   '/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
   '/$id/settings/projects/$projectId/': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
@@ -321,6 +329,7 @@ export interface FileRoutesByTo {
   '/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
   '/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
+  '/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
   '/$id/projects/$projectId/cycles': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules': typeof workspaceIdProjectsProjectIdModulesIndexRoute
   '/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
@@ -361,6 +370,7 @@ export interface FileRoutesById {
   '/(workspace)/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
   '/(workspace)/$id/settings/projects/$projectId/members': typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   '/(workspace)/$id/settings/projects/$projectId/states': typeof workspaceIdSettingsProjectsProjectIdStatesRoute
+  '/(workspace)/$id/settings/projects/$projectId/templates': typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
   '/(workspace)/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/(workspace)/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
   '/(workspace)/$id/settings/projects/$projectId/': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
@@ -401,6 +411,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/labels'
     | '/$id/settings/projects/$projectId/members'
     | '/$id/settings/projects/$projectId/states'
+    | '/$id/settings/projects/$projectId/templates'
     | '/$id/projects/$projectId/cycles/'
     | '/$id/projects/$projectId/modules/'
     | '/$id/settings/projects/$projectId/'
@@ -434,6 +445,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/labels'
     | '/$id/settings/projects/$projectId/members'
     | '/$id/settings/projects/$projectId/states'
+    | '/$id/settings/projects/$projectId/templates'
     | '/$id/projects/$projectId/cycles'
     | '/$id/projects/$projectId/modules'
     | '/$id/settings/projects/$projectId'
@@ -473,6 +485,7 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/settings/projects/$projectId/labels'
     | '/(workspace)/$id/settings/projects/$projectId/members'
     | '/(workspace)/$id/settings/projects/$projectId/states'
+    | '/(workspace)/$id/settings/projects/$projectId/templates'
     | '/(workspace)/$id/projects/$projectId/cycles/'
     | '/(workspace)/$id/projects/$projectId/modules/'
     | '/(workspace)/$id/settings/projects/$projectId/'
@@ -753,6 +766,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdStatesRouteImport
       parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
     }
+    '/(workspace)/$id/settings/projects/$projectId/templates': {
+      id: '/(workspace)/$id/settings/projects/$projectId/templates'
+      path: '/templates'
+      fullPath: '/$id/settings/projects/$projectId/templates'
+      preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdTemplatesRouteImport
+      parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
+    }
   }
 }
 
@@ -820,6 +840,7 @@ interface workspaceIdSettingsProjectsProjectIdRouteRouteChildren {
   workspaceIdSettingsProjectsProjectIdLabelsRoute: typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
   workspaceIdSettingsProjectsProjectIdMembersRoute: typeof workspaceIdSettingsProjectsProjectIdMembersRoute
   workspaceIdSettingsProjectsProjectIdStatesRoute: typeof workspaceIdSettingsProjectsProjectIdStatesRoute
+  workspaceIdSettingsProjectsProjectIdTemplatesRoute: typeof workspaceIdSettingsProjectsProjectIdTemplatesRoute
   workspaceIdSettingsProjectsProjectIdIndexRoute: typeof workspaceIdSettingsProjectsProjectIdIndexRoute
 }
 
@@ -833,6 +854,8 @@ const workspaceIdSettingsProjectsProjectIdRouteRouteChildren: workspaceIdSetting
       workspaceIdSettingsProjectsProjectIdMembersRoute,
     workspaceIdSettingsProjectsProjectIdStatesRoute:
       workspaceIdSettingsProjectsProjectIdStatesRoute,
+    workspaceIdSettingsProjectsProjectIdTemplatesRoute:
+      workspaceIdSettingsProjectsProjectIdTemplatesRoute,
     workspaceIdSettingsProjectsProjectIdIndexRoute:
       workspaceIdSettingsProjectsProjectIdIndexRoute,
   }
