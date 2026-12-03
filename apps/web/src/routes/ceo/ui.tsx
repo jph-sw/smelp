@@ -281,6 +281,41 @@ function Gallery() {
 					>
 						Toast
 					</Button>
+					<Button
+						variant="outline"
+						onClick={() =>
+							toast({
+								type: "error",
+								description: "Couldn't save the title. Please try again.",
+							})
+						}
+					>
+						Error toast
+					</Button>
+					<Button
+						variant="outline"
+						onClick={() =>
+							toast({
+								title: "Work item archived",
+								description: "SMELP-42 is hidden from the board.",
+								action: { label: "Undo", onAction: () => {} },
+							})
+						}
+					>
+						Toast with action
+					</Button>
+					<Button
+						variant="outline"
+						onClick={() =>
+							toast.promise(new Promise((r) => setTimeout(r, 2000)), {
+								loading: "Importing work items…",
+								success: "Imported 24 work items.",
+								error: "The import failed.",
+							})
+						}
+					>
+						Loading toast
+					</Button>
 				</div>
 			</Section>
 
