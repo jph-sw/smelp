@@ -53,7 +53,11 @@ export const signIn = base.input(Params).handler(async ({ input, context }) => {
 	enforceRateLimit(attemptsByAccount, accountKey);
 	enforceRateLimit(attemptsByIp, context.ip);
 
-	const result = await auth.signIn(input.email, input.password);
+	const result = await auth.signIn(
+		input.email,
+		input.password,
+		context.headers.get("user-agent"),
+	);
 
 	if (result == null) {
 		throw new ORPCError("UNAUTHORIZED", { message: "Invalid credentials" });

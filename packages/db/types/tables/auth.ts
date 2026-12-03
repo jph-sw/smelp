@@ -4,6 +4,7 @@ export type auth_session = {
 	secretHash: Uint8Array;
 	tokenLastVerifiedAt: number;
 	createdAt: number;
+	userAgent: string | null;
 };
 
 export type auth_user = {

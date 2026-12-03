@@ -147,7 +147,11 @@ export async function oidcCallback(
 	});
 	if (!account.ok) return failure(account.error, outcome.invite, headers);
 
-	const session = await startOidcSession(account.userId, account.created);
+	const session = await startOidcSession(
+		account.userId,
+		account.created,
+		request.headers.get("user-agent"),
+	);
 	setCookie(headers, "auth_session", session.authSessionToken, {
 		httpOnly: true,
 		secure: useSecureCookies(),

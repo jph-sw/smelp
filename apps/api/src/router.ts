@@ -61,6 +61,11 @@ import {
 	subscribePush,
 	unsubscribePush,
 } from "./routes/auth/push";
+import {
+	listSessions,
+	revokeOtherSessions,
+	revokeSession,
+} from "./routes/auth/sessions";
 import { signIn } from "./routes/auth/signin";
 import { signOut } from "./routes/auth/signout";
 import { signUp } from "./routes/auth/signup";
@@ -316,6 +321,11 @@ export const router = {
 			remove: removePasskey,
 			startSignIn: startPasskeySignIn,
 			signIn: signInWithPasskey,
+		},
+		sessions: {
+			list: listSessions,
+			revoke: revokeSession,
+			revokeOthers: revokeOtherSessions,
 		},
 	},
 	apiTokens: {

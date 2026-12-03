@@ -16,6 +16,8 @@ const DUMMY_PASSWORD_HASH = Bun.password.hashSync(crypto.randomUUID(), {
 	algorithm: "argon2id",
 });
 
+const MAX_USER_AGENT_LENGTH = 512;
+
 export class Auth {
 	authSessionExpiresInSeconds = 60 * 60 * 24 * 10; // 10 tage
 	authSessionMaxAgeSeconds = 60 * 60 * 24 * 30; // 30 days
@@ -67,7 +69,11 @@ export class Auth {
 		return roleHasPermission(member.role, permission);
 	}
 
-	async signIn(email: string, password: string) {
+	async signIn(
+		email: string,
+		password: string,
+		userAgent: string | null = null,
+	) {
 		let user: tables["auth_user"] | null = null;
 		let account: tables["auth_account"] | null = null;
 
@@ -100,7 +106,7 @@ export class Auth {
 
 		return {
 			twoFactorRequired: false as const,
-			...(await this.completeSignIn(user)),
+			...(await this.completeSignIn(user, userAgent)),
 		};
 	}
 
@@ -111,8 +117,11 @@ export class Auth {
 	}
 
 	// Issues the session once every factor has been checked.
-	async completeSignIn(user: tables["auth_user"]) {
-		const session = await this.createAuthSession(user.id);
+	async completeSignIn(
+		user: tables["auth_user"],
+		userAgent: string | null = null,
+	) {
+		const session = await this.createAuthSession(user.id, userAgent);
 
 		eventBus.emit({
 			type: "auth.signin",
@@ -141,6 +150,7 @@ export class Auth {
 			emailVerified: boolean;
 			created?: (user: tables["auth_user"]) => Promise<void>;
 		}> = async () => ({ role: "user", emailVerified: true }),
+		userAgent: string | null = null,
 	) {
 		const passwordHash = await this.hashPassword(password);
 
@@ -180,7 +190,7 @@ export class Auth {
 			await this.sql`INSERT INTO auth_user ${this.sql(user)}`;
 			await this.sql`INSERT INTO auth_account ${this.sql(account)}`;
 			await created?.(user);
-			const session = await this.createAuthSession(userId);
+			const session = await this.createAuthSession(userId, userAgent);
 			return { user, session };
 		});
 
@@ -200,6 +210,7 @@ export class Auth {
 
 	async createAuthSession(
 		userId: string,
+		userAgent: string | null = null,
 	): Promise<AuthSessionAndAuthSessionToken> {
 		const now = Date.now();
 
@@ -218,6 +229,7 @@ export class Auth {
 			secretHash,
 			tokenLastVerifiedAt: now,
 			createdAt: now,
+			userAgent: userAgent?.slice(0, MAX_USER_AGENT_LENGTH) || null,
 		};
 
 		await this.sql`INSERT INTO auth_session ${this.sql(authSession)}`;
@@ -281,11 +293,7 @@ export class Auth {
 			return null;
 		}
 
-		if (
-			now - authSession.tokenLastVerifiedAt >=
-				this.authSessionExpiresInSeconds * 1000 ||
-			now - authSession.createdAt >= this.authSessionMaxAgeSeconds * 1000
-		) {
+		if (this.isExpired(authSession, now)) {
 			return null;
 		}
 
@@ -297,6 +305,57 @@ export class Auth {
 		}
 
 		return authSession;
+	}
+
+	isExpired(
+		authSession: Pick<
+			tables["auth_session"],
+			"tokenLastVerifiedAt" | "createdAt"
+		>,
+		now = Date.now(),
+	): boolean {
+		return (
+			now - authSession.tokenLastVerifiedAt >=
+				this.authSessionExpiresInSeconds * 1000 ||
+			now - authSession.createdAt >= this.authSessionMaxAgeSeconds * 1000
+		);
+	}
+
+	// The user's sessions that still sign someone in, most recently active first.
+	async listUserSessions(userId: string) {
+		const rows = (await this.sql`
+			SELECT id, userAgent, createdAt, tokenLastVerifiedAt FROM auth_session
+			WHERE userId = ${userId}
+			ORDER BY tokenLastVerifiedAt DESC, createdAt DESC
+		`) as Pick<
+			tables["auth_session"],
+			"id" | "userAgent" | "createdAt" | "tokenLastVerifiedAt"
+		>[];
+		return rows.filter((row) => !this.isExpired(row));
+	}
+
+	// Only ever one of the user's own sessions. False when there was none to end.
+	async invalidateUserSession(
+		userId: string,
+		authSessionId: string,
+	): Promise<boolean> {
+		const deleted = await this.sql`
+			DELETE FROM auth_session WHERE id = ${authSessionId} AND userId = ${userId}
+			RETURNING id
+		`;
+		return deleted.length > 0;
+	}
+
+	// Signs the user out everywhere but the session they're using. Returns how many ended.
+	async invalidateOtherUserSessions(
+		userId: string,
+		keepAuthSessionId: string,
+	): Promise<number> {
+		const deleted = await this.sql`
+			DELETE FROM auth_session WHERE userId = ${userId} AND id != ${keepAuthSessionId}
+			RETURNING id
+		`;
+		return deleted.length;
 	}
 
 	async invalidateAuthSession(authSessionId: string): Promise<void> {
