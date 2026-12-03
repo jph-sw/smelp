@@ -1109,6 +1109,7 @@ function createServer(api: Api, appUrl: string) {
 
 	registerRelationAndLinkTools(server, api);
 	registerPlanningTools(server, api);
+	registerInboxAndActivityTools(server, api, itemUrl);
 
 	return server;
 }
@@ -1427,5 +1428,237 @@ function registerPlanningTools(server: McpServer, api: Api) {
 			respond(async () =>
 				labelView(await api.labels.create({ projectId: project, name, color })),
 			),
+	);
+}
+
+type Notification = Awaited<
+	ReturnType<Api["notifications"]["find"]>
+>["notifications"][number];
+type Activity = Awaited<ReturnType<Api["activity"]["findForIssue"]>>[number];
+type Comment = Awaited<ReturnType<Api["comments"]["find"]>>["items"][number];
+
+const WorkspaceId = z
+	.string()
+	.describe("A workspace's id, as list_workspaces gives it");
+const PageLimit = z
+	.number()
+	.int()
+	.min(1)
+	.max(100)
+	.optional()
+	.describe("Entries per page, 1 to 100. Defaults to 50.");
+const PageOffset = z
+	.number()
+	.int()
+	.min(0)
+	.optional()
+	.describe("How many entries to skip. Defaults to 0.");
+
+function page<T>(entries: T[], offset: number, limit: number) {
+	const end = offset + limit;
+	return {
+		total: entries.length,
+		nextOffset: end < entries.length ? end : null,
+		entries: entries.slice(offset, end),
+	};
+}
+
+function registerInboxAndActivityTools(
+	server: McpServer,
+	api: Api,
+	itemUrl: (workspaceId: string, key: string) => string,
+) {
+	const workspacesFor = async (workspace: string | undefined) =>
+		workspace !== undefined
+			? [workspace]
+			: (await api.workspaces.find()).map((w) => w.id);
+
+	async function inbox(workspaceId: string) {
+		const notifications: Notification[] = [];
+		let before: { createdAt: number; id: string } | undefined;
+		do {
+			const result = await api.notifications.find({ workspaceId, before });
+			notifications.push(...result.notifications);
+			before = result.next ?? undefined;
+		} while (before);
+		return notifications;
+	}
+
+	const unreadCount = async (workspaces: string[]) =>
+		(
+			await Promise.all(
+				workspaces.map((workspaceId) =>
+					api.notifications.countUnread({ workspaceId }),
+				),
+			)
+		).reduce((sum, { count }) => sum + count, 0);
+
+	const notificationView = (notification: Notification) => ({
+		id: notification.id,
+		type: notification.type,
+		read: notification.readAt !== null,
+		key: notification.issueId,
+		title: notification.title,
+		actor: notification.actorName,
+		workspace: notification.workspaceId,
+		createdAt: date(notification.createdAt),
+		url: itemUrl(notification.workspaceId, notification.issueId),
+	});
+
+	server.registerTool(
+		"list_notifications",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment mentioned them), "comment" (a comment on an item they watch) or "status_changed" (an item they watch changed state). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
+			inputSchema: {
+				workspace: WorkspaceId.optional().describe(
+					"A workspace's id, as list_workspaces gives it. Leave out for every workspace you belong to.",
+				),
+				limit: PageLimit,
+				offset: PageOffset,
+			},
+		},
+		({ workspace, limit = 50, offset = 0 }) =>
+			respond(async () => {
+				const notifications = (
+					await Promise.all((await workspacesFor(workspace)).map(inbox))
+				).flat();
+				const newestFirst = (a: Notification, b: Notification) =>
+					b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1);
+				const unread = notifications
+					.filter((n) => n.readAt === null)
+					.sort(newestFirst);
+				const read = notifications
+					.filter((n) => n.readAt !== null)
+					.sort(newestFirst);
+				const { total, nextOffset, entries } = page(
+					[...unread, ...read],
+					offset,
+					limit,
+				);
+				return {
+					total,
+					unread: unread.length,
+					nextOffset,
+					notifications: entries.map(notificationView),
+				};
+			}),
+	);
+
+	server.registerTool(
+		"mark_notification_read",
+		{
+			description:
+				"Mark notifications in your inbox (the person this token signs in as) read: one by its id from list_notifications, or all of them with all set to true. Returns how many unread notifications are left in your workspaces, or in the workspace you passed.",
+			inputSchema: {
+				id: z
+					.string()
+					.optional()
+					.describe("A notification's id from list_notifications"),
+				all: z
+					.literal(true)
+					.optional()
+					.describe(
+						"true marks every notification read. Pass id or all, not both.",
+					),
+				workspace: WorkspaceId.optional().describe(
+					"With all, marks only this workspace's notifications read. A workspace's id, as list_workspaces gives it.",
+				),
+			},
+		},
+		({ id, all, workspace }) =>
+			respond(async () => {
+				if ((id === undefined) === (all === undefined)) {
+					throw invalid("Pass id or all, not both");
+				}
+				const workspaces = await workspacesFor(workspace);
+				if (id !== undefined) {
+					await api.notifications.markRead({ id });
+				} else {
+					await Promise.all(
+						workspaces.map((workspaceId) =>
+							api.notifications.markAllRead({ workspaceId }),
+						),
+					);
+				}
+				return { unread: await unreadCount(workspaces) };
+			}),
+	);
+
+	server.registerTool(
+		"list_activity",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				'A work item\'s history, newest first: its comments and every change to it, like a state change, an assignment or a field edit. A comment has its author and Markdown body. A change has who made it, what it was (like "status_changed", "assigned", "updated", "label_added" or "relation_added"), the field it touched, and the values before and after where there are any, with states and assignees by name. Total counts all the entries, and nextOffset is the offset of the next page, or null on the last one.',
+			inputSchema: { key: Key, limit: PageLimit, offset: PageOffset },
+		},
+		({ key, limit = 50, offset = 0 }) =>
+			respond(async () => {
+				const issue = await api.issue.find({ issueId: key });
+				const [activity, comments, states, members] = await Promise.all([
+					api.activity.findForIssue({ issueId: issue.id }),
+					allPages(api.comments.find, { issueId: issue.id }),
+					api.states.find({ projectId: issue.projectId }),
+					api.projectMembers.find({ projectId: issue.projectId }),
+				]);
+				const stateName = (id: string | null, logged: string | null) =>
+					id === null
+						? null
+						: (states.find((state) => state.id === id)?.name ??
+							logged ??
+							"a deleted state");
+				const values = (entry: Activity) => {
+					if (entry.action === "status_changed") {
+						return {
+							from: stateName(entry.oldValue, entry.oldName),
+							to: stateName(entry.newValue, entry.newName),
+						};
+					}
+					if (entry.action === "assigned") {
+						return {
+							from: memberName(members, entry.oldValue),
+							to: memberName(members, entry.newValue),
+						};
+					}
+					return { from: entry.oldValue, to: entry.newValue };
+				};
+				const changeView = (entry: Activity) => ({
+					kind: "change" as const,
+					by: entry.actorName,
+					createdAt: entry.createdAt,
+					change: entry.action.replace(/^issue\./, ""),
+					field: entry.field,
+					...values(entry),
+					...(entry.relatedId ? { related: entry.relatedId } : {}),
+				});
+				const commentView = (comment: Comment) => ({
+					kind: "comment" as const,
+					by: comment.authorName,
+					createdAt: comment.createdAt,
+					body: comment.body,
+				});
+				const entries = [
+					...activity.map(changeView),
+					...comments.map(commentView),
+				]
+					.sort((a, b) => a.createdAt - b.createdAt)
+					.reverse();
+				const {
+					total,
+					nextOffset,
+					entries: shown,
+				} = page(entries, offset, limit);
+				return {
+					key: issue.id,
+					total,
+					nextOffset,
+					entries: shown.map((entry) => ({
+						...entry,
+						createdAt: date(entry.createdAt),
+					})),
+				};
+			}),
 	);
 }
