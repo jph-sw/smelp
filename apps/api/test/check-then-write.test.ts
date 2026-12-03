@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB, databasePath } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 
 const auth = new Auth();
 const sql = new DB().sqlite;
@@ -323,5 +324,100 @@ describe("a check before a write still holds when another process changes the da
 		expect(messageOf(error)).toBe(
 			"This user does not have access to the workspace",
 		);
+	});
+});
+
+describe("edits of different fields made at the same moment both stay", () => {
+	let stateId: string;
+	beforeAll(async () => {
+		stateId = (await newState("Concurrent")).id;
+	});
+
+	test("changing an item's title while another process changes its priority", async () => {
+		const item = await createIssue({ title: "before", state: stateId });
+
+		const { error } = await whileAnotherProcessWrites(
+			[["UPDATE issue SET priority = 'high' WHERE id = ?", item.id]],
+			() => owner.client.issue.update({ id: item.id, title: "after" }),
+		);
+		expect(error).toBeUndefined();
+
+		const row = (
+			(await sql`SELECT title, priority FROM issue WHERE id = ${item.id}`) as {
+				title: string;
+				priority: string;
+			}[]
+		)[0];
+		expect(row).toEqual({ title: "after", priority: "high" });
+	});
+
+	test("two requests in parallel, one changing the title and one the priority", async () => {
+		const item = await createIssue({ title: "start", state: stateId });
+		const priorities = ["low", "high"] as const;
+
+		for (let round = 0; round < 30; round++) {
+			const title = `round ${round}`;
+			const priority = priorities[round % 2] as (typeof priorities)[number];
+			await Promise.all([
+				owner.client.issue.update({ id: item.id, title }),
+				owner.client.issue.update({ id: item.id, priority }),
+			]);
+			const row = (
+				(await sql`SELECT title, priority FROM issue WHERE id = ${item.id}`) as {
+					title: string;
+					priority: string;
+				}[]
+			)[0];
+			expect(row).toEqual({ title, priority });
+		}
+	});
+
+	test("the activity log names the value the item really had before the edit", async () => {
+		const item = await createIssue({ title: "logged", state: stateId });
+
+		await whileAnotherProcessWrites(
+			[["UPDATE issue SET priority = 'high' WHERE id = ?", item.id]],
+			() => owner.client.issue.update({ id: item.id, priority: "low" }),
+		);
+
+		await eventBus.drain();
+		const logged = await sql`
+			SELECT oldValue, newValue FROM activity_logs
+			WHERE entityId = ${item.id} AND field = 'priority'
+		`;
+		expect(logged).toEqual([{ oldValue: "high", newValue: "low" }]);
+	});
+
+	test("renaming a saved view while another process changes its search", async () => {
+		const view = await owner.client.savedViews.create({
+			projectId,
+			name: "before",
+			shared: false,
+			search: { q: "old" },
+		});
+
+		const { value, error } = await whileAnotherProcessWrites(
+			[
+				[
+					"UPDATE saved_view SET search = ? WHERE id = ?",
+					JSON.stringify({ q: "new" }),
+					view.id,
+				],
+			],
+			() => owner.client.savedViews.update({ id: view.id, name: "after" }),
+		);
+		expect(error).toBeUndefined();
+		expect(value).toMatchObject({ name: "after", search: { q: "new" } });
+
+		const row = (
+			(await sql`SELECT name, search FROM saved_view WHERE id = ${view.id}`) as {
+				name: string;
+				search: string;
+			}[]
+		)[0];
+		expect(row).toEqual({
+			name: "after",
+			search: JSON.stringify({ q: "new" }),
+		});
 	});
 });

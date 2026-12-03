@@ -143,23 +143,22 @@ export const updateSavedView = base
 			await requireCanShare(context.headers, view.projectId);
 		}
 
-		const next: tables["saved_view"] = {
-			...view,
-			name: input.name ?? view.name,
-			shared: input.shared === undefined ? view.shared : input.shared ? 1 : 0,
-			search:
-				input.search === undefined ? view.search : JSON.stringify(input.search),
-			updatedAt: Date.now(),
-		};
-		const written = await sql`
-			UPDATE saved_view
-			SET name = ${next.name}, shared = ${next.shared}, search = ${next.search},
-				updatedAt = ${next.updatedAt}
+		// Only the fields the caller sent are written, so two changes to different
+		// fields made at the same moment both stay.
+		const set = (field: "name" | "shared" | "search") =>
+			input[field] === undefined ? 0 : 1;
+		const written = (await sql`
+			UPDATE saved_view SET
+				name = CASE WHEN ${set("name")} = 1 THEN ${input.name ?? null} ELSE name END,
+				shared = CASE WHEN ${set("shared")} = 1 THEN ${input.shared ? 1 : 0} ELSE shared END,
+				search = CASE WHEN ${set("search")} = 1 THEN ${input.search === undefined ? null : JSON.stringify(input.search)} ELSE search END,
+				updatedAt = ${Date.now()}
 			WHERE id = ${view.id}
-			RETURNING id
-		`;
-		if (written.length === 0) throw new ORPCError("NOT_FOUND");
-		return present(next, true);
+			RETURNING *
+		`) as tables["saved_view"][];
+		const row = written[0];
+		if (!row) throw new ORPCError("NOT_FOUND");
+		return present(row, true);
 	});
 
 export const deleteSavedView = base
