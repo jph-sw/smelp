@@ -2,8 +2,15 @@ import { readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DB, databasePath, Utils } from "@smelp/db";
 import { attachmentsPath } from "./attachments";
-import { attachmentsOf, backupsDirectory, createBackup } from "./backup";
+import {
+	attachmentsOf,
+	backupsDirectory,
+	createBackup,
+	SCHEDULED_FILE,
+	SCHEDULED_PREFIX,
+} from "./backup";
 import { latestSendTime } from "./email-digest";
+import { copyBackupOffsite } from "./offsite-backups";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -34,11 +41,6 @@ const DEFAULT_SCHEDULE: BackupSchedule = {
 	timeZone: "UTC",
 	keep: 7,
 };
-
-// Scheduled backups get their own prefix, so pruning never deletes one someone
-// took by hand with `bun run backup`.
-const SCHEDULED_PREFIX = "smelp-scheduled-";
-const SCHEDULED_FILE = /^smelp-scheduled-.+\.sqlite$/;
 
 type Key = "backupSchedule" | "backupLast" | "backupDueAfter";
 
@@ -159,6 +161,9 @@ export function runDueBackup(now = Date.now()) {
 			const result = await takeBackup({ now, prefix: SCHEDULED_PREFIX });
 			// Only after a good backup, so a run of failures never empties the folder.
 			if (result.ok) pruneScheduledBackups(schedule.keep);
+			if (result.file) {
+				await copyBackupOffsite(result.file, { keep: schedule.keep, now });
+			}
 		} catch (error) {
 			utils.logger.error(
 				`Scheduled backup failed: ${error instanceof Error ? error.message : error}`,

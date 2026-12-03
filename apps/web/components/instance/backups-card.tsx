@@ -22,6 +22,7 @@ import {
 	updateInstanceBackups,
 } from "#/lib/data/instance";
 import { toastError } from "#/lib/errors";
+import { OffsiteBackups } from "./offsite-backups";
 
 const FREQUENCIES: { label: string; value: BackupSchedule["frequency"] }[] = [
 	{ label: "Off", value: "off" },
@@ -127,7 +128,7 @@ function BackupList({ files }: { files: BackupFile[] }) {
 export function BackupsCard() {
 	const queryClient = useQueryClient();
 	const {
-		data: { schedule, last, files },
+		data: { schedule, last, files, offsite },
 	} = useSuspenseQuery(instanceBackupsQueryOptions);
 	const [saving, setSaving] = useState(false);
 	const [backingUp, setBackingUp] = useState(false);
@@ -182,7 +183,7 @@ export function BackupsCard() {
 					<p className="text-card-foreground/70">
 						smelp backs up its database and attached files to the backups folder
 						beside the database, and removes the oldest scheduled ones beyond
-						the number to keep. Copy them to another disk too.
+						the number to keep. Copy them to another disk or a bucket too.
 					</p>
 				</div>
 				<Choice
@@ -240,6 +241,7 @@ export function BackupsCard() {
 						beside the database file.
 					</p>
 				)}
+				<OffsiteBackups offsite={offsite} />
 			</CardContent>
 		</Card>
 	);

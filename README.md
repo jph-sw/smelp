@@ -230,6 +230,20 @@ smelp backs itself up every day at 03:00 UTC and keeps the newest 7 scheduled ba
 
 Without shell access, an instance admin can press **Back up now** on `/ceo` and download any backup listed there. The database downloads as one `.sqlite` file, and a backup's attached files as a `.tar` you unpack beside it, which recreates its `.attachments` folder. Backing up from the page is limited to 5 times in 15 minutes.
 
+### Copy backups to S3-compatible storage
+
+To survive losing the server, smelp can upload every backup, scheduled or taken on `/ceo`, to a bucket on any S3-compatible service: AWS S3, Backblaze B2, Cloudflare R2, MinIO and so on. Fill in the endpoint, bucket, optional region and folder, and an access key under **Copy to S3-compatible storage** on `/ceo`, then press **Test connection**, which writes, lists and deletes a small file. The keys are never shown again, only whether they're set. Or set them on the server, which takes over from the page:
+
+| Variable | What it is |
+| --- | --- |
+| `BACKUP_S3_BUCKET` | The bucket. Setting it turns copying on. |
+| `BACKUP_S3_ENDPOINT` | The service's address, like `https://<account>.r2.cloudflarestorage.com`. Leave it unset for AWS. |
+| `BACKUP_S3_REGION` | The bucket's region, for services that need one. |
+| `BACKUP_S3_PREFIX` | A folder in the bucket, like `smelp/`. |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | The key. It needs to put, list and delete objects. |
+
+Each backup uploads as its `.sqlite` file, and its attached files as the same `.attachments.tar` the page downloads. Copies of scheduled backups are pruned to the same number to keep, and copies of backups taken by hand stay until you delete them. The page shows when the last copy was made and whether it worked, and a failed copy is also logged. To restore from a copy, download it next to the database and follow the steps below. Backups taken with `bun run backup` aren't uploaded.
+
 To take one from the shell, which is also safe while smelp is running:
 
 ```sh

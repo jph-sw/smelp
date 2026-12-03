@@ -122,8 +122,10 @@ import {
 	markEmailVerifiedByAdmin,
 	resetTwoFactor,
 	sendTestEmail,
+	testInstanceOffsiteBackups,
 	updateInstance,
 	updateInstanceBackups,
+	updateInstanceOffsiteBackups,
 } from "./routes/instance";
 import {
 	acceptReport,
@@ -263,6 +265,8 @@ export const router = {
 		backups: findInstanceBackups,
 		updateBackups: updateInstanceBackups,
 		backUpNow: backUpInstanceNow,
+		updateOffsiteBackups: updateInstanceOffsiteBackups,
+		testOffsiteBackups: testInstanceOffsiteBackups,
 	},
 	auth: {
 		signIn,
