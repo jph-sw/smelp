@@ -241,6 +241,11 @@ describe("uploading", () => {
 	// Bun 1.3.10 and older cut a file part of 8 bytes or fewer at its first zero byte,
 	// and dropped its name when the file started with one.
 	test("keeps every byte and the name of a tiny binary file", async () => {
+		if (!Bun.semver.satisfies(Bun.version, ">=1.3.11")) {
+			throw new Error(
+				`Bun ${Bun.version} truncates tiny binary uploads. Run the Bun version the README pins.`,
+			);
+		}
 		for (const [name, bytes] of [
 			["four.bin", [0x92, 0x00, 0xc0, 0x52]],
 			["zero-first.bin", [0x00, 0x96, 0xe2, 0x15, 0x62]],
