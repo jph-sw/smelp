@@ -196,6 +196,9 @@ test("lists the tools an agent works with", async () => {
 		"add_comment",
 		"add_link",
 		"add_relation",
+		"create_cycle",
+		"create_label",
+		"create_module",
 		"create_project",
 		"create_work_item",
 		"create_workspace",
@@ -215,6 +218,8 @@ test("lists the tools an agent works with", async () => {
 		"remove_link",
 		"remove_relation",
 		"search_work_items",
+		"update_cycle",
+		"update_module",
 		"update_work_item",
 		"whoami",
 	]);
@@ -1520,6 +1525,227 @@ describe("planning cycles and modules", () => {
 			"Steady",
 			"Sprint 3",
 			null,
+		]);
+	});
+});
+
+describe("creating cycles, modules and labels", () => {
+	const PLAN = "MCP2";
+	const day = (offset: number) =>
+		new Date(Date.now() + offset * 24 * 60 * 60 * 1000)
+			.toISOString()
+			.slice(0, 10);
+	let lead: User;
+	let leadAgent: Client;
+	let member: User;
+	let memberAgent: Client;
+
+	beforeAll(async () => {
+		lead = await createUser("Steward");
+		member = await createUser("Helper");
+		leadAgent = await connect(lead.token, "198.18.5.3");
+		memberAgent = await connect(member.token, "198.18.5.3");
+		const workspace = await value(leadAgent, "create_workspace", {
+			name: "Plans",
+		});
+		await value(leadAgent, "create_project", {
+			workspace: workspace.id,
+			key: PLAN,
+			name: "Plans",
+		});
+		for (const spaceId of [workspace.id, PLAN]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: member.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+	});
+
+	test("creates a cycle and a module, and an item goes in each", async () => {
+		const cycle = await value(leadAgent, "create_cycle", {
+			project: PLAN,
+			name: "Sprint A",
+			startDate: day(-3),
+			endDate: day(10),
+			goal: "Ship planning",
+		});
+		expect(cycle).toMatchObject({
+			name: "Sprint A",
+			status: "current",
+			startDate: day(-3),
+			endDate: day(10),
+			goal: "Ship planning",
+			velocity: null,
+		});
+
+		const module = await value(leadAgent, "create_module", {
+			project: PLAN,
+			name: "Billing",
+			description: "Invoices and plans",
+			lead: "Helper",
+			targetDate: "2027-03-31",
+		});
+		expect(module).toMatchObject({
+			name: "Billing",
+			description: "Invoices and plans",
+			lead: "Helper",
+			targetDate: "2027-03-31",
+		});
+
+		const item = await value(leadAgent, "create_work_item", {
+			project: PLAN,
+			title: "Send invoices",
+			cycle: "Sprint A",
+			module: "Billing",
+		});
+		expect([item.cycle, item.module]).toEqual(["Sprint A", "Billing"]);
+		const [listedCycle] = await value(leadAgent, "list_cycles", {
+			project: PLAN,
+		});
+		expect(listedCycle.progress.total).toBe(1);
+		const [listedModule] = await value(leadAgent, "list_modules", {
+			project: PLAN,
+		});
+		expect(listedModule.progress.total).toBe(1);
+	});
+
+	test("updates a cycle and a module by name, and null clears fields", async () => {
+		await value(leadAgent, "create_cycle", {
+			project: PLAN,
+			name: "Sprint B",
+			startDate: day(20),
+			endDate: day(30),
+			goal: "Polish",
+		});
+		const cycle = await value(leadAgent, "update_cycle", {
+			project: PLAN,
+			cycle: "sprint b",
+			name: "Sprint C",
+			endDate: day(33),
+			goal: null,
+		});
+		expect(cycle).toMatchObject({
+			name: "Sprint C",
+			status: "upcoming",
+			startDate: day(20),
+			endDate: day(33),
+			goal: null,
+		});
+
+		await value(leadAgent, "create_module", { project: PLAN, name: "Search" });
+		const module = await value(leadAgent, "update_module", {
+			project: PLAN,
+			module: "search",
+			lead: "Steward",
+			targetDate: "2027-06-30",
+		});
+		expect(module).toMatchObject({ lead: "Steward", targetDate: "2027-06-30" });
+		const cleared = await value(leadAgent, "update_module", {
+			project: PLAN,
+			module: "Search",
+			lead: null,
+			targetDate: null,
+		});
+		expect(cleared).toMatchObject({
+			name: "Search",
+			lead: null,
+			targetDate: null,
+		});
+	});
+
+	test("creates a label that work items then take by name", async () => {
+		const label = await value(leadAgent, "create_label", {
+			project: PLAN,
+			name: "Backend",
+			color: "#3B82F6",
+		});
+		expect(label).toEqual({ name: "Backend", color: "#3b82f6" });
+		const item = await value(leadAgent, "create_work_item", {
+			project: PLAN,
+			title: "Index invoices",
+			labels: ["backend"],
+		});
+		expect(item.labels).toEqual(["Backend"]);
+	});
+
+	test("refuses dates the web app refuses", async () => {
+		const backwards = await call(leadAgent, "create_cycle", {
+			project: PLAN,
+			name: "Backwards",
+			startDate: day(60),
+			endDate: day(50),
+		});
+		expect(backwards.isError).toBe(true);
+		const outOfRange = await call(leadAgent, "create_cycle", {
+			project: PLAN,
+			name: "Far",
+			startDate: "2101-01-01",
+			endDate: "2101-01-05",
+		});
+		expect(outOfRange.isError).toBe(true);
+		expect(outOfRange.text).toContain("Use a date between 1970 and 2100");
+		const overlap = await call(leadAgent, "update_cycle", {
+			project: PLAN,
+			cycle: "Sprint C",
+			startDate: day(0),
+		});
+		expect(overlap.isError).toBe(true);
+		const notADay = await call(leadAgent, "update_module", {
+			project: PLAN,
+			module: "Billing",
+			targetDate: "2027-02-30",
+		});
+		expect(notADay.isError).toBe(true);
+		expect(notADay.text).toContain("That isn't a real date");
+	});
+
+	test("a module lead must be a project member", async () => {
+		const refused = await call(leadAgent, "create_module", {
+			project: PLAN,
+			name: "Nobody's",
+			lead: "Outsider",
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain('No member "Outsider" in MCP2');
+	});
+
+	test("a member who isn't a project admin is refused, like on the web", async () => {
+		const attempts: [string, Record<string, unknown>][] = [
+			[
+				"create_cycle",
+				{
+					project: PLAN,
+					name: "Rogue",
+					startDate: day(100),
+					endDate: day(110),
+				},
+			],
+			["update_cycle", { project: PLAN, cycle: "Sprint A", name: "Rogue" }],
+			["create_module", { project: PLAN, name: "Rogue" }],
+			["update_module", { project: PLAN, module: "Billing", name: "Rogue" }],
+			["create_label", { project: PLAN, name: "Rogue", color: "#000000" }],
+		];
+		for (const [tool, args] of attempts) {
+			const refused = await call(memberAgent, tool, args);
+			expect({ tool, isError: refused.isError }).toEqual({
+				tool,
+				isError: true,
+			});
+		}
+		const cycles = await value(leadAgent, "list_cycles", { project: PLAN });
+		expect(cycles.map((cycle: { name: string }) => cycle.name)).toEqual([
+			"Sprint A",
+			"Sprint C",
+		]);
+		const modules = await value(leadAgent, "list_modules", { project: PLAN });
+		expect(
+			modules.map((module: { name: string }) => module.name).sort(),
+		).toEqual(["Billing", "Search"]);
+		expect(await value(leadAgent, "list_labels", { project: PLAN })).toEqual([
+			{ name: "Backend", color: "#3b82f6" },
 		]);
 	});
 });

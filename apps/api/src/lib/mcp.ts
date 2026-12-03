@@ -262,6 +262,26 @@ function developmentView(refs: GithubRef[]) {
 	};
 }
 
+const cycleView = (cycle: Cycle) => ({
+	name: cycle.name,
+	status: cycle.status,
+	startDate: cycle.startDate,
+	endDate: cycle.endDate,
+	goal: cycle.goal,
+	progress: cycle.progress,
+	velocity: cycle.velocity,
+});
+
+const moduleView = (module: Module) => ({
+	name: module.name,
+	description: module.description,
+	lead: module.leadName,
+	targetDate: module.targetDate,
+	progress: module.progress,
+});
+
+const labelView = (label: Label) => ({ name: label.name, color: label.color });
+
 const Key = z
 	.string()
 	.describe('A work item\'s key, its project key and number, like "ABC-12"');
@@ -534,15 +554,12 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A project's labels, by name. Work items take these names as labels. Project admins add labels in project settings.",
+				"A project's labels, by name. Work items take these names as labels. Project admins add labels with create_label or in project settings.",
 			inputSchema: { project: ProjectKey },
 		},
 		({ project }) =>
 			respond(async () =>
-				(await api.labels.find({ projectId: project })).map((label) => ({
-					name: label.name,
-					color: label.color,
-				})),
+				(await api.labels.find({ projectId: project })).map(labelView),
 			),
 	);
 
@@ -556,15 +573,7 @@ function createServer(api: Api, appUrl: string) {
 		},
 		({ project }) =>
 			respond(async () =>
-				(await api.cycles.find({ projectId: project })).map((cycle) => ({
-					name: cycle.name,
-					status: cycle.status,
-					startDate: cycle.startDate,
-					endDate: cycle.endDate,
-					goal: cycle.goal,
-					progress: cycle.progress,
-					velocity: cycle.velocity,
-				})),
+				(await api.cycles.find({ projectId: project })).map(cycleView),
 			),
 	);
 
@@ -609,13 +618,7 @@ function createServer(api: Api, appUrl: string) {
 		},
 		({ project }) =>
 			respond(async () =>
-				(await api.modules.find({ projectId: project })).map((module) => ({
-					name: module.name,
-					description: module.description,
-					lead: module.leadName,
-					targetDate: module.targetDate,
-					progress: module.progress,
-				})),
+				(await api.modules.find({ projectId: project })).map(moduleView),
 			),
 	);
 
@@ -1105,6 +1108,7 @@ function createServer(api: Api, appUrl: string) {
 	);
 
 	registerRelationAndLinkTools(server, api);
+	registerPlanningTools(server, api);
 
 	return server;
 }
@@ -1248,5 +1252,180 @@ function registerRelationAndLinkTools(server: McpServer, api: Api) {
 				for (const link of matching) await api.links.delete({ id: link.id });
 				return linksOf(issueId);
 			}),
+	);
+}
+
+const Day = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.describe('A day as YYYY-MM-DD, between 1970 and 2100, like "2026-11-20"');
+const NewCycleName = z.string().describe("Up to 64 characters");
+const CycleGoal = z
+	.string()
+	.describe("What the cycle should achieve, up to 500 characters");
+const NewModuleName = z
+	.string()
+	.describe("Up to 80 characters, unique in the project");
+const ModuleDescription = z.string().describe("Up to 2000 characters");
+const LeadName = AssigneeName.describe(
+	"The project member who leads the module: their display name, full name or email, as list_members gives them",
+);
+const TargetDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.describe(
+		'The day the module should be done by, as YYYY-MM-DD, like "2026-12-31"',
+	);
+
+// Creating and changing these needs project admin, like on the web, and the
+// procedures check that and validate names and dates the way the web app does.
+function registerPlanningTools(server: McpServer, api: Api) {
+	const leadId = async (project: string, name: string | null | undefined) => {
+		if (name === undefined || name === null) return name;
+		const members = await api.projectMembers.find({ projectId: project });
+		return memberNamed(members, name, project).userId;
+	};
+
+	server.registerTool(
+		"create_cycle",
+		{
+			description:
+				"Add a cycle (sprint) to a project. Needs project admin. The end date is on or after the start date, at most 366 days later, and the cycle can't overlap another cycle of the project. Returns the cycle, the same as list_cycles gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				name: NewCycleName,
+				startDate: Day,
+				endDate: Day,
+				goal: CycleGoal.optional(),
+			},
+		},
+		({ project, name, startDate, endDate, goal }) =>
+			respond(async () =>
+				cycleView(
+					await api.cycles.create({
+						projectId: project,
+						name,
+						startDate,
+						endDate,
+						goal,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		"update_cycle",
+		{
+			description:
+				"Change a project's cycle. Needs project admin. Only the fields you pass change. The dates follow the same rules as create_cycle. Returns the cycle, the same as list_cycles gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				cycle: CycleName,
+				name: NewCycleName.optional(),
+				startDate: Day.optional(),
+				endDate: Day.optional(),
+				goal: CycleGoal.nullable()
+					.optional()
+					.describe(
+						"What the cycle should achieve, up to 500 characters, or null to clear it",
+					),
+			},
+		},
+		({ project, cycle: cycleName, name, startDate, endDate, goal }) =>
+			respond(async () => {
+				const cycles = await api.cycles.find({ projectId: project });
+				const cycle = cycleNamed(cycles, cycleName, project);
+				return cycleView(
+					await api.cycles.update({
+						id: cycle.id,
+						name,
+						startDate,
+						endDate,
+						goal,
+					}),
+				);
+			}),
+	);
+
+	server.registerTool(
+		"create_module",
+		{
+			description:
+				"Add a module to a project, a larger piece of work its items group into. Needs project admin. Returns the module, the same as list_modules gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				name: NewModuleName,
+				description: ModuleDescription.optional(),
+				lead: LeadName.optional(),
+				targetDate: TargetDate.optional(),
+			},
+		},
+		({ project, name, description, lead, targetDate }) =>
+			respond(async () =>
+				moduleView(
+					await api.modules.create({
+						projectId: project,
+						name,
+						description,
+						leadId: await leadId(project, lead),
+						targetDate,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		"update_module",
+		{
+			description:
+				"Change a project's module. Needs project admin. Only the fields you pass change, and null clears the lead or target date. Returns the module, the same as list_modules gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				module: ModuleName,
+				name: NewModuleName.optional(),
+				description: ModuleDescription.optional(),
+				lead: LeadName.nullable()
+					.optional()
+					.describe(
+						"The project member who leads the module, by display name, full name or email, or null for no lead",
+					),
+				targetDate: TargetDate.nullable()
+					.optional()
+					.describe(
+						'The day the module should be done by, as YYYY-MM-DD, like "2026-12-31", or null to remove it',
+					),
+			},
+		},
+		({ project, module: moduleName, name, description, lead, targetDate }) =>
+			respond(async () => {
+				const modules = await api.modules.find({ projectId: project });
+				const module = moduleNamed(modules, moduleName, project);
+				return moduleView(
+					await api.modules.update({
+						id: module.id,
+						name,
+						description,
+						leadId: await leadId(project, lead),
+						targetDate,
+					}),
+				);
+			}),
+	);
+
+	server.registerTool(
+		"create_label",
+		{
+			description:
+				"Add a label to a project, for work items to take by name. Needs project admin. Returns the label, the same as list_labels gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				name: z.string().describe("Up to 32 characters, unique in the project"),
+				color: z.string().describe('A hex colour, like "#3b82f6"'),
+			},
+		},
+		({ project, name, color }) =>
+			respond(async () =>
+				labelView(await api.labels.create({ projectId: project, name, color })),
+			),
 	);
 }
