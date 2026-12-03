@@ -193,6 +193,8 @@ test("lists the tools an agent works with", async () => {
 	const { tools } = await agent.listTools();
 	expect(tools.map((tool) => tool.name).sort()).toEqual([
 		"add_comment",
+		"add_link",
+		"add_relation",
 		"create_project",
 		"create_work_item",
 		"create_workspace",
@@ -200,6 +202,7 @@ test("lists the tools an agent works with", async () => {
 		"list_cycle_work_items",
 		"list_cycles",
 		"list_labels",
+		"list_links",
 		"list_members",
 		"list_modules",
 		"list_my_work_items",
@@ -208,6 +211,8 @@ test("lists the tools an agent works with", async () => {
 		"list_work_items",
 		"list_workspaces",
 		"move_work_item",
+		"remove_link",
+		"remove_relation",
 		"search_work_items",
 		"update_work_item",
 		"whoami",
@@ -846,6 +851,158 @@ describe("working on an item", () => {
 			project: "PRJB",
 		});
 		expect(results.map((item: { key: string }) => item.key)).toEqual(bKeys);
+	});
+});
+
+describe("relating and linking items", () => {
+	const newItem = async (title: string) =>
+		(await value(agent, "create_work_item", { project: PROJECT, title }))
+			.key as string;
+
+	test("adds a blocks relation and a link, and get_work_item shows both", async () => {
+		const blocker = await newItem("Ship the schema");
+		const blocked = await newItem("Ship the screen");
+
+		const relations = await value(agent, "add_relation", {
+			key: blocker,
+			kind: "blocks",
+			other: blocked,
+		});
+		expect(relations).toEqual([
+			{
+				kind: "blocks",
+				key: blocked,
+				title: "Ship the screen",
+				state: "Backlog",
+			},
+		]);
+
+		const links = await value(agent, "add_link", {
+			key: blocker,
+			url: "https://example.test/spec",
+			title: "Spec",
+		});
+		expect(links).toEqual([
+			{ url: "https://example.test/spec", title: "Spec" },
+		]);
+		await value(agent, "add_link", {
+			key: blocker,
+			url: "https://example.test/design",
+		});
+
+		const item = await value(agent, "get_work_item", { key: blocker });
+		expect(item.relations).toEqual(relations);
+		expect(item.links).toEqual([
+			{ url: "https://example.test/spec", title: "Spec" },
+			{ url: "https://example.test/design", title: null },
+		]);
+		expect(await value(agent, "list_links", { key: blocker })).toEqual(
+			item.links,
+		);
+
+		const other = await value(agent, "get_work_item", { key: blocked });
+		expect(other.relations).toEqual([
+			{
+				kind: "blocked_by",
+				key: blocker,
+				title: "Ship the schema",
+				state: "Backlog",
+			},
+		]);
+		expect(other.links).toEqual([]);
+	});
+
+	test("removes a relation from either side and a link by its URL", async () => {
+		const original = await newItem("Original report");
+		const copy = await newItem("Same report again");
+		await value(agent, "add_relation", {
+			key: copy,
+			kind: "duplicates",
+			other: original,
+		});
+
+		const refused = await call(agent, "add_relation", {
+			key: original,
+			kind: "relates",
+			other: copy,
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain("already related");
+
+		expect(
+			await value(agent, "remove_relation", { key: original, other: copy }),
+		).toEqual([]);
+		expect(
+			(await value(agent, "get_work_item", { key: copy })).relations,
+		).toEqual([]);
+		const missing = await call(agent, "remove_relation", {
+			key: original,
+			other: copy,
+		});
+		expect(missing.isError).toBe(true);
+		expect(missing.text).toContain(`${original} isn't related to ${copy}`);
+
+		await value(agent, "add_link", {
+			key: original,
+			url: "https://Example.test",
+		});
+		await value(agent, "add_link", {
+			key: original,
+			url: "https://other.test/",
+		});
+		expect(
+			await value(agent, "remove_link", {
+				key: original,
+				url: "https://example.test",
+			}),
+		).toEqual([{ url: "https://other.test/", title: null }]);
+		const gone = await call(agent, "remove_link", {
+			key: original,
+			url: "https://example.test",
+		});
+		expect(gone.isError).toBe(true);
+		expect(gone.text).toContain("has no link to");
+	});
+
+	test("refuses a URL that isn't http or https, and a self relation", async () => {
+		const item = await newItem("Careful links");
+		const link = await call(agent, "add_link", {
+			key: item,
+			url: "javascript:alert(1)",
+		});
+		expect(link.isError).toBe(true);
+		expect(link.text).toContain("Enter a valid http or https link");
+		const self = await call(agent, "add_relation", {
+			key: item,
+			kind: "relates",
+			other: item,
+		});
+		expect(self.isError).toBe(true);
+		expect(self.text).toContain("can't be related to itself");
+	});
+
+	test("an item the caller can't see can't be related", async () => {
+		const item = await newItem("Wants a secret");
+		const hidden = await outsider.client.issue.create({
+			title: "Secret neighbour",
+			description: "",
+			state: (
+				await outsider.client.states.find({ projectId: HIDDEN_PROJECT })
+			)[0]?.id as string,
+			workspaceId: (
+				await outsider.client.project.find({ projectId: HIDDEN_PROJECT })
+			).workspaceId,
+			projectId: HIDDEN_PROJECT,
+		});
+		for (const [name, args] of [
+			["add_relation", { key: item, kind: "blocks", other: hidden.id }],
+			["add_link", { key: hidden.id, url: "https://example.test" }],
+			["list_links", { key: hidden.id }],
+		] as const) {
+			const result = await call(agent, name, args);
+			expect(result.isError).toBe(true);
+			expect(result.text).toMatch(/Forbidden|Not Found/);
+		}
 	});
 });
 

@@ -297,6 +297,7 @@ function createServer(api: Api, appUrl: string) {
 			cycle,
 			module,
 			children,
+			links,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -305,6 +306,7 @@ function createServer(api: Api, appUrl: string) {
 			issue.cycleId ? api.cycles.findOne({ id: issue.cycleId }) : null,
 			issue.moduleId ? api.modules.get({ id: issue.moduleId }) : null,
 			api.issues.findChildren({ issueId: issue.id }),
+			api.links.find({ issueId: issue.id }),
 		]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
 		const stateName = (id: string) =>
@@ -334,12 +336,8 @@ function createServer(api: Api, appUrl: string) {
 			createdAt: date(issue.createdAt),
 			updatedAt: date(issue.updatedAt),
 			description: issue.description,
-			relations: relations.map((relation) => ({
-				kind: relation.kind,
-				key: relation.issue.id,
-				title: relation.issue.title,
-				state: relation.issue.stateName,
-			})),
+			relations: relations.map(relationView),
+			links: links.map(linkView),
 			comments: comments.map((comment) => ({
 				author: comment.authorName,
 				createdAt: date(comment.createdAt),
@@ -786,7 +784,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items and Markdown comments, oldest comment first.",
+				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links and Markdown comments, oldest comment first.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -1067,5 +1065,149 @@ function createServer(api: Api, appUrl: string) {
 			}),
 	);
 
+	registerRelationAndLinkTools(server, api);
+
 	return server;
+}
+
+type Relation = Awaited<ReturnType<Api["issueRelations"]["find"]>>[number];
+type Link = Awaited<ReturnType<Api["links"]["find"]>>[number];
+
+const relationView = (relation: Relation) => ({
+	kind: relation.kind,
+	key: relation.issue.id,
+	title: relation.issue.title,
+	state: relation.issue.stateName,
+});
+
+const linkView = (link: Link) => ({ url: link.url, title: link.title });
+
+const RelationKind = z
+	.enum(["blocks", "blocked_by", "relates", "duplicates", "duplicated_by"])
+	.describe(
+		'How the item relates to the other one, read from the item: "blocks", "blocked_by", "relates", "duplicates" (the item is a duplicate of the other) or "duplicated_by". The other item sees the inverse.',
+	);
+const OtherKey = Key.describe(
+	'The other work item\'s key, like "ABC-12". It can be in another project of the same workspace.',
+);
+const LinkUrl = z.string().describe("An http or https URL");
+
+// The links API stores a URL the way the URL parser writes it, so a URL to
+// remove is compared in that form.
+function parsedUrl(url: string) {
+	try {
+		return new URL(url.trim()).href;
+	} catch {
+		return url.trim();
+	}
+}
+
+function registerRelationAndLinkTools(server: McpServer, api: Api) {
+	// Finding an item first follows the key of one that moved.
+	const itemKey = async (key: string) =>
+		(await api.issue.find({ issueId: key })).id;
+
+	const relationsOf = async (issueId: string) =>
+		(await api.issueRelations.find({ issueId })).map(relationView);
+
+	const linksOf = async (issueId: string) =>
+		(await api.links.find({ issueId })).map(linkView);
+
+	server.registerTool(
+		"add_relation",
+		{
+			description:
+				"Relate a work item to another one, like SMELP-3 blocks SMELP-12. Two items have at most one relation between them, so relating an already related pair fails and names the relation they have. Returns the item's relations, the same as get_work_item's.",
+			inputSchema: { key: Key, kind: RelationKind, other: OtherKey },
+		},
+		({ key, kind, other }) =>
+			respond(async () => {
+				const [issueId, relatedId] = await Promise.all([
+					itemKey(key),
+					itemKey(other),
+				]);
+				await api.issueRelations.add({ issueId, relatedId, kind });
+				return relationsOf(issueId);
+			}),
+	);
+
+	server.registerTool(
+		"remove_relation",
+		{
+			description:
+				"Remove the relation between a work item and another one, whichever way it points. Returns the item's remaining relations.",
+			inputSchema: { key: Key, other: OtherKey },
+		},
+		({ key, other }) =>
+			respond(async () => {
+				const [issueId, relatedId] = await Promise.all([
+					itemKey(key),
+					itemKey(other),
+				]);
+				const relation = (await api.issueRelations.find({ issueId })).find(
+					(candidate) => candidate.issue.id === relatedId,
+				);
+				if (!relation) {
+					throw invalid(`${issueId} isn't related to ${relatedId}`);
+				}
+				await api.issueRelations.remove({ issueId, id: relation.id });
+				return relationsOf(issueId);
+			}),
+	);
+
+	server.registerTool(
+		"list_links",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A work item's links, like a spec or a design, oldest first. A link with no title shows its URL instead.",
+			inputSchema: { key: Key },
+		},
+		({ key }) => respond(async () => linksOf(await itemKey(key))),
+	);
+
+	server.registerTool(
+		"add_link",
+		{
+			description:
+				"Add a link to a work item, like a spec or a design. Returns the item's links, oldest first.",
+			inputSchema: {
+				key: Key,
+				url: LinkUrl,
+				title: z
+					.string()
+					.max(200)
+					.optional()
+					.describe("Up to 200 characters. Leave out to show the URL instead."),
+			},
+		},
+		({ key, url, title }) =>
+			respond(async () => {
+				const issueId = await itemKey(key);
+				await api.links.create({ issueId, url, title });
+				return linksOf(issueId);
+			}),
+	);
+
+	server.registerTool(
+		"remove_link",
+		{
+			description:
+				"Remove a link from a work item by its URL, as list_links gives it. If the item has that URL more than once, every one goes. Returns the item's remaining links.",
+			inputSchema: { key: Key, url: LinkUrl },
+		},
+		({ key, url }) =>
+			respond(async () => {
+				const issueId = await itemKey(key);
+				const target = parsedUrl(url);
+				const matching = (await api.links.find({ issueId })).filter(
+					(link) => link.url === target || link.url === url,
+				);
+				if (matching.length === 0) {
+					throw invalid(`${issueId} has no link to ${url}`);
+				}
+				for (const link of matching) await api.links.delete({ id: link.id });
+				return linksOf(issueId);
+			}),
+	);
 }
