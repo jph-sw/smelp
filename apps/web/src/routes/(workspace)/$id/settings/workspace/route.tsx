@@ -72,7 +72,7 @@ function RouteComponent() {
 							className={settingsNavLinkClassName}
 						>
 							<HugeiconsIcon icon={FileImportIcon} className="size-3.5" />
-							Import from Jira
+							Import
 						</Link>
 					</SettingsNavGroup>
 				)}

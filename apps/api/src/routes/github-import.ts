@@ -87,7 +87,8 @@ export const fetchGithubImport = base
 		);
 
 		const abort = new AbortController();
-		let latest: GithubProgress | null = null;
+		// Set from the progress callback, which TypeScript can't follow.
+		let latest = null as GithubProgress | null;
 		let wake: (() => void) | null = null;
 		let finished = false;
 		const job = fetchGithubRepo({
@@ -99,11 +100,9 @@ export const fetchGithubImport = base
 				wake?.();
 			},
 		});
+		// Its failure is read below, after the last progress went out.
 		job
-			.then(
-				() => undefined,
-				() => undefined,
-			)
+			.catch(() => undefined)
 			.finally(() => {
 				finished = true;
 				wake?.();
@@ -117,7 +116,7 @@ export const fetchGithubImport = base
 					});
 					wake = null;
 				}
-				const progress: GithubProgress | null = latest;
+				const progress = latest;
 				latest = null;
 				if (progress) yield { type: "progress" as const, progress };
 			}
