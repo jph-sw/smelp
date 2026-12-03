@@ -120,6 +120,8 @@ export const updateIssue = (input: {
 	state?: string;
 	title?: string;
 	description?: string;
+	// The description the edit started from: the save is refused if it changed.
+	baseDescription?: string;
 	type?: IssueType;
 	priority?: IssuePriority;
 	assignee?: string | null;

@@ -10,7 +10,10 @@ const auth = new Auth();
 const WORKSPACE = "description_conflict_tests";
 const PROJECT = "DCF";
 
-let client: ReturnType<typeof createRouterClient<typeof router>>;
+const clientFor = (headers: Headers) =>
+	createRouterClient(router, { context: { headers, ip: "198.51.100.9" } });
+
+let client: ReturnType<typeof clientFor>;
 let stateId: string;
 
 beforeAll(async () => {
@@ -20,14 +23,9 @@ beforeAll(async () => {
 		"description-conflict",
 		"correct-horse-battery",
 	);
-	client = createRouterClient(router, {
-		context: {
-			headers: new Headers({
-				cookie: `auth_session=${session.authSessionToken}`,
-			}),
-			ip: "198.51.100.9",
-		},
-	});
+	client = clientFor(
+		new Headers({ cookie: `auth_session=${session.authSessionToken}` }),
+	);
 	await client.workspace.create({ name: "Description conflict tests" });
 	await client.project.create({
 		id: PROJECT,
