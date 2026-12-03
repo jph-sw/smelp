@@ -24,6 +24,7 @@ const START = Date.UTC(2026, 11, 3, 10, 0, 0);
 // Just enough of S3 for Bun's client, path style. Set TEST_S3_ENDPOINT and
 // friends to run the same tests against a real service such as MinIO.
 const objects = new Map<string, Uint8Array>();
+const uploads = new Map<string, Uint8Array[]>();
 const FAKE_BUCKET = "backups";
 const escapeXml = (text: string) =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -40,6 +41,35 @@ const fake = Bun.serve({
 			);
 		}
 		const key = decodeURIComponent(rest.join("/"));
+		// Bun switches to a multipart upload for files over 5 MB.
+		const uploadId = url.searchParams.get("uploadId");
+		if (request.method === "POST" && url.searchParams.has("uploads")) {
+			const id = crypto.randomUUID();
+			uploads.set(id, []);
+			return new Response(
+				`<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>${bucket}</Bucket><Key>${escapeXml(key)}</Key><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`,
+			);
+		}
+		if (request.method === "PUT" && uploadId) {
+			const parts = uploads.get(uploadId) ?? [];
+			parts[Number(url.searchParams.get("partNumber")) - 1] = new Uint8Array(
+				await request.arrayBuffer(),
+			);
+			uploads.set(uploadId, parts);
+			return new Response("", { headers: { etag: '"part"' } });
+		}
+		if (request.method === "POST" && uploadId) {
+			const parts = uploads.get(uploadId) ?? [];
+			uploads.delete(uploadId);
+			objects.set(key, new Uint8Array(await new Blob(parts).arrayBuffer()));
+			return new Response(
+				`<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><Bucket>${bucket}</Bucket><Key>${escapeXml(key)}</Key><ETag>"etag"</ETag></CompleteMultipartUploadResult>`,
+			);
+		}
+		if (request.method === "DELETE" && uploadId) {
+			uploads.delete(uploadId);
+			return new Response(null, { status: 204 });
+		}
 		if (request.method === "PUT") {
 			objects.set(key, new Uint8Array(await request.arrayBuffer()));
 			return new Response("", { headers: { etag: '"etag"' } });
@@ -193,6 +223,29 @@ describe("copying backups to S3-compatible storage", () => {
 		expect(
 			(await remote()).filter((name) => name.startsWith(first.file ?? "")),
 		).toEqual([]);
+	});
+
+	test("a backup and attachments over 5 MB upload in parts and arrive whole", async () => {
+		const name = "smelp-large.sqlite";
+		const database = crypto.getRandomValues(new Uint8Array(6_000_000));
+		const attachment = "1d6f1c1e-8f7a-4b8e-9a3c-6b2d5e4f3a21";
+		mkdirSync(attachmentsOf(path.join(directory, name)), { recursive: true });
+		writeFileSync(path.join(directory, name), database);
+		writeFileSync(
+			path.join(attachmentsOf(path.join(directory, name)), attachment),
+			database,
+		);
+
+		expect((await copyBackupOffsite(name))?.ok).toBe(true);
+		const copy = await bucket.file(storage.prefix + name).bytes();
+		expect(Buffer.from(copy).equals(Buffer.from(database))).toBe(true);
+		const tar = await bucket
+			.file(`${storage.prefix}${name}.attachments.tar`)
+			.bytes();
+		// One header, the file padded to 512 bytes, and two empty blocks.
+		expect(tar.length).toBe(
+			512 + Math.ceil(database.length / 512) * 512 + 1024,
+		);
 	});
 
 	test("backups taken by hand upload and are never pruned", async () => {
