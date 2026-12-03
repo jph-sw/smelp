@@ -8,6 +8,7 @@ A member finds work items by key, title, description or comment text across ever
 - `search-recent`: with an empty box, the dropdown lists the last ten items opened in this workspace under `Recent`, newest first. The list is kept per person in this browser. Deleted or unreadable items drop out.
 - `search-match`: a matching query lists results as options with the title, key, project and state. The key comes first, then title matches, then the rest by relevance.
 - `search-full-text`: a word found only in a description or comment lists the item with a third line, `Description: …` or `Comment: …`, holding a short snippet without Markdown. Each word typed also matches longer words it starts.
+- `search-filters`: the query can hold filters, alone or with text: `assignee:me|none|<name or email>`, `label:<name>`, `state:<name>` (quote names with spaces), `type:`, `priority:`, `project:<KEY>`, `is:open` and `is:overdue` (by the viewer's own day). The same filter twice matches either value. Typing two letters of a filter, or its colon, lists completions under `Filters` (assignee, type, priority, project and is values; labels and states are typed out). Choosing one completes the last word and keeps the dropdown open. A filter the server can't use, like `type:feature` or an unknown label, shows the server's message in the dropdown instead of results. MCP `search_work_items` takes the same syntax.
 - `search-empty`: a query with no matches shows `No work items match “<query>”.`
 - `search-open`: choosing a result (click, or ArrowDown then Enter) opens the work item and clears the bar.
 - `search-shortcut`: pressing `/` anywhere outside a text field focuses the header bar without typing the slash. The bar shows a `/` hint while unfocused, from `md` width up.
@@ -26,10 +27,11 @@ Preconditions:
 
 Steps:
 
-- **Open.** On `/verify_team`, find `getByRole("banner").getByRole("combobox", { name: "Search work items" })`. Fill it with `s`. The dropdown shows `Type at least two characters, or an ID like WEB-12.`
+- **Open.** On `/verify_team`, find `getByRole("banner").getByRole("combobox", { name: "Search work items" })`. Fill it with `s`. The dropdown shows `Type at least two characters, an ID like WEB-12, or a filter like assignee:me.`
 - **Match.** Fill it with `seeded`. The listbox contains `option "Backlog Seeded work item VER-1 in Verification, Backlog"`.
 - **Key match.** Fill it with `VER-1`. The same option appears.
 - **Full text.** Post a comment on `VER-1` holding a made-up word, then search for it. The option for `VER-1` has a line starting `Comment: ` with the comment's words. `journeys/search-full-text.mjs` drives this.
+- **Filters.** `journeys/search-filters.mjs` assigns `VER-1` to vera with a past due date, adds an overdue unassigned item, builds `assignee:me is:overdue` from the suggestions (click and ArrowDown+Enter), checks only `VER-1` is listed, then checks the messages for `label:nope` and `type:feature`.
 - **No match.** Fill it with `volcano`. There are no options, and the dropdown shows `No work items match “volcano”.`
 - **Open result.** Press ArrowDown, then Enter, or click the option. The URL becomes `/verify_team/browse/VER-1`, the detail page shows `textbox "Title"` holding `Seeded work item`, and the bar is empty.
 - **Recent.** Open two work items, then press `/`. The listbox has a `Recent` group with the last opened item first. ArrowDown to an option and press Enter to open it. Focus leaves the bar, so the next `/` opens the list again. Typing replaces the group with results, and clearing the box brings it back.
@@ -43,5 +45,6 @@ Steps:
 - The header bar is a `combobox`. The board's box is a `searchbox` with the same name. Scope to `banner` or `main`.
 - Playwright types with a US layout. To check a German QWERTZ slash (Shift+7), dispatch `keydown` with `key: "/"`, `code: "Digit7"`, `shiftKey: true` on the focused element. It should focus the bar, and US `Shift+Slash` (a `?`) should not.
 - The `kbd` hint's text wraps `/` in bidi isolation marks (U+2066, U+2069). Strip them before comparing.
+- A refused filter logs a 400 in the console. That's the expected answer, not a failure.
 - Results update after a debounce. Wait for an option or the empty text, not a fixed sleep.
 - Archived projects are left out of search. To verify archiving, check that their items disappear.
