@@ -71,6 +71,20 @@ export type DomainEvent =
 				newName: string | null;
 			}
 	  >
+	// A project's GitHub rule moved the item when a pull request opened or
+	// merged, so no smelp user did it. githubLogin names who did on GitHub.
+	| Event<
+			"issue.status_changed",
+			IssueRef & {
+				field: "status";
+				oldValue: string;
+				newValue: string;
+				oldName: string | null;
+				newName: string | null;
+				githubLogin: string | null;
+			},
+			null
+	  >
 	| Event<
 			"issue.assigned",
 			IssueRef & {

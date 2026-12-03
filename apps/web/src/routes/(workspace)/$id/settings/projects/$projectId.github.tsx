@@ -10,17 +10,26 @@ import { CopyLink } from "#/components/copy-link";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/components/ui/select";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	connectGithubRepo,
 	disconnectGithubRepo,
 	githubRepoQueryOptions,
 	regenerateGithubSecret,
+	updateGithubStateRules,
 } from "#/lib/data/github";
 import {
 	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
+import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 
 export const Route = createFileRoute(
@@ -39,6 +48,7 @@ export const Route = createFileRoute(
 			await Promise.all([
 				ensureProjectAccessData(queryClient, projectId),
 				repo(),
+				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
 			]);
 			return;
 		}
@@ -46,7 +56,12 @@ export const Route = createFileRoute(
 		const role = members.find(
 			(member) => member.userId === viewer.user?.id,
 		)?.role;
-		if (role === "admin") await repo();
+		if (role === "admin") {
+			await Promise.all([
+				repo(),
+				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
+			]);
+		}
 	},
 });
 
@@ -202,6 +217,12 @@ function GithubConnection({
 					</p>
 				)}
 			</div>
+			<StateRules
+				projectId={projectId}
+				openedStateId={connection.openedStateId}
+				mergedStateId={connection.mergedStateId}
+				readOnly={readOnly}
+			/>
 			{!readOnly && (
 				<div className="flex flex-wrap gap-2">
 					<ConfirmButton
@@ -222,6 +243,91 @@ function GithubConnection({
 					/>
 				</div>
 			)}
+		</div>
+	);
+}
+
+// Select needs a value for "no rule", and state ids never clash with it.
+const NO_RULE = "none";
+
+function StateRules({
+	projectId,
+	openedStateId,
+	mergedStateId,
+	readOnly,
+}: {
+	projectId: string;
+	openedStateId: string | null;
+	mergedStateId: string | null;
+	readOnly: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const { data: states } = useSuspenseQuery(statesQueryOptions({ projectId }));
+	const items = [
+		{ label: "Don't move it", value: NO_RULE },
+		...states.map((state) => ({ label: state.name, value: state.id })),
+	];
+
+	const save = useMutation({
+		mutationFn: updateGithubStateRules,
+		onSuccess: (connection) =>
+			queryClient.setQueryData(
+				githubRepoQueryOptions({ projectId }).queryKey,
+				connection,
+			),
+		onError: (e) => toastError(e, "Couldn't save the rule."),
+	});
+
+	const rules = [
+		{
+			label: "When a pull request that mentions an item opens",
+			hint: "Moves items that haven't started yet.",
+			value: openedStateId,
+			change: (id: string | null) =>
+				save.mutate({ projectId, openedStateId: id, mergedStateId }),
+		},
+		{
+			label: "When a pull request merges",
+			hint: `Moves the items it closes, like "Fixes ${projectId}-1", unless they're already complete.`,
+			value: mergedStateId,
+			change: (id: string | null) =>
+				save.mutate({ projectId, openedStateId, mergedStateId: id }),
+		},
+	];
+
+	return (
+		<div className="flex flex-col gap-3">
+			<h2 className="text-sm font-medium">Move work items</h2>
+			{rules.map((rule) => (
+				<div
+					key={rule.label}
+					className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+				>
+					<div className="space-y-0.5">
+						<p className="text-sm">{rule.label}</p>
+						<p className="text-xs text-muted-foreground">{rule.hint}</p>
+					</div>
+					<Select
+						items={items}
+						value={rule.value ?? NO_RULE}
+						disabled={readOnly || save.isPending}
+						onValueChange={(value) =>
+							value && rule.change(value === NO_RULE ? null : value)
+						}
+					>
+						<SelectTrigger aria-label={rule.label} className="sm:w-48">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{items.map((item) => (
+								<SelectItem key={item.value} value={item.value}>
+									{item.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			))}
 		</div>
 	);
 }

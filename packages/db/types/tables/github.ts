@@ -6,6 +6,10 @@ export type project_github_repo = {
 	secret: string;
 	createdBy: string | null;
 	createdAt: number;
+	/** Where a pull request that mentions an item moves it when it opens. */
+	openedStateId: string | null;
+	/** Where a merged pull request moves the items it closes. */
+	mergedStateId: string | null;
 };
 
 export type PullRequestState = "open" | "merged" | "closed";

@@ -21,3 +21,9 @@ export const regenerateGithubSecret = (input: { projectId: string }) =>
 
 export const disconnectGithubRepo = (input: { projectId: string }) =>
 	orpc.githubRepo.disconnect(input);
+
+export const updateGithubStateRules = (input: {
+	projectId: string;
+	openedStateId: string | null;
+	mergedStateId: string | null;
+}) => orpc.githubRepo.updateStateRules(input);

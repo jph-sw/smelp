@@ -69,6 +69,7 @@ import {
 	findGithubRefs,
 	findGithubRepo,
 	regenerateGithubSecret,
+	updateGithubStateRules,
 } from "./routes/github";
 import {
 	createPasswordReset,
@@ -292,6 +293,7 @@ export const router = {
 		find: findGithubRepo,
 		connect: connectGithubRepo,
 		regenerateSecret: regenerateGithubSecret,
+		updateStateRules: updateGithubStateRules,
 		disconnect: disconnectGithubRepo,
 	},
 	githubRefs: {

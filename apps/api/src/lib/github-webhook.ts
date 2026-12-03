@@ -1,6 +1,8 @@
 import { DB, type tables } from "@smelp/db";
 import { type DomainEvent, eventBus } from "@smelp/events";
+import { freezeCompleted } from "./cycle-snapshot";
 import {
+	closingKeys,
 	type Delivery,
 	type GithubRef,
 	issueKeys,
@@ -83,15 +85,25 @@ async function unlinkPullRequest(
 	return events;
 }
 
+type Connection = Pick<
+	tables["project_github_repo"],
+	"projectId" | "repo" | "secret" | "openedStateId" | "mergedStateId"
+>;
+
+// Which state rule a pull request's milestone asks for on one item.
+type Move = { issue: LinkedIssue; rule: "opened" | "merged" };
+
 // Each ref is stored once per item it names, so a redelivery or an edited pull
-// request updates the row instead of adding one.
+// request updates the row instead of adding one. Returns the moves the pull
+// requests' milestones ask for.
 async function linkRefs(projectId: string, delivery: Delivery) {
 	const keysByRef = delivery.refs.map((ref) => issueKeys(ref.text, projectId));
 	const keys = [...new Set(keysByRef.flat())];
+	const moves: Move[] = [];
 	const hasPullRequest = delivery.refs.some(
 		(ref) => ref.kind === "pull_request",
 	);
-	if (keys.length === 0 && !hasPullRequest) return;
+	if (keys.length === 0 && !hasPullRequest) return moves;
 
 	const issueById = new Map<string, LinkedIssue>();
 	for (let start = 0; start < keys.length; start += KEYS_PER_QUERY) {
@@ -146,6 +158,15 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 				`;
 
 				for (const milestone of pullRequestMilestones(ref, existing?.state)) {
+					if (milestone === "linked" && ref.state === "open") {
+						moves.push({ issue, rule: "opened" });
+					}
+					if (
+						milestone === "merged" &&
+						closingKeys(ref.text, projectId).includes(issue.id)
+					) {
+						moves.push({ issue, rule: "merged" });
+					}
 					events.push({
 						type:
 							milestone === "linked"
@@ -169,6 +190,77 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 		}
 	});
 	for (const event of events) eventBus.emit(event);
+	return moves;
+}
+
+type ItemState = Pick<tables["issue"], "state" | "cycleId"> & {
+	group: tables["state"]["group"] | null;
+};
+
+// An opened pull request only starts items nobody has started, and a merge
+// leaves items that are already complete alone, so a rule never moves an item
+// back.
+const ruleApplies = (rule: Move["rule"], group: string | null) =>
+	rule === "opened"
+		? group === "backlog" || group === "unstarted"
+		: group !== "completed";
+
+async function moveByRules(
+	connection: Connection,
+	moves: Move[],
+	githubLogin: string | null,
+) {
+	for (const { issue, rule } of moves) {
+		const target =
+			rule === "opened" ? connection.openedStateId : connection.mergedStateId;
+		if (target === null) continue;
+
+		const moved = await sql.begin("IMMEDIATE", async (tx) => {
+			const current = (
+				await tx`
+				SELECT i.state, i.cycleId, s."group" AS "group"
+				FROM issue i LEFT JOIN state s ON s.id = i.state
+				WHERE i.id = ${issue.id}
+			`
+			)[0] as ItemState | undefined;
+			const next = (
+				await tx`
+				SELECT id, name FROM state
+				WHERE id = ${target} AND projectId = ${issue.projectId}
+			`
+			)[0] as Pick<tables["state"], "id" | "name"> | undefined;
+			if (!current || !next || current.state === next.id) return null;
+			if (!ruleApplies(rule, current.group)) return null;
+
+			await freezeCompleted(tx, [current.cycleId]);
+			await tx`
+				UPDATE issue SET state = ${next.id}, updatedAt = ${Date.now()}, updatedBy = NULL
+				WHERE id = ${issue.id}
+			`;
+			const old = (
+				await tx`SELECT name FROM state WHERE id = ${current.state}`
+			)[0] as Pick<tables["state"], "name"> | undefined;
+			return { from: current.state, fromName: old?.name ?? null, to: next };
+		});
+		if (!moved) continue;
+
+		eventBus.emit({
+			type: "issue.status_changed",
+			entityId: issue.id,
+			workspaceId: issue.workspaceId,
+			actorId: null,
+			payload: {
+				projectId: issue.projectId,
+				title: issue.title,
+				field: "status",
+				oldValue: moved.from,
+				newValue: moved.to.id,
+				oldName: moved.fromName,
+				newName: moved.to.name,
+				githubLogin,
+			},
+		});
+	}
 }
 
 /** POST /api/github/webhook/:connectionId, which a project's GitHub webhook calls. */
@@ -187,14 +279,12 @@ export async function githubWebhookResponse(
 
 	const connection = (
 		await sql`
-		SELECT c.projectId, c.repo, c.secret, p.archivedAt
+		SELECT c.projectId, c.repo, c.secret, c.openedStateId, c.mergedStateId,
+			p.archivedAt
 		FROM project_github_repo c JOIN project p ON p.id = c.projectId
 		WHERE c.id = ${connectionId}
 	`
-	)[0] as
-		| (Pick<tables["project_github_repo"], "projectId" | "repo" | "secret"> &
-				Pick<tables["project"], "archivedAt">)
-		| undefined;
+	)[0] as (Connection & Pick<tables["project"], "archivedAt">) | undefined;
 	if (!connection) return reply(404, "Not found");
 
 	const signature = request.headers.get("x-hub-signature-256");
@@ -230,6 +320,7 @@ export async function githubWebhookResponse(
 		return reply(200, "Ignored: the project is archived");
 	}
 
-	await linkRefs(connection.projectId, delivery);
+	const moves = await linkRefs(connection.projectId, delivery);
+	await moveByRules(connection, moves, delivery.sender);
 	return reply(200, "OK");
 }

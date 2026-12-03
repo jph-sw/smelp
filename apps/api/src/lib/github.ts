@@ -226,3 +226,20 @@ export function pullRequestMilestones(
 	}
 	return milestones;
 }
+
+/**
+ * The keys of issueKeys that a closing keyword names, the way GitHub closes
+ * issues: "Fixes GHB-12", "closes: GHB-3", or a Markdown link like
+ * "Resolves [GHB-7](…)". A bare mention, or "Part of GHB-7", doesn't close.
+ */
+export function closingKeys(text: string, projectId: string) {
+	const pattern = new RegExp(
+		`(?<![A-Za-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\\s+\\[?${escapeRegExp(projectId)}-(\\d+)(?![A-Za-z0-9])`,
+		"gi",
+	);
+	const keys = Array.from(
+		text.matchAll(pattern),
+		(match) => `${projectId}-${match[1]}`,
+	);
+	return [...new Set(keys)];
+}
