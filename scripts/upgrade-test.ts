@@ -239,10 +239,20 @@ try {
 	console.log(
 		hasApiTokens ? "  + API token" : "  - no API tokens in this version",
 	);
-	// Before per-kind preferences, email was one switch for everything.
-	const emailOn = await rpc("auth/updateNotificationPreferences", {
-		emailNotifications: true,
-	});
+	// Before per-kind preferences, email was one switch for everything. A version
+	// with per-kind preferences ignores that switch, so turn email on per kind.
+	const perKind = (await rpc("auth/notificationPreferences")).status === 200;
+	const emailOn = await rpc(
+		"auth/updateNotificationPreferences",
+		perKind
+			? Object.fromEntries(
+					["assigned", "comment", "mention", "status_changed"].map((kind) => [
+						kind,
+						{ email: true },
+					]),
+				)
+			: { emailNotifications: true },
+	);
 	const choseEmail = emailOn.status === 200;
 	console.log(
 		choseEmail
