@@ -184,7 +184,11 @@ export type DomainEvent =
 	| Event<"auth.signin", { sessionId: string; username: string }>
 	| Event<"auth.signup", { sessionId: string; username: string }>
 	| Event<"workspace.created", { name: string }>
-	| Event<"workspace.deleted", { name: string }>
+	| Event<
+			"workspace.deleted",
+			// Who belonged to it, since that can't be checked once it's gone.
+			{ name: string; memberIds: string[] }
+	  >
 	| Event<
 			"project.created",
 			{

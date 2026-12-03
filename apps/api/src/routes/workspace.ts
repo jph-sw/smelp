@@ -93,7 +93,10 @@ export const deleteWorkspace = base
 		);
 		// Read inside the transaction, so a project or upload created meanwhile
 		// can't leave its space or file behind.
-		const files = await sql.begin("IMMEDIATE", async (tx) => {
+		const { members, files } = await sql.begin("IMMEDIATE", async (tx) => {
+			const members = (await tx`
+				SELECT userId FROM auth_space_member WHERE spaceId = ${workspace.spaceId}
+			`) as Pick<tables["auth_space_member"], "userId">[];
 			const projects = (await tx`
 				SELECT spaceId FROM project WHERE workspaceId = ${workspace.id}
 			`) as Pick<tables["project"], "spaceId">[];
@@ -106,7 +109,7 @@ export const deleteWorkspace = base
 			// deleting the workspace's space cascades to workspace, activity_logs,
 			// auth_space_member, and auth_space_invite
 			await tx`DELETE FROM auth_space WHERE id = ${workspace.spaceId}`;
-			return files;
+			return { members, files };
 		});
 		await removeAttachmentFiles(files);
 
@@ -117,6 +120,7 @@ export const deleteWorkspace = base
 			entityId: "",
 			payload: {
 				name: workspace.name,
+				memberIds: members.map((member) => member.userId),
 			},
 		});
 

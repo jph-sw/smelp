@@ -1,15 +1,29 @@
+import { Auth } from "@smelp/auth";
+import { DB, type tables } from "@smelp/db";
 import { type DomainEvent, eventBus } from "@smelp/events";
-import { readableProjectIds, resolveViewer } from "./access";
+import { readableProjectIds, resolveViewer, workspaceAccess } from "./access";
 import { notificationsIdle } from "./notifications";
+
+const sql = new DB().sqlite;
+const auth = new Auth();
 
 /** What changed, without the change itself: the web app refetches what it shows. */
 export type LiveEvent = {
 	kind: DomainEvent["type"];
 	workspaceId: string;
-	projectId: string;
+	/** Null for a change to the workspace itself, like its members. */
+	projectId: string | null;
 	/** Work item keys whose own pages show the change, like "ABC-12". */
 	itemIds: string[];
 };
+
+/** Who may hear of an event. */
+type Audience =
+	| { kind: "project"; projectId: string }
+	// Members of the workspace, plus anyone named, like a member just removed.
+	| { kind: "workspace"; alsoUserIds: string[] }
+	// What's gone can't be checked, so its event names who could see it.
+	| { kind: "users"; userIds: string[] };
 
 type Stream = {
 	userId: string;
@@ -25,29 +39,100 @@ const STREAMS_PER_USER = 20;
 const streams = new Set<Stream>();
 const encoder = new TextEncoder();
 
-// Only changes inside a project are sent, because project access decides who may hear of them.
 export function liveEventOf(event: DomainEvent): LiveEvent | null {
+	return liveDeliveryOf(event)?.event ?? null;
+}
+
+function liveDeliveryOf(
+	event: DomainEvent,
+): { event: LiveEvent; audience: Audience } | null {
+	const workspaceWide = (audience: Audience) => ({
+		event: {
+			kind: event.type,
+			workspaceId: event.workspaceId,
+			projectId: null,
+			itemIds: [],
+		},
+		audience,
+	});
+	switch (event.type) {
+		case "workspace.member_invited":
+		case "workspace.member_joined":
+		case "workspace.member_role_changed":
+			return workspaceWide({ kind: "workspace", alsoUserIds: [] });
+		// The removed member hears of it too, so their own list of workspaces refreshes.
+		case "workspace.member_removed":
+			return workspaceWide({
+				kind: "workspace",
+				alsoUserIds: [event.payload.userId],
+			});
+		case "workspace.deleted":
+			return workspaceWide({
+				kind: "users",
+				userIds: event.payload.memberIds,
+			});
+		case "project.deleted":
+			return {
+				event: {
+					kind: event.type,
+					workspaceId: event.workspaceId,
+					projectId: event.payload.projectId,
+					itemIds: [],
+				},
+				audience: { kind: "users", userIds: event.payload.memberIds },
+			};
+	}
 	const payload = event.payload as {
 		projectId?: unknown;
 		issueId?: unknown;
 		relatedId?: unknown;
 	};
+	// Other events outside a project, like a sign-in, aren't for anyone else to hear.
 	if (typeof payload.projectId !== "string") return null;
 	const itemIds: string[] = [];
 	if (event.type.startsWith("issue.")) itemIds.push(event.entityId);
 	if (typeof payload.issueId === "string") itemIds.push(payload.issueId);
 	if (typeof payload.relatedId === "string") itemIds.push(payload.relatedId);
 	return {
-		kind: event.type,
-		workspaceId: event.workspaceId,
-		projectId: payload.projectId,
-		itemIds,
+		event: {
+			kind: event.type,
+			workspaceId: event.workspaceId,
+			projectId: payload.projectId,
+			itemIds,
+		},
+		audience: { kind: "project", projectId: payload.projectId },
 	};
+}
+
+async function hears(
+	userId: string,
+	audience: Audience,
+	workspace: () => Promise<tables["workspace"] | undefined>,
+) {
+	switch (audience.kind) {
+		case "project":
+			return (
+				await readableProjectIds({ kind: "user", userId }, [audience.projectId])
+			).has(audience.projectId);
+		case "workspace": {
+			if (audience.alsoUserIds.includes(userId)) return true;
+			const found = await workspace();
+			if (!found) return false;
+			// Visitors to a public workspace see its boards, not who belongs to it.
+			const access = await workspaceAccess({ kind: "user", userId }, found);
+			return access.kind === "member" || access.kind === "instanceAdmin";
+		}
+		case "users":
+			return (
+				audience.userIds.includes(userId) ||
+				(await auth.isInstanceAdmin(userId))
+			);
+	}
 }
 
 // Access is checked for every event, so someone removed from a project hears
 // nothing more about it from then on.
-async function deliver(event: LiveEvent) {
+async function deliver(event: LiveEvent, audience: Audience) {
 	const byUser = new Map<string, Stream[]>();
 	for (const stream of streams) {
 		if (stream.workspaceId && stream.workspaceId !== event.workspaceId) {
@@ -55,12 +140,16 @@ async function deliver(event: LiveEvent) {
 		}
 		byUser.set(stream.userId, [...(byUser.get(stream.userId) ?? []), stream]);
 	}
+	let found: Promise<tables["workspace"] | undefined> | undefined;
+	const workspace = () => {
+		found ??= sql`SELECT * FROM workspace WHERE id = ${event.workspaceId}`.then(
+			(rows) => (rows as tables["workspace"][])[0],
+		);
+		return found;
+	};
 	await Promise.all(
 		[...byUser].map(async ([userId, userStreams]) => {
-			const readable = await readableProjectIds({ kind: "user", userId }, [
-				event.projectId,
-			]);
-			if (!readable.has(event.projectId)) return;
+			if (!(await hears(userId, audience, workspace))) return;
 			for (const stream of userStreams) stream.send(event);
 		}),
 	);
@@ -68,20 +157,24 @@ async function deliver(event: LiveEvent) {
 
 eventBus.onAny(async (event) => {
 	if (streams.size === 0) return;
-	const live = liveEventOf(event);
-	if (!live) return;
+	const delivery = liveDeliveryOf(event);
+	if (!delivery) return;
 	// Waits for the other listeners of this event to start, then for the inbox
 	// rows they write, so a refetch prompted by this event finds them.
 	await Promise.resolve();
 	await notificationsIdle();
-	await deliver(live);
+	await deliver(delivery.event, delivery.audience);
 	// A moved item also leaves its old project's board, and its old key's page.
 	if (event.type === "issue.moved") {
-		await deliver({
-			...live,
-			projectId: event.payload.oldProjectId,
-			itemIds: [event.payload.oldValue],
-		});
+		const oldProjectId = event.payload.oldProjectId;
+		await deliver(
+			{
+				...delivery.event,
+				projectId: oldProjectId,
+				itemIds: [event.payload.oldValue],
+			},
+			{ kind: "project", projectId: oldProjectId },
+		);
 	}
 });
 
@@ -90,7 +183,8 @@ export function openLiveStreamCount() {
 }
 
 /**
- * A Server-Sent Events stream of what changes in the projects the caller can read.
+ * A Server-Sent Events stream of what changes in the projects the caller can read,
+ * and in the membership of the workspaces they belong to.
  * `?workspace=<id>` narrows it to one workspace.
  */
 export async function liveResponse(request: Request): Promise<Response> {

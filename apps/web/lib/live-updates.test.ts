@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LiveEvent } from "@smelp/api";
 import { QueryClient } from "@tanstack/react-query";
-import { isAffected, startLiveUpdates } from "./live-updates";
+import { forgetDeleted, isAffected, startLiveUpdates } from "./live-updates";
 
 const moved: LiveEvent = {
 	kind: "issue.status_changed",
@@ -30,6 +30,90 @@ test("leaves other projects, other items and the account alone", () => {
 	expect(affected(["api-tokens"])).toBe(false);
 	// A key's first part names the query, not a project.
 	expect(affected(["ABC"])).toBe(false);
+});
+
+test("refreshes the workspace's people after a member change", () => {
+	const removed: LiveEvent = {
+		kind: "workspace.member_removed",
+		workspaceId: "w1",
+		projectId: null,
+		itemIds: [],
+	};
+	const affected = (key: unknown[]) => isAffected(key, [removed]);
+	expect(affected(["workspace-members", "w1"])).toBe(true);
+	expect(affected(["workspace-invites", "w1"])).toBe(true);
+	expect(affected(["project-members", "ABC"])).toBe(true);
+	expect(affected(["projects", "w1"])).toBe(true);
+	expect(affected(["workspaces"])).toBe(true);
+	expect(affected(["workspace-members", "w2"])).toBe(false);
+	expect(affected(["issues", "ABC"])).toBe(false);
+});
+
+test("refreshes a deleted project's board and the projects list", () => {
+	const deleted: LiveEvent = {
+		kind: "project.deleted",
+		workspaceId: "w1",
+		projectId: "ABC",
+		itemIds: [],
+	};
+	const affected = (key: unknown[]) => isAffected(key, [deleted]);
+	expect(affected(["issues", "ABC"])).toBe(true);
+	expect(affected(["project", "ABC"])).toBe(true);
+	expect(affected(["projects", "w1"])).toBe(true);
+	expect(affected(["workspace-members", "w1"])).toBe(false);
+});
+
+test("forgets what's cached for a deleted project, so its pages show it's gone", async () => {
+	const queryClient = new QueryClient();
+	for (const key of [
+		["project", "ABC"],
+		["issues", "ABC"],
+		["issue", "ABC-12"],
+		["issues", "ABCD"],
+		["issue", "ABCD-1"],
+		["projects", "w1"],
+	]) {
+		queryClient.setQueryData(key, "cached");
+	}
+	forgetDeleted(queryClient, [
+		{
+			kind: "project.deleted",
+			workspaceId: "w1",
+			projectId: "ABC",
+			itemIds: [],
+		},
+	]);
+	const cached = (key: unknown[]) =>
+		queryClient.getQueryData(key) !== undefined;
+	expect(cached(["project", "ABC"])).toBe(false);
+	expect(cached(["issues", "ABC"])).toBe(false);
+	expect(cached(["issue", "ABC-12"])).toBe(false);
+	expect(cached(["issues", "ABCD"])).toBe(true);
+	expect(cached(["issue", "ABCD-1"])).toBe(true);
+	expect(cached(["projects", "w1"])).toBe(true);
+});
+
+test("forgets a deleted workspace and its projects", async () => {
+	const queryClient = new QueryClient();
+	queryClient.setQueryData(["projects", "w1"], [{ id: "ABC" }]);
+	queryClient.setQueryData(["workspace-members", "w1"], "cached");
+	queryClient.setQueryData(["issue", "ABC-1"], "cached");
+	queryClient.setQueryData(["workspace-members", "w2"], "cached");
+	forgetDeleted(queryClient, [
+		{
+			kind: "workspace.deleted",
+			workspaceId: "w1",
+			projectId: null,
+			itemIds: [],
+		},
+	]);
+	await Bun.sleep(0);
+	const cached = (key: unknown[]) =>
+		queryClient.getQueryData(key) !== undefined;
+	expect(cached(["projects", "w1"])).toBe(false);
+	expect(cached(["workspace-members", "w1"])).toBe(false);
+	expect(cached(["issue", "ABC-1"])).toBe(false);
+	expect(cached(["workspace-members", "w2"])).toBe(true);
 });
 
 class FakeSource {
