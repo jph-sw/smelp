@@ -3,6 +3,7 @@ import {
 	FileImportIcon,
 	People,
 	Setting07Icon,
+	WebhookIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
@@ -72,6 +73,19 @@ function RouteComponent() {
 						>
 							<HugeiconsIcon icon={FileImportIcon} className="size-3.5" />
 							Import from Jira
+						</Link>
+					</SettingsNavGroup>
+				)}
+				{canManage && (
+					<SettingsNavGroup label="Integrations">
+						<Link
+							to="/$id/settings/workspace/webhooks"
+							params={{ id: workspaceId }}
+							activeOptions={{ exact: true }}
+							className={settingsNavLinkClassName}
+						>
+							<HugeiconsIcon icon={WebhookIcon} className="size-3.5" />
+							Webhooks
 						</Link>
 					</SettingsNavGroup>
 				)}

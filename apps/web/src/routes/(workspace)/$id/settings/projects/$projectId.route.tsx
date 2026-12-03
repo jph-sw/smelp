@@ -5,6 +5,7 @@ import {
 	Setting07Icon,
 	Tag01Icon,
 	Task01Icon,
+	WebhookIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
@@ -84,6 +85,15 @@ function RouteComponent() {
 					>
 						<HugeiconsIcon icon={GitBranchIcon} className="size-3.5" />
 						Repositories
+					</Link>
+					<Link
+						to="/$id/settings/projects/$projectId/webhooks"
+						params={params}
+						activeOptions={{ exact: true }}
+						className={settingsNavLinkClassName}
+					>
+						<HugeiconsIcon icon={WebhookIcon} className="size-3.5" />
+						Webhooks
 					</Link>
 				</SettingsNavGroup>
 			</SettingsNav>
