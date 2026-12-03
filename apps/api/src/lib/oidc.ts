@@ -3,7 +3,9 @@ import { createRemoteJWKSet, type JWTPayload, jwtVerify } from "jose";
 import * as oauth from "oauth4webapi";
 import * as v from "valibot";
 
-// Sign-in with OpenID Connect is optional. It turns on when all of these are set:
+// Sign-in with OpenID Connect is optional, and can offer several providers.
+//
+// The provider called "default" turns on when all of these are set:
 //
 //   OIDC_ISSUER_URL     the provider's issuer, for example https://auth.example.com/realms/main
 //   OIDC_CLIENT_ID      client id registered with the provider
@@ -11,10 +13,15 @@ import * as v from "valibot";
 //   APP_URL             public address of this install; the provider is told to send
 //                       people back to APP_URL/api/auth/oidc/callback
 //   OIDC_BUTTON_LABEL   text of the sign-in button, defaults to "Sign in with SSO"
+//
+// More providers are listed by id in OIDC_PROVIDERS, like "authentik,google". Each
+// reads the same settings with its id in the name, like OIDC_GOOGLE_ISSUER_URL, and
+// sends people back to APP_URL/api/auth/oidc/<id>/callback.
 
 const utils = new Utils();
 
-export const OIDC_CALLBACK_PATH = "/api/auth/oidc/callback";
+export const DEFAULT_PROVIDER = "default";
+const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // One cookie per login in progress, so starting a second login in another tab
 // doesn't break the first.
 export const oidcCookieName = (state: string) =>
@@ -39,6 +46,7 @@ const SIGNING_ALGORITHMS = [
 ];
 
 export type OidcConfig = {
+	id: string;
 	issuer: URL;
 	clientId: string;
 	clientSecret: string;
@@ -51,81 +59,178 @@ export type OidcConfig = {
 const isLoopback = (url: URL) =>
 	["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
-function readConfig(): {
+// The setting names one provider reads, OIDC_ISSUER_URL for "default" and
+// OIDC_GOOGLE_ISSUER_URL for "google".
+function settingNames(id: string) {
+	const prefix =
+		id === DEFAULT_PROVIDER
+			? "OIDC_"
+			: `OIDC_${id.toUpperCase().replaceAll("-", "_")}_`;
+	return {
+		issuer: `${prefix}ISSUER_URL`,
+		clientId: `${prefix}CLIENT_ID`,
+		clientSecret: `${prefix}CLIENT_SECRET`,
+		label: `${prefix}BUTTON_LABEL`,
+	};
+}
+
+const defaultLabel = (id: string) =>
+	id === DEFAULT_PROVIDER
+		? "Sign in with SSO"
+		: `Sign in with ${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+
+type ProviderStatus = {
+	id: string;
 	config: OidcConfig | null;
 	missing: string[];
 	problem?: string;
-} {
+};
+
+function readProvider(id: string): ProviderStatus {
 	const env = process.env;
+	const names = settingNames(id);
 	const required = {
-		OIDC_ISSUER_URL: env.OIDC_ISSUER_URL,
-		OIDC_CLIENT_ID: env.OIDC_CLIENT_ID,
-		OIDC_CLIENT_SECRET: env.OIDC_CLIENT_SECRET,
+		[names.issuer]: env[names.issuer],
+		[names.clientId]: env[names.clientId],
+		[names.clientSecret]: env[names.clientSecret],
 		APP_URL: env.APP_URL,
 	};
 	const missing = Object.entries(required)
 		.filter(([, value]) => !value)
 		.map(([name]) => name);
-	if (
-		!required.OIDC_ISSUER_URL ||
-		!required.OIDC_CLIENT_ID ||
-		!required.OIDC_CLIENT_SECRET ||
-		!required.APP_URL
-	) {
-		return { config: null, missing };
+	const issuerUrl = env[names.issuer];
+	const clientId = env[names.clientId];
+	const clientSecret = env[names.clientSecret];
+	if (!issuerUrl || !clientId || !clientSecret || !env.APP_URL) {
+		return { id, config: null, missing };
 	}
 
 	let issuer: URL;
 	let appUrl: URL;
 	try {
-		issuer = new URL(required.OIDC_ISSUER_URL);
-		appUrl = new URL(required.APP_URL);
+		issuer = new URL(issuerUrl);
+		appUrl = new URL(env.APP_URL);
 	} catch {
 		return {
+			id,
 			config: null,
 			missing,
-			problem: "OIDC_ISSUER_URL or APP_URL isn't a valid address",
+			problem: `${names.issuer} or APP_URL isn't a valid address`,
 		};
 	}
 	const allowInsecure = issuer.protocol === "http:" && isLoopback(issuer);
 	if (issuer.protocol !== "https:" && !allowInsecure) {
 		return {
+			id,
 			config: null,
 			missing,
-			problem: "OIDC_ISSUER_URL must start with https://",
+			problem: `${names.issuer} must start with https://`,
 		};
 	}
 
 	const base = appUrl.origin;
 	return {
+		id,
 		missing,
 		config: {
+			id,
 			issuer,
-			clientId: required.OIDC_CLIENT_ID,
-			clientSecret: required.OIDC_CLIENT_SECRET,
-			label: env.OIDC_BUTTON_LABEL?.trim() || "Sign in with SSO",
+			clientId,
+			clientSecret,
+			label: env[names.label]?.trim() || defaultLabel(id),
 			appUrl: base,
-			redirectUri: `${base}${OIDC_CALLBACK_PATH}`,
+			redirectUri: `${base}${oidcCallbackPath(id)}`,
 			allowInsecure,
 		},
 	};
 }
 
-export const oidcConfig = () => readConfig().config;
-export const isOidcEnabled = () => readConfig().config !== null;
+// The default provider keeps the address installs registered before there were
+// several, so upgrading doesn't break any provider's redirect URI.
+export const oidcCallbackPath = (id: string) =>
+	id === DEFAULT_PROVIDER
+		? "/api/auth/oidc/callback"
+		: `/api/auth/oidc/${id}/callback`;
+
+function readProviders(): ProviderStatus[] {
+	const listed = (process.env.OIDC_PROVIDERS ?? "")
+		.split(",")
+		.map((id) => id.trim().toLowerCase())
+		.filter(Boolean);
+	const statuses: ProviderStatus[] = [readProvider(DEFAULT_PROVIDER)];
+	const seenIds = new Set([DEFAULT_PROVIDER]);
+	for (const id of listed) {
+		if (seenIds.has(id)) {
+			if (id !== DEFAULT_PROVIDER) {
+				statuses.push({
+					id,
+					config: null,
+					missing: [],
+					problem: "it is listed twice in OIDC_PROVIDERS",
+				});
+			}
+			continue;
+		}
+		seenIds.add(id);
+		statuses.push(
+			PROVIDER_ID.test(id)
+				? readProvider(id)
+				: {
+						id,
+						config: null,
+						missing: [],
+						problem:
+							"an id in OIDC_PROVIDERS may only use a-z, 0-9 and -, up to 32 characters",
+					},
+		);
+	}
+
+	// Identities are stored per issuer, so two providers with one issuer would share
+	// them. The first one wins.
+	const seenIssuers = new Map<string, string>();
+	return statuses.map((status) => {
+		if (!status.config) return status;
+		const key = oidcProviderId(status.config);
+		const first = seenIssuers.get(key);
+		if (first) {
+			return {
+				...status,
+				config: null,
+				problem: `it has the same issuer as "${first}"`,
+			};
+		}
+		seenIssuers.set(key, status.id);
+		return status;
+	});
+}
+
+// The providers that are on, in the order their buttons show.
+export const oidcProviders = (): OidcConfig[] =>
+	readProviders().flatMap((status) => (status.config ? [status.config] : []));
+
+export const oidcProvider = (id: string) =>
+	oidcProviders().find((config) => config.id === id) ?? null;
 
 export function logOidcStatus() {
-	const { config, missing, problem } = readConfig();
-	if (config) {
-		utils.logger.info(
-			`Sign-in with OpenID Connect is on (${config.issuer.origin})`,
-		);
-	} else if (problem) {
-		utils.logger.warn(`Sign-in with OpenID Connect is off: ${problem}`);
-	} else if (missing.length > 0 && missing.length < 4) {
-		utils.logger.warn(
-			`Sign-in with OpenID Connect is off. Set ${missing.join(", ")} to turn it on.`,
-		);
+	for (const { id, config, missing, problem } of readProviders()) {
+		const name =
+			id === DEFAULT_PROVIDER
+				? "Sign-in with OpenID Connect"
+				: `Sign-in with OpenID Connect provider "${id}"`;
+		if (config) {
+			utils.logger.info(`${name} is on (${config.issuer.origin})`);
+		} else if (problem) {
+			utils.logger.warn(`${name} is off: ${problem}`);
+		} else if (
+			missing.length > 0 &&
+			// The default provider is simply off when none of it is set. A listed one
+			// was meant to be on.
+			(id !== DEFAULT_PROVIDER || missing.length < 4)
+		) {
+			utils.logger.warn(
+				`${name} is off. Set ${missing.join(", ")} to turn it on.`,
+			);
+		}
 	}
 }
 
@@ -166,11 +271,11 @@ type Provider = {
 	keys: ReturnType<typeof createRemoteJWKSet>;
 };
 
-let cachedProvider: {
-	key: string;
-	at: number;
-	provider: Promise<Provider>;
-} | null = null;
+// Per issuer, so each provider keeps its own.
+const cachedProviders = new Map<
+	string,
+	{ at: number; provider: Promise<Provider> }
+>();
 
 function requestOptions(config: OidcConfig) {
 	return {
@@ -211,30 +316,29 @@ async function discover(config: OidcConfig): Promise<Provider> {
 function providerFor(config: OidcConfig): Promise<Provider> {
 	const key = config.issuer.href;
 	const now = Date.now();
-	if (
-		cachedProvider &&
-		cachedProvider.key === key &&
-		now - cachedProvider.at < DISCOVERY_LIFETIME_MS
-	) {
-		return cachedProvider.provider;
+	const cached = cachedProviders.get(key);
+	if (cached && now - cached.at < DISCOVERY_LIFETIME_MS) {
+		return cached.provider;
 	}
 	const provider = discover(config);
-	const entry = { key, at: now, provider };
-	cachedProvider = entry;
+	const entry = { at: now, provider };
+	cachedProviders.set(key, entry);
 	// A failed lookup must not be remembered.
 	provider.catch(() => {
-		if (cachedProvider === entry) cachedProvider = null;
+		if (cachedProviders.get(key) === entry) cachedProviders.delete(key);
 	});
 	return provider;
 }
 
 export const resetOidcCache = () => {
-	cachedProvider = null;
+	cachedProviders.clear();
 };
 
 // --- Logins in progress --------------------------------------------------------
 
 type PendingLogin = {
+	// The provider it was started with. Only that provider's callback can finish it.
+	provider: string;
 	nonce: string;
 	verifier: string;
 	binding: string;
@@ -302,6 +406,7 @@ export async function beginOidcLogin(
 	const now = Date.now();
 	if (pending.size >= MAX_PENDING_LOGINS) prunePending(now);
 	pending.set(state, {
+		provider: config.id,
 		nonce,
 		verifier,
 		binding,
@@ -363,7 +468,8 @@ export async function finishOidcLogin(
 	binding: string | undefined,
 ): Promise<OidcOutcome> {
 	const state = params.get("state");
-	const login = state ? takePending(state, binding) : null;
+	const taken = state ? takePending(state, binding) : null;
+	const login = taken?.provider === config.id ? taken : null;
 	if (!login) return { ok: false, invite: null, link: null, error: "failed" };
 	const fail = (error: "failed" | "cancelled" = "failed"): OidcOutcome => ({
 		ok: false,
