@@ -7,6 +7,8 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { eventBus } = await import("@smelp/events");
+const { notificationsIdle } = await import("../src/lib/notifications");
+const { sendDueReminders } = await import("../src/lib/due-reminders");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -346,6 +348,75 @@ describe("moving a work item to another project", () => {
 		await eventBus.drain();
 		expect(moved.assignee).toBe(null);
 		expect(await watcherIds(moved.id)).toEqual([member.id]);
+	});
+
+	test("doesn't remind the assignee again about the same due date", async () => {
+		const item = await createItem("Due before and after", {
+			assignee: member.id,
+		});
+		await member.client.issue.update({ id: item.id, dueDate: "2041-05-11" });
+		await eventBus.drain();
+		await notificationsIdle();
+		// In the server's own time zone, like the reminders.
+		const remind = async (hour: number) => {
+			await sendDueReminders(new Date(2041, 4, 10, hour).getTime());
+			await notificationsIdle();
+		};
+		await remind(10);
+		const reminder = async (issueId: string) =>
+			(
+				(await sql`
+					SELECT type, readAt FROM notification
+					WHERE userId = ${member.id} AND issueId = ${issueId}
+				`) as { type: string; readAt: number | null }[]
+			)[0];
+		expect((await reminder(item.id))?.type).toBe("due_soon");
+		await sql`
+			UPDATE notification SET readAt = ${Date.now()}
+			WHERE userId = ${member.id} AND issueId = ${item.id}
+		`;
+
+		const moved = await member.client.issue.move({
+			id: item.id,
+			projectId: TO,
+		});
+		await eventBus.drain();
+		await notificationsIdle();
+		await remind(15);
+		// A second reminder would have marked it unread again.
+		expect((await reminder(moved.id))?.readAt).not.toBe(null);
+	});
+
+	test("keeps pending digest entries for people in the target", async () => {
+		const outsider = await createUser("digest-outsider");
+		await addMember(WORKSPACE, outsider.id, "member");
+		await addMember(FROM, outsider.id, "member");
+		const item = await createItem("Waiting for a digest");
+		for (const userId of [member.id, outsider.id]) {
+			await sql`INSERT INTO email_digest_entry ${sql({
+				userId,
+				issueId: item.id,
+				workspaceId: WORKSPACE,
+				projectId: FROM,
+				type: "comment",
+				actorId: owner.id,
+				actorLogin: null,
+				createdAt: Date.now(),
+			})}`;
+		}
+
+		const moved = await member.client.issue.move({
+			id: item.id,
+			projectId: TO,
+		});
+		await eventBus.drain();
+		const entries = await sql`
+			SELECT userId, issueId, projectId FROM email_digest_entry
+			WHERE issueId IN (${item.id}, ${moved.id})
+		`;
+		expect([...entries]).toEqual([
+			{ userId: member.id, issueId: moved.id, projectId: TO },
+		]);
 	});
 
 	test("lands in the target's default state when it has none of the same kind", async () => {
