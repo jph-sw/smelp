@@ -307,6 +307,7 @@ function RouteComponent() {
 					members={members}
 					labels={labels}
 					workspaceId={workspaceId}
+					grouping={groups && groupBy ? { by: groupBy, groups } : undefined}
 					onStateChange={
 						canWrite ? (id, state) => moveIssue({ id, state }) : undefined
 					}

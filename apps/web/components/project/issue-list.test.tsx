@@ -7,6 +7,11 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import {
+	type GroupBy,
+	type IssueGroup,
+	issueGroups,
+} from "#/lib/board-grouping";
 import { formatShortDay } from "#/lib/day";
 import type { ListSort } from "#/lib/issue-list-sort";
 import type { Placement } from "#/lib/rank";
@@ -49,6 +54,7 @@ async function renderList(
 	sort: ListSort | undefined,
 	onStateChange?: (issueId: string, stateId: string) => void,
 	items: tables["issue"][] = issues,
+	grouping?: { by: GroupBy; groups: IssueGroup[] },
 ) {
 	const onChange = mock((_: ListSort | undefined) => {});
 	const onMove = mock((_id: string, _placement: Placement) => {});
@@ -62,6 +68,7 @@ async function renderList(
 				sorting={{ sort, onChange }}
 				reorder={{ firstId: "WEB-0", lastId: "WEB-9", onMove }}
 				onStateChange={onStateChange}
+				grouping={grouping}
 			/>
 		),
 	});
@@ -199,5 +206,54 @@ describe("IssueList with many items", () => {
 		expect(rows.length).toBeGreaterThan(1);
 		expect(rows.length).toBeLessThan(50);
 		expect(screen.queryByText("Item 500")).toBeNull();
+	});
+});
+
+describe("IssueList sections", () => {
+	const grouped = [
+		{ ...issues[0], priority: "high" },
+		issues[1],
+		{
+			...issues[1],
+			id: "WEB-3",
+			title: "Test the list",
+			rank: "a3",
+			priority: "high",
+		},
+	] as tables["issue"][];
+	const grouping = {
+		by: "priority" as const,
+		groups: issueGroups(grouped, "priority", {
+			members: [],
+			modules: [],
+			issues: [],
+		}),
+	};
+
+	test("puts a header with its count above each group's rows", async () => {
+		await renderList(undefined, undefined, grouped, grouping);
+		const rows = screen
+			.getAllByRole("row")
+			.slice(1)
+			.map((row) => row.textContent?.replace(/\s+/g, " ").trim());
+		expect(rows[0]).toBe("High2");
+		expect(rows[1]).toContain("WEB-1");
+		expect(rows[2]).toContain("WEB-3");
+		expect(rows[3]).toBe("None1");
+		expect(rows[4]).toContain("WEB-2");
+	});
+
+	test("moves an item only within its section", async () => {
+		const { onMove, user } = await renderList(
+			undefined,
+			undefined,
+			grouped,
+			grouping,
+		);
+		await user.click(
+			screen.getByRole("button", { name: "Move WEB-3 in the backlog" }),
+		);
+		await user.click(screen.getByRole("menuitem", { name: "Move up" }));
+		expect(onMove).toHaveBeenLastCalledWith("WEB-3", { before: "WEB-1" });
 	});
 });

@@ -17,6 +17,11 @@ import {
 	useFocusedRow,
 	useLongList,
 } from "#/hooks/use-long-list";
+import {
+	type GroupBy,
+	groupKeyOf,
+	type IssueGroup,
+} from "#/lib/board-grouping";
 import type { Label } from "#/lib/data/label";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
@@ -36,6 +41,7 @@ import { cn, initials } from "#/lib/utils";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { StateDot } from "../issue/state-dot";
+import { GroupLabel } from "../kanban/swimlane";
 import { LabelChips, labelLookup } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Button } from "../ui/button";
@@ -323,7 +329,8 @@ function StateSelect({
 // The board's items as a table, in backlog order unless `sorting` says
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
-// `onStateChange`, each row's state is a select.
+// `onStateChange`, each row's state is a select. With `grouping`, the rows
+// fall into sections, each under a header with its count.
 export function IssueList({
 	issues,
 	states,
@@ -333,6 +340,7 @@ export function IssueList({
 	sorting,
 	reorder,
 	onStateChange,
+	grouping,
 }: {
 	issues: (IssueCard & { labelIds?: string[] })[];
 	states: tables["state"][];
@@ -342,8 +350,45 @@ export function IssueList({
 	sorting?: ListSorting;
 	reorder?: ListReorder;
 	onStateChange?: (issueId: string, stateId: string) => void;
+	grouping?: { by: GroupBy; groups: IssueGroup[] };
 }) {
 	const rows = sortIssues(issues, sorting?.sort, { states, members });
+	// What the table shows, top first: each row with its neighbours for the move
+	// menu, and the section headers when grouped. Moves stay within a section.
+	type Entry =
+		| { kind: "group"; key: string; group: IssueGroup; count: number }
+		| {
+				kind: "row";
+				key: string;
+				issue: (typeof rows)[number];
+				above?: string;
+				below?: string;
+		  };
+	const rowEntries = (sectionRows: typeof rows): Entry[] =>
+		sectionRows.map((issue, index) => ({
+			kind: "row",
+			key: issue.id,
+			issue,
+			above: sectionRows[index - 1]?.id,
+			below: sectionRows[index + 1]?.id,
+		}));
+	const entries: Entry[] = grouping
+		? grouping.groups.flatMap((group) => {
+				const sectionRows = rows.filter(
+					(issue) => groupKeyOf(issue, grouping.by) === group.key,
+				);
+				if (sectionRows.length === 0) return [];
+				return [
+					{
+						kind: "group" as const,
+						key: `group:${group.key}`,
+						group,
+						count: sectionRows.length,
+					},
+					...rowEntries(sectionRows),
+				];
+			})
+		: rowEntries(rows);
 	const today = localDay();
 	const moving = sorting?.sort === undefined ? reorder : undefined;
 	const stateById = new Map(states.map((state) => [state.id, state]));
@@ -366,7 +411,7 @@ export function IssueList({
 	});
 	const focus = useFocusedRow();
 	const virtualizer = useLongList({
-		ids: rows.map((issue) => issue.id),
+		ids: entries.map((entry) => entry.key),
 		getScrollElement: () => scrollRef.current,
 		estimateSize: 33,
 		scrollMargin: bodyTop,
@@ -375,7 +420,45 @@ export function IssueList({
 
 	if (rows.length === 0) return null;
 
-	const renderRow = (issue: (typeof rows)[number], index: number) => {
+	const columnCount = LIST_SORT_COLUMNS.length + (moving ? 1 : 0);
+	const renderEntry = (entry: Entry, index: number) => {
+		if (entry.kind === "row") return renderRow(entry, index);
+		return (
+			<TableRow
+				key={entry.key}
+				ref={virtualizer?.measureElement}
+				data-index={index}
+				className="bg-muted/40 hover:bg-muted/40"
+			>
+				<TableCell
+					colSpan={columnCount}
+					className="px-2 py-1.5 text-xs font-medium"
+				>
+					<span className="flex items-center gap-2">
+						{grouping && (
+							<GroupLabel
+								group={entry.group}
+								groupBy={grouping.by}
+								member={
+									entry.group.value
+										? memberById.get(entry.group.value)
+										: undefined
+								}
+							/>
+						)}
+						<span className="text-muted-foreground tabular-nums">
+							{entry.count}
+						</span>
+					</span>
+				</TableCell>
+			</TableRow>
+		);
+	};
+
+	const renderRow = (
+		{ issue, above, below }: Extract<Entry, { kind: "row" }>,
+		index: number,
+	) => {
 		const state = stateById.get(issue.state);
 		const assignee = issue.assignee
 			? memberById.get(issue.assignee)
@@ -522,8 +605,8 @@ export function IssueList({
 					<TableCell className={cn(MOVE_COLUMN, CELL, "px-0 text-center")}>
 						<MoveMenu
 							issueId={issue.id}
-							above={rows[index - 1]?.id}
-							below={rows[index + 1]?.id}
+							above={above}
+							below={below}
 							reorder={moving}
 						/>
 					</TableCell>
@@ -562,10 +645,10 @@ export function IssueList({
 											style={{ height: part.size }}
 										/>
 									) : (
-										renderRow(rows[part.item.index], part.item.index)
+										renderEntry(entries[part.item.index], part.item.index)
 									),
 								)
-							: rows.map(renderRow)}
+							: entries.map(renderEntry)}
 					</TableBody>
 				</Table>
 			</div>
