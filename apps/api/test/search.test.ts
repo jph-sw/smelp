@@ -526,3 +526,182 @@ describe("issues.findByIds", () => {
 			"BAD_REQUEST",
 		));
 });
+
+describe("issues.search filters", () => {
+	const PREFIX = "Tokened";
+	const ids: Record<string, string> = {};
+
+	async function tokened(
+		name: string,
+		projectId: string,
+		changes: { assignee?: string; dueDate?: string; done?: boolean } & Partial<{
+			type: "bug";
+			priority: "high";
+		}>,
+	) {
+		const issue = await createIssue(
+			owner,
+			WORKSPACE,
+			projectId,
+			`${PREFIX} ${name}`,
+		);
+		const states = await owner.client.states.find({ projectId });
+		const done = states.find((state) => state.group === "completed");
+		await owner.client.issue.update({
+			id: issue.id,
+			assignee: changes.assignee,
+			dueDate: changes.dueDate,
+			type: changes.type,
+			priority: changes.priority,
+			state: changes.done ? done?.id : undefined,
+		});
+		ids[name] = issue.id;
+		return issue;
+	}
+
+	const find = (query: string, today?: string) =>
+		owner.client.issues.search({ workspaceId: WORKSPACE, query, today });
+	const named = async (query: string, today?: string) =>
+		idsOf(await find(query, today));
+	const expectIds = async (query: string, names: string[], today?: string) =>
+		expect(await named(query, today)).toEqual(
+			names.map((name) => ids[name] as string).sort(),
+		);
+	const rejects = (query: string, message: string, user = owner) =>
+		expect(
+			user.client.issues.search({ workspaceId: WORKSPACE, query }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(message),
+		});
+
+	beforeAll(async () => {
+		const mine = await tokened("overdue mine", ALPHA, {
+			assignee: owner.id,
+			dueDate: "2020-01-01",
+			type: "bug",
+			priority: "high",
+		});
+		await tokened("overdue theirs", ALPHA, {
+			assignee: alphaMember.id,
+			dueDate: "2020-01-01",
+		});
+		await tokened("done mine", ALPHA, {
+			assignee: owner.id,
+			dueDate: "2020-01-01",
+			done: true,
+		});
+		await tokened("future mine", BETA, {
+			assignee: owner.id,
+			dueDate: "2099-01-01",
+		});
+		await tokened("unassigned", BETA, {});
+
+		const api = await owner.client.labels.create({
+			projectId: ALPHA,
+			name: "API",
+			color: "#3366ff",
+		});
+		await owner.client.issue.setLabels({ id: mine.id, labelIds: [api.id] });
+		await owner.client.labels.create({
+			projectId: SECRET,
+			name: "Hush",
+			color: "#3366ff",
+		});
+	});
+
+	test("assignee:me is:overdue finds only the caller's overdue open items", async () => {
+		await expectIds("assignee:me is:overdue", ["overdue mine"]);
+	});
+
+	test("assignee: takes a member's name or email, or none", async () => {
+		await expectIds(`${PREFIX} assignee:alpha`, ["overdue theirs"]);
+		const [user] = (await sql`
+			SELECT email FROM auth_user WHERE id = ${alphaMember.id}
+		`) as { email: string }[];
+		const email = user?.email ?? "";
+		await expectIds(`${PREFIX} assignee:${email.toUpperCase()}`, [
+			"overdue theirs",
+		]);
+		await expectIds(`${PREFIX} assignee:none`, ["unassigned"]);
+	});
+
+	test("label: matches a label's name in any case", async () => {
+		await expectIds(`${PREFIX} label:api`, ["overdue mine"]);
+	});
+
+	test("state: matches a state's name, quoted when it has spaces", async () => {
+		const [done] = (
+			await owner.client.states.find({ projectId: ALPHA })
+		).filter((state) => state.group === "completed");
+		await expectIds(`${PREFIX} state:"${done?.name}"`, ["done mine"]);
+		await expectIds(`${PREFIX} state:${done?.name.toLowerCase()}`, [
+			"done mine",
+		]);
+	});
+
+	test("type: and priority: match exactly", async () => {
+		await expectIds(`${PREFIX} type:bug`, ["overdue mine"]);
+		await expectIds(`${PREFIX} priority:HIGH`, ["overdue mine"]);
+	});
+
+	test("project: matches a project's key", async () => {
+		await expectIds(`${PREFIX} project:${BETA.toLowerCase()}`, [
+			"future mine",
+			"unassigned",
+		]);
+	});
+
+	test("is:open leaves out completed and cancelled items", async () => {
+		await expectIds(`${PREFIX} is:open`, [
+			"overdue mine",
+			"overdue theirs",
+			"future mine",
+			"unassigned",
+		]);
+	});
+
+	test("is:overdue counts from the caller's day", async () => {
+		await expectIds(`${PREFIX} is:overdue`, ["overdue mine", "overdue theirs"]);
+		await expectIds(`${PREFIX} is:overdue`, [], "2019-12-31");
+		await expectIds(
+			`${PREFIX} is:overdue`,
+			["overdue mine", "overdue theirs", "future mine"],
+			"2099-01-02",
+		);
+	});
+
+	test("a key given twice matches either value; different keys all apply", async () => {
+		await expectIds("assignee:me assignee:alpha is:overdue", [
+			"overdue mine",
+			"overdue theirs",
+		]);
+		await expectIds(`${PREFIX} project:${ALPHA} assignee:me`, [
+			"overdue mine",
+			"done mine",
+		]);
+	});
+
+	test("the free text still searches as before", async () => {
+		await expectIds("theirs is:overdue", ["overdue theirs"]);
+		expect(await named("no-such-words-here is:open")).toEqual([]);
+	});
+
+	test("other prefixes stay part of the text", async () => {
+		expect(await find("foo:bar")).toEqual([]);
+	});
+
+	test("explains a filter it can't use instead of finding nothing", async () => {
+		await rejects("type:feature", "type:feature isn't one of type:task");
+		await rejects("priority:soon", "priority:soon isn't one of");
+		await rejects("is:late", "is:late isn't one of is:open, is:overdue");
+		await rejects("label:", "Give label: a value");
+		await rejects("label:nope", "No project here has a label named “nope”");
+		await rejects("state:nope", "No project here has a state named “nope”");
+		await rejects("project:NOPE", "No project here has the key “NOPE”");
+		await rejects("assignee:nobody", "No member of this workspace");
+		// A label only a private project has is unknown to people outside it.
+		await expectIds(`${PREFIX} label:hush`, []);
+		await rejects("label:hush", "No project here has a label", alphaMember);
+	});
+});

@@ -688,7 +688,7 @@ function createServer(api: Api, appUrl: string) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. Within one project they come in the project's backlog order, top first. Across projects, newest changes first.",
+				'Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, is:open (not completed or cancelled) and is:overdue (open, due before today in UTC). Quote a value with spaces, like state:"In Progress". The same filter twice matches either value; different filters all apply. A name nothing matches is an error. Within one project they come in the project\'s backlog order, top first. Across projects, newest changes first.',
 			inputSchema: {
 				query: z.string().min(2).max(200),
 				project: ProjectKey.optional().describe(
@@ -701,7 +701,7 @@ function createServer(api: Api, appUrl: string) {
 				const ids = project
 					? [(await api.project.find({ projectId: project })).workspaceId]
 					: await workspaceIds();
-				const results = await Promise.all(
+				const settled = await Promise.allSettled(
 					ids.map((workspaceId) =>
 						api.issues.search({
 							workspaceId,
@@ -711,7 +711,22 @@ function createServer(api: Api, appUrl: string) {
 						}),
 					),
 				);
-				const items = results.flat();
+				// A label or member named in the query may live in only one of the
+				// caller's workspaces, so a workspace that doesn't know it is skipped.
+				const rejected = settled.filter(
+					(result) => result.status === "rejected",
+				);
+				const fatal = rejected.find(
+					({ reason }) =>
+						!(reason instanceof ORPCError && reason.code === "BAD_REQUEST"),
+				);
+				const items = settled.flatMap((result) =>
+					result.status === "fulfilled" ? result.value : [],
+				);
+				if (fatal) throw fatal.reason;
+				if (rejected.length === settled.length && rejected[0]) {
+					throw rejected[0].reason;
+				}
 				if (!project) items.sort((a, b) => b.updatedAt - a.updatedAt);
 				return items.slice(0, 50).map((item) => ({
 					key: item.id,
