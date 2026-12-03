@@ -1,6 +1,6 @@
 # Webhooks
 
-A workspace or project admin adds a webhook: a payload URL and the work item events to send. smelp shows a generated secret once, then POSTs each matching event as JSON signed with HMAC-SHA256 (`X-Smelp-Signature: sha256=<hex>` over `<X-Smelp-Timestamp>.<body>`). Each webhook has a log of recent deliveries with their outcome and a Redeliver button. A workspace webhook only hears about public projects; a private project's items go only to that project's own webhooks.
+A workspace or project admin adds a webhook: a format (`Send as`), a payload URL and the work item events to send. JSON webhooks get smelp's signed events; Slack, Discord, Mattermost and ntfy get a short message saying who did what to which item, linking it. smelp shows a generated secret once, then POSTs each matching event as JSON signed with HMAC-SHA256 (`X-Smelp-Signature: sha256=<hex>` over `<X-Smelp-Timestamp>.<body>`). Each webhook has a log of recent deliveries with their outcome and a Redeliver button. A workspace webhook only hears about public projects; a private project's items go only to that project's own webhooks.
 
 ## Sub-features
 
@@ -8,6 +8,7 @@ A workspace or project admin adds a webhook: a payload URL and the work item eve
 - `webhook-deliver`: a matching event reaches the URL, signed with the secret.
 - `webhook-log`: `Recent deliveries` lists outcomes; failed and delivered ones can be redelivered, and a failure is retried with backoff.
 - `webhook-pause`: the `Active` switch pauses deliveries.
+- `webhook-chat`: a Slack, Discord, Mattermost or ntfy preset posts a readable message with the item link; a new one starts on created, state changed and commented; `Send test message` posts right away and toasts the outcome.
 - `webhook-scope`: the workspace's own Webhooks page, apart from each project's.
 - `webhook-private`: private and loopback addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true`.
 
@@ -23,6 +24,7 @@ Preconditions: launch with `WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true SMELP_RUN=<id> 
 - **Add.** Fill `getByRole("textbox", { name: "Payload URL" })`, tick events with `getByRole("checkbox", { name: "State changed" })` or `All work item events`, press `Add webhook`. A `region` named after the URL appears with a read-only `textbox "Secret"` holding `whsec_…`.
 - **Deliver.** Change an item's `State` combobox. The listener gets `X-Smelp-Event: issue.status_changed` and a signature that matches the shown secret.
 - **Log.** In the webhook's region press `Recent deliveries`; `list "Recent deliveries"` shows `Delivered (200)` or `Retrying, 1 attempt so far (500)`. `Redeliver` sends a new delivery with the same event.
+- **Chat preset.** Pick `getByRole("combobox", { name: "Send as" })` then `option "Discord"` before filling the URL. The card's summary starts `Discord: `. `Send test message` toasts `Test message sent.`; the listener gets `{ embeds: [{ title: "<key> <title>", url, description }] }`.
 - **Pause.** `switch "Active"`. Read back with `page.request.post("/rpc/webhooks/find", { data: { json: { workspaceId, projectId } } })`; the secret is never in it.
 - Proven journey: `journeys/webhooks.mjs`.
 
