@@ -10,6 +10,7 @@ const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { mcpResponse } = await import("../src/lib/mcp");
 const { notificationsIdle } = await import("../src/lib/notifications");
+const { uploadAttachment } = await import("../src/lib/attachments");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -205,6 +206,7 @@ test("lists the tools an agent works with", async () => {
 		"create_workspace",
 		"get_work_item",
 		"list_activity",
+		"list_attachments",
 		"list_cycle_work_items",
 		"list_cycles",
 		"list_labels",
@@ -219,6 +221,7 @@ test("lists the tools an agent works with", async () => {
 		"list_workspaces",
 		"mark_notification_read",
 		"move_work_item",
+		"read_attachment",
 		"remove_link",
 		"remove_relation",
 		"search_work_items",
@@ -1980,6 +1983,146 @@ describe("reading the inbox and an item's activity", () => {
 					n.key === key && n.type === "assigned",
 			),
 		).toBe(true);
+	});
+});
+
+describe("reading an item's attachments", () => {
+	const IP = "198.18.5.5";
+	let readerAgent: Client;
+	let key: string;
+	beforeAll(async () => {
+		readerAgent = await connect(ada.token, IP);
+		({ key } = await value(readerAgent, "create_work_item", {
+			project: PROJECT,
+			title: "Crashes on start",
+		}));
+	});
+
+	// The way the web app sends a file.
+	async function upload(file: File) {
+		const boundary = "----smelp-test-boundary";
+		const bytes = await new Blob([
+			`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: ${file.type || "application/octet-stream"}\r\n\r\n`,
+			file,
+			`\r\n--${boundary}--\r\n`,
+		]).arrayBuffer();
+		const headers = new Headers(ada.headers);
+		headers.set("content-type", `multipart/form-data; boundary=${boundary}`);
+		headers.set("content-length", String(bytes.byteLength));
+		headers.set("x-smelp-upload", "1");
+		const response = await uploadAttachment(
+			new Request(`http://localhost/api/attachments?issueId=${key}`, {
+				method: "POST",
+				headers,
+				body: bytes,
+			}),
+			IP,
+		);
+		expect(response.status).toBe(201);
+		return (await response.json()) as { id: string };
+	}
+
+	type Block =
+		| { type: "text"; text: string }
+		| { type: "image"; data: string; mimeType: string };
+
+	async function read(agentClient: Client, id: string) {
+		const result = (await agentClient.callTool({
+			name: "read_attachment",
+			arguments: { key, id },
+		})) as { isError?: boolean; content: Block[] };
+		return result;
+	}
+
+	test("a log file reads as text", async () => {
+		const log = "12:00:01 starting\n12:00:02 panic: nil pointer\n";
+		const { id } = await upload(new File([log], "crash.log"));
+
+		const listed = await value(readerAgent, "list_attachments", { key });
+		expect(listed).toEqual([
+			{
+				id,
+				name: "crash.log",
+				size: log.length,
+				contentType: "text/plain",
+				uploader: "Ada",
+				createdAt: expect.any(String),
+				onComment: false,
+				downloadUrl: `http://smelp.test/api/attachments/${id}`,
+			},
+		]);
+
+		const result = await read(readerAgent, id);
+		expect(result.isError).toBeFalsy();
+		expect(result.content).toHaveLength(2);
+		const [details, body] = result.content;
+		expect(details?.type === "text" && JSON.parse(details.text)).toEqual(
+			listed[0],
+		);
+		expect(body).toEqual({ type: "text", text: log });
+	});
+
+	test("a file over the cap comes back as details only", async () => {
+		const { id } = await upload(
+			new File(["x".repeat(100 * 1024 + 1)], "huge.log", {
+				type: "text/plain",
+			}),
+		);
+		const result = await read(readerAgent, id);
+		expect(result.isError).toBeFalsy();
+		expect(result.content).toHaveLength(1);
+		const details = JSON.parse((result.content[0] as { text: string }).text);
+		expect(details).toMatchObject({
+			id,
+			name: "huge.log",
+			size: 100 * 1024 + 1,
+			downloadUrl: `http://smelp.test/api/attachments/${id}`,
+		});
+		expect(details.contentOmitted).toContain("100 KB");
+	});
+
+	test("a screenshot comes back as an image and a binary file as details", async () => {
+		const png = new Uint8Array([
+			0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
+		]);
+		const { id: imageId } = await upload(new File([png], "screen.png"));
+		const image = await read(readerAgent, imageId);
+		expect(image.content[1]).toEqual({
+			type: "image",
+			data: Buffer.from(png).toString("base64"),
+			mimeType: "image/png",
+		});
+
+		const { id: binaryId } = await upload(
+			new File(
+				[Uint8Array.from({ length: 256 }, (_, index) => index)],
+				"core.dump",
+				{
+					type: "application/octet-stream",
+				},
+			),
+		);
+		const binary = await read(readerAgent, binaryId);
+		expect(binary.content).toHaveLength(1);
+		expect(
+			JSON.parse((binary.content[0] as { text: string }).text).contentOmitted,
+		).toBe("Not a text file or an image");
+	});
+
+	test("only someone who can see the item reads them", async () => {
+		const { id } = await upload(new File(["secret"], "notes.txt"));
+		const intruder = await connect(outsider.token, IP);
+		const listed = await call(intruder, "list_attachments", { key });
+		expect(listed.isError).toBe(true);
+		expect(listed.text).toMatch(/Forbidden|Not Found/);
+		const result = await read(intruder, id);
+		expect(result.isError).toBe(true);
+
+		const missing = await read(readerAgent, crypto.randomUUID());
+		expect(missing.isError).toBe(true);
+		expect((missing.content[0] as { text: string }).text).toContain(
+			"has no attachment",
+		);
 	});
 });
 
