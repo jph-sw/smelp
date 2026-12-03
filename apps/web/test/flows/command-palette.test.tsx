@@ -102,6 +102,7 @@ describe("command palette", () => {
 		expect(api.inputsTo("issues/search")).toContainEqual({
 			workspaceId: "team",
 			query: "login",
+			today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
 		});
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe("/team/browse/WEB-1"),

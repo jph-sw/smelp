@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+import { searchTokenSuggestions } from "./search-tokens";
+
+const sources = {
+	members: ["Ada Lovelace", "grace"],
+	projects: ["WEB", "API"],
+};
+const tokens = (text: string) =>
+	searchTokenSuggestions(text, sources).map((s) => s.token);
+
+describe("searchTokenSuggestions", () => {
+	test("suggests keys once two letters are typed", () => {
+		expect(tokens("login as")).toEqual(["assignee:"]);
+		expect(tokens("pr")).toEqual(["priority:", "project:"]);
+		expect(tokens("a")).toEqual([]);
+		expect(tokens("login ")).toEqual([]);
+	});
+
+	test("suggests values after the colon, quoting names with spaces", () => {
+		expect(tokens("assignee:")).toEqual([
+			"assignee:me",
+			"assignee:none",
+			'assignee:"Ada Lovelace"',
+			"assignee:grace",
+		]);
+		expect(tokens('assignee:"ad')).toEqual(['assignee:"Ada Lovelace"']);
+		expect(tokens("is:o")).toEqual(["is:open", "is:overdue"]);
+		expect(tokens("type:B")).toEqual(["type:bug"]);
+		expect(tokens("project:w")).toEqual(["project:WEB"]);
+	});
+
+	test("completes the last word and leaves a space after a value", () => {
+		expect(searchTokenSuggestions("crash is:ov", sources)).toEqual([
+			{ token: "is:overdue", text: "crash is:overdue " },
+		]);
+		expect(searchTokenSuggestions("crash ty", sources)).toEqual([
+			{ token: "type:", text: "crash type:" },
+		]);
+	});
+
+	test("suggests nothing for a finished token or a key it can't list", () => {
+		expect(tokens("is:open")).toEqual([]);
+		expect(tokens("label:a")).toEqual([]);
+		expect(tokens("foo:bar")).toEqual([]);
+	});
+});

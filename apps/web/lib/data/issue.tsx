@@ -1,5 +1,6 @@
 import type { IssuePriority, IssueType, tables } from "@smelp/db";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { localDay } from "../due-date";
 import { orpc } from "../orpc";
 import type { ReactionEmoji } from "../reactions";
 import { invalidateCycles } from "./cycle";
@@ -51,8 +52,9 @@ export const searchIssuesQueryOptions = ({
 	query: string;
 }) =>
 	queryOptions({
-		queryKey: ["issue-search", workspaceId, query],
-		queryFn: () => orpc.issues.search({ workspaceId, query }),
+		queryKey: ["issue-search", workspaceId, query, localDay()],
+		queryFn: () =>
+			orpc.issues.search({ workspaceId, query, today: localDay() }),
 		// The server skips queries this short, so there's nothing to ask for.
 		enabled: query.trim().length >= 2,
 	});

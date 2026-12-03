@@ -159,6 +159,7 @@ describe("header search", () => {
 		expect(api.inputsTo("issues/search")).toContainEqual({
 			workspaceId: "team",
 			query: "release",
+			today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
 		});
 		await user.click(option);
 		await waitFor(() =>
@@ -186,6 +187,37 @@ describe("header search", () => {
 		expect(await screen.findByText("Search failed. Try again.")).toBeTruthy();
 	});
 
+	test("a refused filter shows the server's reason", async () => {
+		serve({
+			"issues/search": () =>
+				new RpcError(
+					400,
+					"BAD_REQUEST",
+					"No project here has a label named “nope”.",
+				),
+		});
+		const { user } = await openBoard();
+		await user.type(headerSearch(), "label:nope");
+
+		expect(
+			await screen.findByText("No project here has a label named “nope”."),
+		).toBeTruthy();
+	});
+
+	test("suggests filters, and choosing one completes the word", async () => {
+		serve({ "issues/search": () => [] });
+		const { user } = await openBoard();
+		await user.type(headerSearch(), "crash is:o");
+
+		await user.click(await screen.findByRole("option", { name: "is:overdue" }));
+		await waitFor(() =>
+			expect((headerSearch() as HTMLInputElement).value).toBe(
+				"crash is:overdue ",
+			),
+		);
+		expect(headerSearch().getAttribute("aria-expanded")).toBe("true");
+	});
+
 	test("one character asks for more instead of searching", async () => {
 		serve({ "issues/search": () => [] });
 		const { user } = await openBoard();
@@ -193,7 +225,7 @@ describe("header search", () => {
 
 		expect(
 			await screen.findByText(
-				"Type at least two characters, or an ID like WEB-12.",
+				"Type at least two characters, an ID like WEB-12, or a filter like assignee:me.",
 			),
 		).toBeTruthy();
 		expect(api.inputsTo("issues/search")).toEqual([]);
