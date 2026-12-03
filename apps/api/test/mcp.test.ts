@@ -9,6 +9,7 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { mcpResponse } = await import("../src/lib/mcp");
+const { notificationsIdle } = await import("../src/lib/notifications");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -203,6 +204,7 @@ test("lists the tools an agent works with", async () => {
 		"create_work_item",
 		"create_workspace",
 		"get_work_item",
+		"list_activity",
 		"list_cycle_work_items",
 		"list_cycles",
 		"list_labels",
@@ -210,10 +212,12 @@ test("lists the tools an agent works with", async () => {
 		"list_members",
 		"list_modules",
 		"list_my_work_items",
+		"list_notifications",
 		"list_projects",
 		"list_states",
 		"list_work_items",
 		"list_workspaces",
+		"mark_notification_read",
 		"move_work_item",
 		"remove_link",
 		"remove_relation",
@@ -1847,6 +1851,135 @@ describe("setting up a workspace", () => {
 				else process.env[name] = saved[name];
 			}
 		}
+	});
+});
+
+describe("reading the inbox and an item's activity", () => {
+	let reader: User;
+	let readerAgent: Client;
+	let adaAgent: Client;
+	beforeAll(async () => {
+		reader = await createUser("Reader");
+		for (const spaceId of [workspaceId, PROJECT]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: reader.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+		readerAgent = await connect(reader.token, "198.18.5.4");
+		adaAgent = await connect(ada.token, "198.18.5.4");
+	});
+
+	test("a mention reaches the token user's inbox, is marked read, and shows in the activity", async () => {
+		const { key } = await value(readerAgent, "create_work_item", {
+			project: PROJECT,
+			title: "Inbox and activity",
+		});
+		await value(readerAgent, "update_work_item", { key, state: "Todo" });
+		await grace.client.comments.create({
+			issueId: key,
+			body: `@[Reader](user:${reader.id}) can you look at this?`,
+		});
+		await notificationsIdle();
+
+		const inbox = await value(readerAgent, "list_notifications", {});
+		const mention = inbox.notifications.find(
+			(n: { key: string; type: string }) =>
+				n.key === key && n.type === "mention",
+		);
+		expect(mention).toMatchObject({
+			read: false,
+			title: "Inbox and activity",
+			actor: "Grace",
+			workspace: workspaceId,
+			url: `http://smelp.test/${workspaceId}/browse/${key}`,
+		});
+		expect(inbox.unread).toBeGreaterThanOrEqual(1);
+		expect(inbox.notifications[0].read).toBe(false);
+
+		// Nobody else can read or mark it.
+		expect(
+			(await value(adaAgent, "list_notifications", {})).notifications.some(
+				(n: { id: string }) => n.id === mention.id,
+			),
+		).toBe(false);
+		expect(
+			(await call(adaAgent, "mark_notification_read", { id: mention.id }))
+				.isError,
+		).toBe(true);
+
+		const { unread } = await value(readerAgent, "mark_notification_read", {
+			id: mention.id,
+		});
+		expect(unread).toBe(inbox.unread - 1);
+		const after = await value(readerAgent, "list_notifications", {
+			workspace: workspaceId,
+		});
+		expect(
+			after.notifications.find((n: { id: string }) => n.id === mention.id).read,
+		).toBe(true);
+		// Read ones come after every unread one.
+		const reads = after.notifications.map((n: { read: boolean }) => n.read);
+		expect(reads).toEqual([...reads].sort());
+
+		const activity = await value(readerAgent, "list_activity", { key });
+		expect(activity.key).toBe(key);
+		expect(activity.entries[0]).toMatchObject({
+			kind: "comment",
+			by: "Grace",
+			body: `@[Reader](user:${reader.id}) can you look at this?`,
+		});
+		expect(activity.entries).toContainEqual(
+			expect.objectContaining({
+				kind: "change",
+				by: "Reader",
+				change: "status_changed",
+				field: "status",
+				to: "Todo",
+			}),
+		);
+		expect(activity.entries.at(-1)).toMatchObject({
+			kind: "change",
+			change: "created",
+		});
+
+		const firstPage = await value(readerAgent, "list_activity", {
+			key,
+			limit: 1,
+		});
+		expect(firstPage.entries).toHaveLength(1);
+		expect(firstPage.total).toBe(activity.total);
+		expect(firstPage.nextOffset).toBe(1);
+	});
+
+	test("mark_notification_read with all empties the inbox, and needs id or all", async () => {
+		const { key } = await value(adaAgent, "create_work_item", {
+			project: PROJECT,
+			title: "Assigned to the reader",
+		});
+		await value(adaAgent, "update_work_item", { key, assignee: "Reader" });
+		await notificationsIdle();
+		expect(
+			(await value(readerAgent, "list_notifications", {})).unread,
+		).toBeGreaterThanOrEqual(1);
+
+		expect(
+			(await call(readerAgent, "mark_notification_read", {})).isError,
+		).toBe(true);
+		expect(
+			await value(readerAgent, "mark_notification_read", { all: true }),
+		).toEqual({ unread: 0 });
+		const inbox = await value(readerAgent, "list_notifications", {});
+		expect(inbox.unread).toBe(0);
+		expect(
+			inbox.notifications.some(
+				(n: { key: string; type: string }) =>
+					n.key === key && n.type === "assigned",
+			),
+		).toBe(true);
 	});
 });
 
