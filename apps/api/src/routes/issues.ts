@@ -9,6 +9,7 @@ import {
 	requireWorkspacePermission,
 	resolveViewer,
 } from "../lib/access";
+import { Day } from "../lib/day";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
 import { base } from "../orpc";
@@ -87,9 +88,52 @@ export const findChildIssues = base
 		`) as Pick<tables["issue"], "id" | "title" | "type" | "state">[];
 	});
 
+type MyIssue = IssueCard & {
+	projectName: string;
+	stateName: string;
+	stateColor: string;
+};
+
+// Open items, in projects the caller is still a member of and that aren't
+// archived, narrowed by `whose`.
+const myOpenIssues = (
+	workspaceId: string,
+	userId: string,
+	whose: SQL.Query<unknown>,
+	tail: SQL.Query<unknown>,
+) => sql`
+	SELECT
+		${cardColumns()},
+		project.name AS projectName,
+		state.name AS stateName,
+		state.color AS stateColor
+	FROM issue
+	JOIN project ON project.id = issue.projectId
+	JOIN state ON state.id = issue.state
+	JOIN auth_space_member
+		ON auth_space_member.spaceId = project.spaceId
+		AND auth_space_member.userId = ${userId}
+	WHERE issue.workspaceId = ${workspaceId}
+		AND project.archivedAt IS NULL
+		AND state."group" NOT IN ('completed', 'cancelled')
+		AND ${whose}
+		${tail}
+`;
+
+const isWatching = (userId: string) => sql`EXISTS (
+	SELECT 1 FROM issue_watcher
+	WHERE issue_watcher.issueId = issue.id AND issue_watcher.userId = ${userId}
+)`;
+
+const MY_ISSUE_LISTS = ["assigned", "created", "watching"] as const;
+
 export const findMyIssues = base
 	.input(
-		v.object({ workspaceId: v.string(), after: v.optional(UpdatedCursor) }),
+		v.object({
+			workspaceId: v.string(),
+			list: v.optional(v.picklist(MY_ISSUE_LISTS), "assigned"),
+			after: v.optional(UpdatedCursor),
+		}),
 	)
 	.handler(async ({ input, context }) => {
 		const { caller } = await requireWorkspacePermission(
@@ -98,36 +142,72 @@ export const findMyIssues = base
 			"space:read",
 		);
 
+		const whose = {
+			assigned: sql`issue.assignee = ${caller.userId}`,
+			created: sql`issue.createdBy = ${caller.userId}`,
+			// Filing or being assigned an item watches it, so those two lists would
+			// swamp this one. It keeps to items someone else filed and owns.
+			watching: sql`${isWatching(caller.userId)}
+				AND issue.assignee IS NOT ${caller.userId}
+				AND issue.createdBy IS NOT ${caller.userId}`,
+		}[input.list];
 		// Newest first, so the rest of the list sorts below the cursor.
 		const afterCursor = input.after
 			? sql`AND (issue.updatedAt, issue.id) < (${input.after.updatedAt}, ${input.after.id})`
 			: sql``;
-		const rows = (await sql`
-			SELECT
-				${cardColumns()},
-				project.name AS projectName,
-				state.name AS stateName,
-				state.color AS stateColor
-			FROM issue
-			JOIN project ON project.id = issue.projectId
-			JOIN state ON state.id = issue.state
-			JOIN auth_space_member
-				ON auth_space_member.spaceId = project.spaceId
-				AND auth_space_member.userId = ${caller.userId}
-			WHERE issue.workspaceId = ${input.workspaceId}
-				AND issue.assignee = ${caller.userId}
-				AND project.archivedAt IS NULL
-				AND state."group" NOT IN ('completed', 'cancelled')
-				${afterCursor}
+		const rows = (await myOpenIssues(
+			input.workspaceId,
+			caller.userId,
+			whose,
+			sql`${afterCursor}
 			ORDER BY issue.updatedAt DESC, issue.id DESC
-			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}
-		`) as (IssueCard & {
-			projectName: string;
-			stateName: string;
-			stateColor: string;
-		})[];
+			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}`,
+		)) as MyIssue[];
 		return toPage(rows, MY_ISSUES_PAGE_SIZE, ({ updatedAt, id }) => ({
 			updatedAt,
+			id,
+		}));
+	});
+
+const DueCursor = v.object({ dueDate: v.string(), id: v.string() });
+
+// Open items the caller is assigned to, filed or watches that are due on or
+// before `dueBy`, overdue ones included. The caller sends `dueBy` because
+// "today" is their own calendar day, not the server's.
+export const findMyDueIssues = base
+	.input(
+		v.object({
+			workspaceId: v.string(),
+			dueBy: Day,
+			after: v.optional(DueCursor),
+		}),
+	)
+	.handler(async ({ input, context }) => {
+		const { caller } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
+			"space:read",
+		);
+
+		const afterCursor = input.after
+			? sql`AND (issue.dueDate, issue.id) > (${input.after.dueDate}, ${input.after.id})`
+			: sql``;
+		const rows = (await myOpenIssues(
+			input.workspaceId,
+			caller.userId,
+			sql`issue.dueDate IS NOT NULL
+				AND issue.dueDate <= ${input.dueBy}
+				AND (
+					issue.assignee = ${caller.userId}
+					OR issue.createdBy = ${caller.userId}
+					OR ${isWatching(caller.userId)}
+				)`,
+			sql`${afterCursor}
+			ORDER BY issue.dueDate, issue.id
+			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}`,
+		)) as MyIssue[];
+		return toPage(rows, MY_ISSUES_PAGE_SIZE, ({ dueDate, id }) => ({
+			dueDate: dueDate as string,
 			id,
 		}));
 	});

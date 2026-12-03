@@ -783,6 +783,99 @@ describe("my work", () => {
 		expect(ids).not.toContain(someoneElses.id);
 	});
 
+	test("lists open work I filed that someone else may own", async () => {
+		const filed = await member.client.issue.create({
+			...newIssue("Filed for admin"),
+			assignee: admin.id,
+		});
+		const theirs = await admin.client.issue.create(newIssue("Admin's own"));
+
+		const ids = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+				list: "created",
+			})
+		).items.map((issue) => issue.id);
+
+		expect(ids).toContain(filed.id);
+		expect(ids).not.toContain(theirs.id);
+	});
+
+	test("lists items I watch that someone else filed and owns", async () => {
+		const watched = await admin.client.issue.create({
+			...newIssue("Watched"),
+			assignee: admin.id,
+		});
+		await member.client.issue.setWatching({
+			issueId: watched.id,
+			watching: true,
+		});
+		const unwatched = await admin.client.issue.create(newIssue("Unwatched"));
+		const myOwn = await member.client.issue.create({
+			...newIssue("Mine, auto-watched"),
+			assignee: member.id,
+		});
+
+		const ids = (
+			await member.client.issues.findMine({
+				workspaceId: WORKSPACE,
+				list: "watching",
+			})
+		).items.map((issue) => issue.id);
+
+		expect(ids).toContain(watched.id);
+		expect(ids).not.toContain(unwatched.id);
+		expect(ids).not.toContain(myOwn.id);
+	});
+
+	test("lists open work of mine due by a day, overdue first", async () => {
+		const states = await member.client.states.find({ projectId: PROJECT });
+		const done = states.find((state) => state.group === "completed");
+		if (!done) throw new Error("Expected a completed state");
+		const mine = (title: string, dueDate: string, extra = {}) =>
+			member.client.issue.create({
+				...newIssue(title),
+				assignee: member.id,
+				dueDate,
+				...extra,
+			});
+
+		const overdue = await mine("Overdue", "2001-01-01");
+		const soon = await mine("Due soon", "2001-01-05");
+		const later = await mine("Due later", "2001-02-01");
+		const finished = await mine("Overdue but done", "2001-01-01", {
+			state: done.id,
+		});
+		const watched = await admin.client.issue.create({
+			...newIssue("Watched, overdue"),
+			dueDate: "2001-01-02",
+		});
+		await member.client.issue.setWatching({
+			issueId: watched.id,
+			watching: true,
+		});
+		const unrelated = await admin.client.issue.create({
+			...newIssue("Not mine, overdue"),
+			dueDate: "2001-01-01",
+		});
+
+		const ids = (
+			await member.client.issues.findMyDue({
+				workspaceId: WORKSPACE,
+				dueBy: "2001-01-07",
+			})
+		).items.map((issue) => issue.id);
+
+		expect(ids).toEqual(
+			expect.arrayContaining([overdue.id, watched.id, soon.id]),
+		);
+		expect(ids.indexOf(overdue.id)).toBeLessThan(ids.indexOf(watched.id));
+		expect(ids.indexOf(watched.id)).toBeLessThan(ids.indexOf(soon.id));
+		expect(ids).not.toContain(later.id);
+		expect(ids).not.toContain(finished.id);
+		expect(ids).not.toContain(unrelated.id);
+	});
+
 	test("outsiders can't list a workspace's work", () =>
 		expectCode(
 			outsider.client.issues.findMine({ workspaceId: WORKSPACE }),

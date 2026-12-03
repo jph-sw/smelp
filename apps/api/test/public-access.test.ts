@@ -181,6 +181,10 @@ const membersOnlyReads: Read[] = [
 		(c) => c.issues.findByIds({ workspaceId, ids: [issueId] }),
 	],
 	["issues.findMine", (c) => c.issues.findMine({ workspaceId })],
+	[
+		"issues.findMyDue",
+		(c) => c.issues.findMyDue({ workspaceId, dueBy: "2026-01-31" }),
+	],
 	["workspaceMembers.find", (c) => c.workspaceMembers.find({ workspaceId })],
 	["workspaceInvites.find", (c) => c.workspaceInvites.find({ workspaceId })],
 	[
