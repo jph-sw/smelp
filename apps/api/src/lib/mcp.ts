@@ -24,6 +24,7 @@ type Api = ReturnType<typeof apiFor>;
 type State = Awaited<ReturnType<Api["states"]["find"]>>[number];
 type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
 type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
+type IssueTemplate = Awaited<ReturnType<Api["issueTemplates"]["find"]>>[number];
 type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
 type Module = Awaited<ReturnType<Api["modules"]["find"]>>[number];
 
@@ -155,6 +156,20 @@ function labelsNamed(labels: Label[], names: string[], project: string) {
 		);
 	});
 	return [...new Set(ids)];
+}
+
+function templateNamed(
+	templates: IssueTemplate[],
+	name: string,
+	project: string,
+) {
+	const template = templates.find((candidate) => same(candidate.name, name));
+	if (template) return template;
+	throw invalid(
+		templates.length === 0
+			? `${project} has no work item templates. A project admin adds them in project settings.`
+			: `No template "${name}" in ${project}. Templates: ${templates.map((t) => t.name).join(", ")}`,
+	);
 }
 
 function cycleNamed(cycles: Cycle[], name: string, project: string) {
@@ -781,7 +796,7 @@ function createServer(api: Api, appUrl: string) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority and labels apply wherever you don't pass your own.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),
@@ -798,6 +813,12 @@ function createServer(api: Api, appUrl: string) {
 				parent: Key.optional().describe(
 					'The key of the work item to put this one under, like an epic\'s, such as "ABC-7". It must be in the same project.',
 				),
+				template: z
+					.string()
+					.optional()
+					.describe(
+						"A work item template's name, as set in the project's settings. An unknown name fails with the project's template names.",
+					),
 			},
 		},
 		({
@@ -814,20 +835,30 @@ function createServer(api: Api, appUrl: string) {
 			cycle,
 			module,
 			parent,
+			template: templateName,
 		}) =>
 			respond(async () => {
 				const { project, states, members } = await projectContext(projectKey);
+				const template = templateName
+					? templateNamed(
+							await api.issueTemplates.find({ projectId: project.id }),
+							templateName,
+							project.id,
+						)
+					: undefined;
 				const initial = state
 					? stateNamed(states, state, project.id)
 					: (states.find((candidate) => candidate.isDefault) ?? states[0]);
 				if (!initial) throw invalid(`${project.id} has no states`);
-				const labelIds = labels?.length
-					? labelsNamed(
-							await api.labels.find({ projectId: project.id }),
-							labels,
-							project.id,
-						)
-					: [];
+				const labelIds = labels
+					? labels.length > 0
+						? labelsNamed(
+								await api.labels.find({ projectId: project.id }),
+								labels,
+								project.id,
+							)
+						: []
+					: (template?.labelIds ?? []);
 				const cycleId = cycle
 					? cycleNamed(
 							await api.cycles.find({ projectId: project.id }),
@@ -846,10 +877,10 @@ function createServer(api: Api, appUrl: string) {
 					projectId: project.id,
 					workspaceId: project.workspaceId,
 					title,
-					description: description ?? "",
+					description: description ?? template?.description ?? "",
 					state: initial.id,
-					type,
-					priority,
+					type: type ?? template?.type,
+					priority: priority ?? template?.priority,
 					assignee: assignee
 						? memberNamed(members, assignee, project.id).userId
 						: undefined,
