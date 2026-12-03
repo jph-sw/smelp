@@ -197,6 +197,8 @@ export type TrashedIssue = Awaited<
 export const restoreIssue = ({ id }: { id: string }) =>
 	orpc.issue.restore({ id });
 
+export const purgeIssue = ({ id }: { id: string }) => orpc.issue.purge({ id });
+
 export const bulkRestoreIssues = (input: {
 	projectId: string;
 	ids: string[];
