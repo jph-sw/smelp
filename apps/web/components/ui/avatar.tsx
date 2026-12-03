@@ -9,15 +9,25 @@ import { cn } from "#/lib/utils";
 
 const SIZE = { sm: "size-6 text-xs", default: "size-8 text-sm", lg: "size-10" };
 
+/**
+ * Hidden from screen readers and agents unless it gets a `label`. Most avatars
+ * sit next to the person's name already; give one that stands alone a label.
+ * The initials stay out of the name either way.
+ */
 function Avatar({
 	className,
 	size = "default",
+	label,
 	...props
 }: React.ComponentProps<typeof AvatarPrimitive> & {
 	size?: keyof typeof SIZE;
+	label?: string;
 }) {
 	return (
 		<AvatarPrimitive
+			{...(label
+				? { role: "img", "aria-label": label }
+				: { "aria-hidden": true })}
 			data-size={size}
 			className={cn(
 				"relative inline-flex shrink-0 overflow-hidden rounded-full",
@@ -47,6 +57,7 @@ function AvatarFallback({
 }: React.ComponentProps<typeof AvatarFallbackPrimitive>) {
 	return (
 		<AvatarFallbackPrimitive
+			aria-hidden
 			className={cn(
 				"flex size-full items-center justify-center rounded-full bg-muted text-muted-foreground inset-ring inset-ring-foreground/10",
 				className,

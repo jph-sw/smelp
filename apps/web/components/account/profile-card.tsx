@@ -76,7 +76,7 @@ export function ProfileCard({ user }: { user: AuthUser }) {
 			className="space-y-6"
 		>
 			<div className="flex items-center gap-4">
-				<Avatar size="lg">
+				<Avatar size="lg" label={user.displayName}>
 					<AvatarImage src={user.image ?? undefined} alt="" />
 					<AvatarFallback>{initials(user.displayName)}</AvatarFallback>
 				</Avatar>

@@ -80,7 +80,11 @@ function IssueOption({
 				)}
 			</span>
 			{issue.assigneeName && (
-				<Avatar size="sm" title={`Assigned to ${issue.assigneeName}`}>
+				<Avatar
+					size="sm"
+					title={`Assigned to ${issue.assigneeName}`}
+					label={`Assigned to ${issue.assigneeName}`}
+				>
 					<AvatarImage src={issue.assigneeImage ?? undefined} alt="" />
 					<AvatarFallback>{initials(issue.assigneeName)}</AvatarFallback>
 				</Avatar>
