@@ -82,6 +82,9 @@
   --accent: oklch(0.955 0.004 256);
   --accent-foreground: oklch(0.22 0.006 256);
   --destructive: oklch(0.56 0.2 25);
+  --success: oklch(0.6 0.15 155);
+  --warning: oklch(0.72 0.16 70);
+  --info: oklch(0.58 0.16 250);
   --border: oklch(0.22 0.006 256 / 9%);
   --input: oklch(0.63 0.006 256);
   --ring: oklch(0.54 0.04 256);
@@ -130,6 +133,9 @@
   --accent: oklch(0.29 0.006 256);
   --accent-foreground: oklch(0.95 0.003 256);
   --destructive: oklch(0.7 0.17 22);
+  --success: oklch(0.74 0.15 155);
+  --warning: oklch(0.8 0.15 75);
+  --info: oklch(0.72 0.13 250);
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 40%);
   --ring: oklch(0.64 0.03 256);
@@ -410,28 +416,182 @@
    exit transition ends. Keyboard-opened surfaces (search, the slash menu, the
    create-work-item and shortcuts dialogs) stay instant on purpose. */
 
-/* Toasts come in and leave through the bottom edge, and follow a swipe. */
+/* Toasts stack behind the newest one and fan out while the pointer or focus is
+   in the region. They come in and leave through the bottom edge, and follow a
+   swipe. The region's --toast-* variables hold the heights. */
+[data-slot="toast-region"] {
+  --toast-peek: 10px;
+  --toast-gap: 8px;
+  width: 22rem;
+  height: var(--toast-front-height);
+  transition: height 400ms var(--ease-out);
+  &[data-expanded] {
+    height: calc(
+      var(--toast-stack-height) + (var(--toast-count) - 1) * var(--toast-gap)
+    );
+  }
+}
+[data-slot="toast-list"] {
+  position: relative;
+  height: 100%;
+}
 [data-slot="toast"] {
-  translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
+  --y: calc(var(--toast-index) * var(--toast-peek) * -1);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: calc(100 - var(--toast-index));
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.625rem;
+  height: var(--toast-height);
+  overflow: hidden;
+  padding: 0.75rem 0.625rem 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--pane-shadow);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  translate: var(--toast-swipe-x, 0px) calc(var(--y) + var(--toast-swipe-y, 0px));
+  scale: calc(1 - var(--toast-index) * 0.05);
+  /* Behind toasts shrink toward the front one's top edge, so each peeks out by
+     exactly --toast-peek. */
+  transform-origin: 50% 0;
   transition:
     translate 400ms var(--ease-out),
+    scale 400ms var(--ease-out),
+    height 400ms var(--ease-out),
     opacity 400ms var(--ease-out);
   user-select: none;
-  &:is([data-starting-style], [data-ending-style]) {
-    opacity: 0;
-    translate: 0 100%;
+  &[data-expanded] {
+    --y: calc(-1 * (var(--toast-offset) + var(--toast-index) * var(--toast-gap)));
+    scale: 1;
   }
-  &[data-swiping] {
+  /* Behind a collapsed stack only the edge shows, so its content fades out. */
+  &:not([data-front], [data-expanded]) {
+    height: var(--toast-front-height);
+    & > * {
+      opacity: 0;
+    }
+  }
+  & > * {
+    transition: opacity 200ms var(--ease-out);
+  }
+  &[data-starting-style] {
     transition: none;
   }
+  &[data-starting-style][data-front] {
+    --y: 100%;
+  }
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+  /* Leaving is quicker than arriving: the toast has done its job. */
+  &[data-ending-style] {
+    transition-duration: 200ms;
+  }
   &[data-ending-style][data-swipe-direction="down"] {
-    translate: var(--toast-swipe-x, 0px) calc(100% + 2rem);
+    --y: calc(100% + 2rem);
   }
   &[data-ending-style][data-swipe-direction="right"] {
     translate: calc(100% + 2rem) var(--toast-swipe-y, 0px);
   }
   &[data-ending-style][data-swipe-direction="left"] {
     translate: calc(-100% - 2rem) var(--toast-swipe-y, 0px);
+  }
+  &[data-swiping] {
+    transition: none;
+  }
+}
+[data-slot="toast-icon"] {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  margin-block: 0.125rem;
+  color: var(--muted-foreground);
+  [data-type="success"] > & {
+    color: var(--success);
+  }
+  [data-type="error"] > & {
+    color: var(--destructive);
+  }
+  [data-type="warning"] > & {
+    color: var(--warning);
+  }
+  [data-type="info"] > & {
+    color: var(--info);
+  }
+  [data-type="loading"] > & {
+    animation: toast-spin 750ms linear infinite;
+  }
+}
+@keyframes toast-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+[data-slot="toast-content"] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-slot="toast"] :is([data-slot="toast-title"], [data-slot="toast-description"]) {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+/* A one-line toast reads the same whether its text came as a title or a
+   description. Under a title, the description steps back. */
+[data-slot="toast-content"] > * {
+  color: var(--popover-foreground);
+  font-weight: 500;
+}
+[data-slot="toast-title"] + [data-slot="toast-description"] {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+[data-slot="toast"] [data-slot="toast-action"] {
+  height: 1.5rem;
+  margin-block: -0.125rem;
+  padding-inline: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 500;
+}
+[data-slot="toast"] [data-slot="toast-close"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-block: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  transition:
+    opacity 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
+  & svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  &:hover {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+}
+/* With a pointer, the close button waits until the toast is hovered or
+   focused. Touch shows it always, though swiping is quicker. */
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="toast"]:not(:hover, :focus-within) [data-slot="toast-close"] {
+    opacity: 0;
   }
 }
 
@@ -522,8 +682,11 @@
   [data-slot="drawer-content"] {
     transition-property: opacity !important;
   }
-  [data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
-    translate: none;
+  [data-slot="toast-region"] {
+    transition: none;
+  }
+  [data-slot="toast-icon"] {
+    animation: none !important;
   }
   :is(
       [data-slot="dialog-content"],
