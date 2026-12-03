@@ -10,12 +10,21 @@ import { CopyLink } from "#/components/copy-link";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
+import { toast } from "#/components/ui/toast";
 import {
 	createWebhook,
 	deleteWebhook,
 	redeliverWebhook,
 	regenerateWebhookSecret,
+	testWebhook,
 	updateWebhook,
 	type Webhook,
 	type WebhookDelivery,
@@ -51,6 +60,28 @@ const EVENT_LABELS: Record<string, string> = {
 
 const eventLabel = (type: string) => EVENT_LABELS[type] ?? type;
 
+type Format = Webhook["format"];
+
+const FORMATS: Record<Format, { label: string; placeholder: string }> = {
+	json: {
+		label: "JSON (signed)",
+		placeholder: "https://example.com/smelp-hook",
+	},
+	slack: {
+		label: "Slack",
+		placeholder: "https://hooks.slack.com/services/…",
+	},
+	discord: {
+		label: "Discord",
+		placeholder: "https://discord.com/api/webhooks/…",
+	},
+	mattermost: {
+		label: "Mattermost",
+		placeholder: "https://mattermost.example.com/hooks/…",
+	},
+	ntfy: { label: "ntfy", placeholder: "https://ntfy.sh/your-topic" },
+};
+
 export function Webhooks({
 	scope,
 	readOnly,
@@ -61,7 +92,7 @@ export function Webhooks({
 	const queryClient = useQueryClient();
 	const options = webhooksQueryOptions(scope);
 	const {
-		data: { webhooks, eventTypes },
+		data: { webhooks, eventTypes, formats, chatDefaultEvents },
 	} = useSuspenseQuery(options);
 	// Only creating and regenerating return the secret, so it shows until the
 	// page is left and is never read back.
@@ -98,6 +129,7 @@ export function Webhooks({
 					scope={scope}
 					webhook={webhook}
 					eventTypes={eventTypes}
+					formats={formats}
 					secret={secret?.webhookId === webhook.id ? secret.secret : null}
 					onSecret={showSecret}
 					onDeleted={() => {
@@ -117,18 +149,28 @@ export function Webhooks({
 					<WebhookForm
 						key={formKey}
 						eventTypes={eventTypes}
+						formats={formats}
+						chatDefaultEvents={chatDefaultEvents}
 						initialUrl=""
+						initialFormat="json"
 						initialEvents={eventTypes}
 						submitLabel="Add webhook"
 						pending={create.isPending}
-						onSubmit={(url, events) => create.mutate({ ...scope, url, events })}
+						onSubmit={(url, format, events) =>
+							create.mutate({ ...scope, url, format, events })
+						}
 					/>
 				</section>
 			)}
 			<div className="space-y-2 text-sm text-muted-foreground">
 				<p>
-					Each event is sent as a JSON POST. Check it came from smelp by
-					computing an HMAC-SHA256 of the X-Smelp-Timestamp header, a dot and
+					Slack, Discord, Mattermost and ntfy get a short message saying who
+					changed which item, with a link to it. Paste the incoming webhook
+					address the service gives you, or an ntfy topic's address.
+				</p>
+				<p>
+					JSON webhooks get each event as a JSON POST. Check it came from smelp
+					by computing an HMAC-SHA256 of the X-Smelp-Timestamp header, a dot and
 					the raw body, keyed with the webhook's secret, and comparing it with
 					the X-Smelp-Signature header after "sha256=". Refuse old timestamps,
 					and use the event's id to skip one you've already handled.
@@ -146,7 +188,10 @@ type EventType = Parameters<typeof createWebhook>[0]["events"][number];
 
 function WebhookForm({
 	eventTypes,
+	formats,
+	chatDefaultEvents,
 	initialUrl,
+	initialFormat,
 	initialEvents,
 	submitLabel,
 	pending,
@@ -154,15 +199,36 @@ function WebhookForm({
 	onCancel,
 }: {
 	eventTypes: string[];
+	formats: Format[];
+	/** Picked for a new chat webhook until someone changes the events. */
+	chatDefaultEvents?: string[];
 	initialUrl: string;
+	initialFormat: Format;
 	initialEvents: string[];
 	submitLabel: string;
 	pending: boolean;
-	onSubmit: (url: string, events: EventType[]) => void;
+	onSubmit: (url: string, format: Format, events: EventType[]) => void;
 	onCancel?: () => void;
 }) {
 	const [url, setUrl] = useState(initialUrl);
+	const [format, setFormat] = useState(initialFormat);
 	const [events, setEvents] = useState(() => new Set(initialEvents));
+	const [eventsTouched, setEventsTouched] = useState(false);
+	const formatItems = formats.map((value) => ({
+		value,
+		label: FORMATS[value].label,
+	}));
+	const changeFormat = (next: Format) => {
+		setFormat(next);
+		// Chat rooms want a few events, not every edit; JSON receivers want all.
+		if (chatDefaultEvents && !eventsTouched) {
+			setEvents(new Set(next === "json" ? eventTypes : chatDefaultEvents));
+		}
+	};
+	const pickEvents = (update: (current: Set<string>) => Set<string>) => {
+		setEventsTouched(true);
+		setEvents(update);
+	};
 	const allChecked = events.size === eventTypes.length;
 	const canSubmit = url.trim() !== "" && events.size > 0;
 
@@ -174,26 +240,46 @@ function WebhookForm({
 				if (!canSubmit) return;
 				onSubmit(
 					url.trim(),
+					format,
 					eventTypes.filter((type) => events.has(type)) as EventType[],
 				);
 			}}
 		>
-			<Input
-				aria-label="Payload URL"
-				placeholder="https://example.com/smelp-hook"
-				maxLength={2000}
-				autoComplete="off"
-				inputMode="url"
-				value={url}
-				onValueChange={(value) => setUrl(value)}
-			/>
+			<div className="flex flex-wrap gap-2">
+				<Select
+					items={formatItems}
+					value={format}
+					onValueChange={(next) => next && changeFormat(next as Format)}
+				>
+					<SelectTrigger aria-label="Send as" className="w-40 shrink-0">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{formatItems.map((item) => (
+							<SelectItem key={item.value} value={item.value}>
+								{item.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				<Input
+					aria-label="Payload URL"
+					className="min-w-0 flex-1 basis-64"
+					placeholder={FORMATS[format].placeholder}
+					maxLength={2000}
+					autoComplete="off"
+					inputMode="url"
+					value={url}
+					onValueChange={(value) => setUrl(value)}
+				/>
+			</div>
 			<fieldset className="flex flex-col gap-2">
 				<legend className="mb-2 text-sm font-medium">Events</legend>
 				<label className="flex items-center gap-2 text-sm">
 					<Checkbox
 						checked={allChecked}
 						onCheckedChange={(checked) =>
-							setEvents(new Set(checked === true ? eventTypes : []))
+							pickEvents(() => new Set(checked === true ? eventTypes : []))
 						}
 					/>
 					All work item events
@@ -204,7 +290,7 @@ function WebhookForm({
 							<Checkbox
 								checked={events.has(type)}
 								onCheckedChange={(checked) =>
-									setEvents((current) => {
+									pickEvents((current) => {
 										const next = new Set(current);
 										if (checked === true) next.add(type);
 										else next.delete(type);
@@ -235,6 +321,7 @@ function WebhookCard({
 	scope,
 	webhook,
 	eventTypes,
+	formats,
 	secret,
 	onSecret,
 	onDeleted,
@@ -243,6 +330,7 @@ function WebhookCard({
 	scope: WebhookScope;
 	webhook: Webhook;
 	eventTypes: string[];
+	formats: Format[];
 	secret: string | null;
 	onSecret: (result: { id: string; secret: string }) => Promise<void>;
 	onDeleted: () => void;
@@ -277,6 +365,17 @@ function WebhookCard({
 		mutationFn: regenerateWebhookSecret,
 		onSuccess: onSecret,
 		onError: (e) => toastError(e, "Couldn't make a new secret."),
+	});
+	const sendTest = useMutation({
+		mutationFn: testWebhook,
+		onSuccess: (result) =>
+			result.error === null
+				? toast({ type: "success", description: "Test message sent." })
+				: toast({
+						type: "error",
+						description: `The test message didn't arrive: ${result.error}`,
+					}),
+		onError: (e) => toastError(e, "Couldn't send a test message."),
 	});
 	const remove = useMutation({
 		mutationFn: deleteWebhook,
@@ -320,19 +419,22 @@ function WebhookCard({
 			{editing ? (
 				<WebhookForm
 					eventTypes={eventTypes}
+					formats={formats}
 					initialUrl={webhook.url}
+					initialFormat={webhook.format}
 					initialEvents={webhook.events}
 					submitLabel="Save"
 					pending={update.isPending}
-					onSubmit={(url, events) =>
-						update.mutate({ webhookId: webhook.id, url, events })
+					onSubmit={(url, format, events) =>
+						update.mutate({ webhookId: webhook.id, url, format, events })
 					}
 					onCancel={() => setEditing(false)}
 				/>
 			) : (
 				<p className="text-sm text-muted-foreground">
+					{FORMATS[webhook.format].label}:{" "}
 					{allEvents
-						? "All work item events"
+						? "all work item events"
 						: webhook.events.map(eventLabel).join(", ")}
 				</p>
 			)}
@@ -347,6 +449,15 @@ function WebhookCard({
 				{!readOnly && !editing && (
 					<Button variant="outline" onClick={() => setEditing(true)}>
 						Edit
+					</Button>
+				)}
+				{!readOnly && (
+					<Button
+						variant="outline"
+						disabled={sendTest.isPending}
+						onClick={() => sendTest.mutate({ webhookId: webhook.id })}
+					>
+						Send test message
 					</Button>
 				)}
 				{!readOnly && (
