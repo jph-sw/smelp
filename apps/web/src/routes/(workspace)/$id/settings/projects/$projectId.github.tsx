@@ -21,7 +21,8 @@ import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	connectGithubRepo,
 	disconnectGithubRepo,
-	githubRepoQueryOptions,
+	type GithubConnection,
+	githubReposQueryOptions,
 	regenerateGithubSecret,
 	updateGithubStateRules,
 } from "#/lib/data/github";
@@ -40,14 +41,14 @@ export const Route = createFileRoute(
 		context: { queryClient, viewer },
 		params: { projectId },
 	}) => {
-		const repo = () =>
-			queryClient.ensureQueryData(githubRepoQueryOptions({ projectId }));
-		// Only project admins can read the connection. An instance admin always
+		const repos = () =>
+			queryClient.ensureQueryData(githubReposQueryOptions({ projectId }));
+		// Only project admins can read the connections. An instance admin always
 		// is one, so theirs loads alongside; anyone else's role comes first.
 		if (viewer.mode === "instanceAdmin") {
 			await Promise.all([
 				ensureProjectAccessData(queryClient, projectId),
-				repo(),
+				repos(),
 				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
 			]);
 			return;
@@ -58,7 +59,7 @@ export const Route = createFileRoute(
 		)?.role;
 		if (role === "admin") {
 			await Promise.all([
-				repo(),
+				repos(),
 				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
 			]);
 		}
@@ -88,12 +89,12 @@ function RouteComponent() {
 				</p>
 			</div>
 			{isArchived && <ArchivedBanner />}
-			<GithubConnection projectId={projectId} readOnly={isArchived} />
+			<GithubConnections projectId={projectId} readOnly={isArchived} />
 		</div>
 	);
 }
 
-function GithubConnection({
+function GithubConnections({
 	projectId,
 	readOnly,
 }: {
@@ -101,17 +102,20 @@ function GithubConnection({
 	readOnly: boolean;
 }) {
 	const queryClient = useQueryClient();
-	const options = githubRepoQueryOptions({ projectId });
-	const { data: connection } = useSuspenseQuery(options);
+	const options = githubReposQueryOptions({ projectId });
+	const { data: connections } = useSuspenseQuery(options);
 	// Only connecting and regenerating return the secret, so it shows until the
 	// page is left and is never read back.
-	const [secret, setSecret] = useState<string | null>(null);
+	const [secret, setSecret] = useState<{
+		connectionId: string;
+		secret: string;
+	} | null>(null);
 	const [repo, setRepo] = useState("");
 
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: options.queryKey });
-	const showSecret = async (result: { secret: string }) => {
-		setSecret(result.secret);
+	const showSecret = async (result: { id: string; secret: string }) => {
+		setSecret({ connectionId: result.id, secret: result.secret });
 		await refresh();
 	};
 
@@ -130,118 +134,124 @@ function GithubConnection({
 	});
 	const disconnect = useMutation({
 		mutationFn: disconnectGithubRepo,
-		onSuccess: async () => {
-			setSecret(null);
+		onSuccess: async ({ connectionId }) => {
+			if (secret?.connectionId === connectionId) setSecret(null);
 			await refresh();
 		},
 		onError: (e) => toastError(e, "Couldn't disconnect the repository."),
 	});
 
-	if (!connection) {
-		if (readOnly) {
-			return (
+	return (
+		<div className="flex flex-col gap-6">
+			{connections.length === 0 && readOnly && (
 				<p className="text-sm text-muted-foreground">
 					No repository is connected.
 				</p>
-			);
-		}
-		return (
-			<form
-				className="flex flex-wrap items-center gap-2"
-				onSubmit={(event) => {
-					event.preventDefault();
-					if (repo.trim()) connect.mutate({ projectId, repo });
-				}}
-			>
-				<Input
-					aria-label="Repository"
-					placeholder="owner/name"
-					className="min-w-48 flex-1 sm:w-72 sm:flex-none"
-					maxLength={300}
-					autoComplete="off"
-					value={repo}
-					onValueChange={(value) => setRepo(value)}
-				/>
-				<Button type="submit" disabled={!repo.trim() || connect.isPending}>
-					Connect repository
-				</Button>
-			</form>
-		);
-	}
-
-	return (
-		<div className="flex flex-col gap-4">
-			<p className="text-sm">
-				Connected to{" "}
-				<a
-					href={`https://github.com/${connection.repo}`}
-					target="_blank"
-					rel="noopener noreferrer"
-					className="font-medium underline-offset-3 hover:underline"
-				>
-					{connection.repo}
-				</a>
-				.
-			</p>
-			<CopyLink
-				title="Payload URL"
-				hint="GitHub sends the repository's events here."
-				link={`${window.location.origin}${connection.webhookPath}`}
-				copiedMessage="Address copied."
-			/>
-			{secret && (
-				<CopyLink
-					title="Secret"
-					hint="It won't be shown again, so copy it now."
-					link={secret}
-					copiedMessage="Secret copied."
-				/>
 			)}
-			<div className="space-y-2 text-sm text-muted-foreground">
-				<p>To finish, add a webhook to the repository on GitHub:</p>
-				<ol className="list-decimal space-y-1 pl-5">
-					<li>Open Settings, then Webhooks, then Add webhook.</li>
-					<li>
-						Paste the payload URL and the secret, and set the content type to
-						application/json.
-					</li>
-					<li>
-						Choose "Let me select individual events" and tick Branch or tag
-						creation, Pushes and Pull requests.
-					</li>
-				</ol>
-				{!secret && !readOnly && (
-					<p>
-						Lost the secret? Make a new one and paste it into the webhook on
-						GitHub.
-					</p>
-				)}
-			</div>
-			<StateRules
-				projectId={projectId}
-				openedStateId={connection.openedStateId}
-				mergedStateId={connection.mergedStateId}
-				readOnly={readOnly}
-			/>
-			{!readOnly && (
-				<div className="flex flex-wrap gap-2">
-					<ConfirmButton
-						buttonLabel="Regenerate secret"
-						title="Make a new secret?"
-						description="GitHub's deliveries are refused until you paste the new secret into the webhook."
-						confirmLabel="Regenerate secret"
-						disabled={regenerate.isPending}
-						onConfirm={() => regenerate.mutate({ projectId })}
+			{connections.map((connection) => (
+				<section
+					key={connection.id}
+					aria-label={connection.repo}
+					className="flex flex-col gap-4 rounded-lg border p-4"
+				>
+					<h2 className="text-sm font-medium">
+						<a
+							href={`https://github.com/${connection.repo}`}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="underline-offset-3 hover:underline"
+						>
+							{connection.repo}
+						</a>
+					</h2>
+					<CopyLink
+						title="Payload URL"
+						hint="GitHub sends the repository's events here."
+						link={`${window.location.origin}${connection.webhookPath}`}
+						copiedMessage="Address copied."
 					/>
-					<ConfirmButton
-						buttonLabel="Disconnect"
-						title={`Disconnect ${connection.repo}?`}
-						description="New branches, commits and pull requests stop showing on work items. What is already linked stays."
-						confirmLabel="Disconnect"
-						disabled={disconnect.isPending}
-						onConfirm={() => disconnect.mutate({ projectId })}
+					{secret?.connectionId === connection.id && (
+						<CopyLink
+							title="Secret"
+							hint="It won't be shown again, so copy it now."
+							link={secret.secret}
+							copiedMessage="Secret copied."
+						/>
+					)}
+					<StateRules
+						projectId={projectId}
+						connection={connection}
+						readOnly={readOnly}
 					/>
+					{!readOnly && (
+						<div className="flex flex-wrap gap-2">
+							<ConfirmButton
+								buttonLabel="Regenerate secret"
+								title={`Make a new secret for ${connection.repo}?`}
+								description="GitHub's deliveries are refused until you paste the new secret into the webhook."
+								confirmLabel="Regenerate secret"
+								disabled={regenerate.isPending}
+								onConfirm={() =>
+									regenerate.mutate({ connectionId: connection.id })
+								}
+							/>
+							<ConfirmButton
+								buttonLabel="Disconnect"
+								title={`Disconnect ${connection.repo}?`}
+								description="New branches, commits and pull requests from it stop showing on work items. What is already linked stays."
+								confirmLabel="Disconnect"
+								disabled={disconnect.isPending}
+								onConfirm={() =>
+									disconnect.mutate({ connectionId: connection.id })
+								}
+							/>
+						</div>
+					)}
+				</section>
+			))}
+			{connections.length > 0 && (
+				<div className="space-y-2 text-sm text-muted-foreground">
+					<p>To finish, add a webhook to each repository on GitHub:</p>
+					<ol className="list-decimal space-y-1 pl-5">
+						<li>Open Settings, then Webhooks, then Add webhook.</li>
+						<li>
+							Paste the repository's payload URL and secret, and set the content
+							type to application/json.
+						</li>
+						<li>
+							Choose "Let me select individual events" and tick Branch or tag
+							creation, Pushes and Pull requests.
+						</li>
+					</ol>
+					{!readOnly && (
+						<p>
+							Lost a secret? Make a new one and paste it into that repository's
+							webhook on GitHub.
+						</p>
+					)}
 				</div>
+			)}
+			{!readOnly && (
+				<form
+					className="flex flex-wrap items-center gap-2"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (repo.trim()) connect.mutate({ projectId, repo });
+					}}
+				>
+					<Input
+						aria-label="Repository"
+						placeholder="owner/name"
+						className="min-w-48 flex-1 sm:w-72 sm:flex-none"
+						maxLength={300}
+						autoComplete="off"
+						value={repo}
+						onValueChange={(value) => setRepo(value)}
+					/>
+					<Button type="submit" disabled={!repo.trim() || connect.isPending}>
+						Connect repository
+					</Button>
+				</form>
 			)}
 		</div>
 	);
@@ -252,15 +262,14 @@ const NO_RULE = "none";
 
 function StateRules({
 	projectId,
-	openedStateId,
-	mergedStateId,
+	connection,
 	readOnly,
 }: {
 	projectId: string;
-	openedStateId: string | null;
-	mergedStateId: string | null;
+	connection: GithubConnection;
 	readOnly: boolean;
 }) {
+	const { id: connectionId, openedStateId, mergedStateId } = connection;
 	const queryClient = useQueryClient();
 	const { data: states } = useSuspenseQuery(statesQueryOptions({ projectId }));
 	const items = [
@@ -270,10 +279,13 @@ function StateRules({
 
 	const save = useMutation({
 		mutationFn: updateGithubStateRules,
-		onSuccess: (connection) =>
+		onSuccess: (updated) =>
 			queryClient.setQueryData(
-				githubRepoQueryOptions({ projectId }).queryKey,
-				connection,
+				githubReposQueryOptions({ projectId }).queryKey,
+				(connections) =>
+					connections?.map((existing) =>
+						existing.id === updated.id ? updated : existing,
+					),
 			),
 		onError: (e) => toastError(e, "Couldn't save the rule."),
 	});
@@ -284,20 +296,20 @@ function StateRules({
 			hint: "Moves items that haven't started yet.",
 			value: openedStateId,
 			change: (id: string | null) =>
-				save.mutate({ projectId, openedStateId: id, mergedStateId }),
+				save.mutate({ connectionId, openedStateId: id, mergedStateId }),
 		},
 		{
 			label: "When a pull request merges",
 			hint: `Moves the items it closes, like "Fixes ${projectId}-1", unless they're already complete.`,
 			value: mergedStateId,
 			change: (id: string | null) =>
-				save.mutate({ projectId, openedStateId, mergedStateId: id }),
+				save.mutate({ connectionId, openedStateId, mergedStateId: id }),
 		},
 	];
 
 	return (
 		<div className="flex flex-col gap-3">
-			<h2 className="text-sm font-medium">Move work items</h2>
+			<h3 className="text-sm font-medium">Move work items</h3>
 			{rules.map((rule) => (
 				<div
 					key={rule.label}
