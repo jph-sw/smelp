@@ -56,13 +56,14 @@ const post = (headers: Record<string, string>) =>
 	);
 
 const clients: Client[] = [];
-async function connect(token: string) {
+// Every call counts against the caller IP's rate limit, so a group of tests
+// with its own IP leaves room for the rest of the file.
+async function connect(token: string, ip = "198.18.5.1") {
 	const client = new Client({ name: "test-agent", version: "1.0.0" });
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(ENDPOINT), {
 			requestInit: { headers: { authorization: `Bearer ${token}` } },
-			fetch: (url, init) =>
-				mcpResponse(new Request(String(url), init), "198.18.5.1"),
+			fetch: (url, init) => mcpResponse(new Request(String(url), init), ip),
 		}),
 	);
 	clients.push(client);
@@ -1003,6 +1004,84 @@ describe("relating and linking items", () => {
 			expect(result.isError).toBe(true);
 			expect(result.text).toMatch(/Forbidden|Not Found/);
 		}
+	});
+});
+
+describe("seeing an item's development", () => {
+	let devAgent: Client;
+	beforeAll(async () => {
+		devAgent = await connect(ada.token, "198.18.5.2");
+	});
+
+	const addRef = (
+		issueId: string,
+		ref: { kind: string; ref: string; state?: string; updatedAt: number },
+	) =>
+		sql`INSERT INTO issue_github_ref ${sql({
+			id: crypto.randomUUID(),
+			issueId,
+			repo: "acme/app",
+			kind: ref.kind,
+			ref: ref.ref,
+			title: `${ref.kind} ${ref.ref}`,
+			url: `https://github.com/acme/app/${ref.kind}/${ref.ref}`,
+			state: ref.state ?? null,
+			author: "ada",
+			createdAt: ref.updatedAt,
+			updatedAt: ref.updatedAt,
+		})}`;
+
+	test("get_work_item lists a merged pull request, branches and the latest commits", async () => {
+		const { key } = await value(devAgent, "create_work_item", {
+			project: PROJECT,
+			title: "Shipped through a PR",
+		});
+		expect(
+			(await value(devAgent, "get_work_item", { key })).development,
+		).toEqual({ pullRequests: [], branches: [], commits: [], moreCommits: 0 });
+
+		await addRef(key, {
+			kind: "pull_request",
+			ref: "42",
+			state: "merged",
+			updatedAt: 1000,
+		});
+		await addRef(key, { kind: "branch", ref: "feat/ship", updatedAt: 1000 });
+		for (let index = 1; index <= 12; index += 1) {
+			await addRef(key, {
+				kind: "commit",
+				ref: `sha${index}`,
+				updatedAt: index,
+			});
+		}
+
+		const { development } = await value(devAgent, "get_work_item", { key });
+		expect(development.pullRequests).toEqual([
+			{
+				number: 42,
+				title: "pull_request 42",
+				url: "https://github.com/acme/app/pull_request/42",
+				state: "merged",
+				repo: "acme/app",
+			},
+		]);
+		expect(development.branches).toEqual([
+			{
+				name: "feat/ship",
+				url: "https://github.com/acme/app/branch/feat/ship",
+				repo: "acme/app",
+			},
+		]);
+		expect(development.commits).toHaveLength(10);
+		expect(development.commits[0]).toEqual({
+			sha: "sha12",
+			title: "commit sha12",
+			author: "ada",
+			url: "https://github.com/acme/app/commit/sha12",
+			repo: "acme/app",
+		});
+		expect(development.commits.at(-1).sha).toBe("sha3");
+		expect(development.moreCommits).toBe(2);
 	});
 });
 
