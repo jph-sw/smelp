@@ -222,6 +222,22 @@ Other clients take a URL and headers, usually in a JSON file shaped like this:
 
 Agents name work items by their key, like `ABC-12`, and states and people by name. Revoking a token cuts its agent off right away.
 
+## The smelp command line
+
+`smelp` lists, creates and opens work items from a terminal, and `smelp start ABC-12` creates or switches to the item's git branch and moves it to In Progress. Each release has a single-file binary for Linux, macOS and Windows on [its GitHub release](https://github.com/jph-sw/smelp/releases/latest), named `smelp-<os>-<arch>`, with checksums in `SHA256SUMS`. On Linux (use `smelp-linux-arm64` on ARM):
+
+```sh
+curl -fLO https://github.com/jph-sw/smelp/releases/latest/download/smelp-linux-x64
+curl -fLO https://github.com/jph-sw/smelp/releases/latest/download/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+install -m 755 smelp-linux-x64 ~/.local/bin/smelp
+smelp --version
+```
+
+On macOS, take `smelp-darwin-arm64` (Apple silicon) or `smelp-darwin-x64`, and check it with `shasum -a 256 --check --ignore-missing SHA256SUMS`. macOS blocks downloaded binaries that aren't notarized, so run `xattr -d com.apple.quarantine smelp-darwin-arm64` once. On Windows, download `smelp-windows-x64.exe`.
+
+Then sign in with `smelp login --url https://smelp.example.com` and an API token from your account page, and run `smelp help` for the rest.
+
 ## Backup
 
 Your data is a SQLite database, which includes photos, and a folder of attached files (`/data/attachments`), both on the `smelp-data` Docker volume.
@@ -357,16 +373,14 @@ Without Docker, `PORT`, `DATABASE_PATH` and `WEB_DIST` set the port, the databas
 
 1. Set the new version in `package.json`, and move the changes under it in `CHANGELOG.md`, with the date.
 2. Run `bun run test:upgrade v0.19.0`, using the previous release's tag. It builds that version and this one in Docker, adds data to the old one, upgrades the same volume and checks nothing was lost. Add `--bun` to run them without Docker.
-3. Merge to `main`, then tag that commit and publish the release notes:
+3. Merge to `main`, then tag that commit:
 
 ```sh
 git tag -a v0.20.0 -m "smelp 0.20.0"
 git push origin v0.20.0
-awk '/^## 0.20.0/{found=1; next} /^## /{found=0} found' CHANGELOG.md > notes.md
-gh release create v0.20.0 --title "smelp 0.20.0" --notes-file notes.md
 ```
 
-4. Pushing the tag runs the Release workflow, which publishes the image as `0.20.0`, `0.20` and `latest`. Run `gh run watch` and pick it to follow it until it's done. To publish an existing tag again, run `gh workflow run release.yml -f tag=v0.20.0`. That only moves `latest` when the tag is the newest release.
+4. Pushing the tag runs the Release workflow. It publishes the image as `0.20.0`, `0.20` and `latest`, creates the GitHub release with that version's section of `CHANGELOG.md` as its notes, and attaches the CLI binaries and their checksums. Run `gh run watch` and pick it to follow it until it's done. To publish an existing tag again, run `gh workflow run release.yml -f tag=v0.20.0`. That keeps the release's notes, replaces its binaries, and only moves `latest` when the tag is the newest release.
 
 ## License
 
