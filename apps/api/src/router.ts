@@ -105,6 +105,11 @@ import {
 	fetchGithubImport,
 	previewGithubImport,
 } from "./routes/github-import";
+import {
+	applyGitlabImport,
+	fetchGitlabImport,
+	previewGitlabImport,
+} from "./routes/gitlab-import";
 import { findProjectInsights } from "./routes/insights";
 import {
 	backUpInstanceNow,
@@ -391,6 +396,11 @@ export const router = {
 		fetch: fetchGithubImport,
 		preview: previewGithubImport,
 		apply: applyGithubImport,
+	},
+	gitlabImport: {
+		fetch: fetchGitlabImport,
+		preview: previewGitlabImport,
+		apply: applyGitlabImport,
 	},
 	jiraImport: {
 		preview: previewJiraImport,

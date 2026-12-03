@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import * as v from "valibot";
 import { requireWorkspacePermission } from "../lib/access";
 import {
@@ -14,47 +13,18 @@ import {
 	MappingEntries,
 	previewPlan,
 } from "../lib/import-apply";
+import { snapshotStore, streamFetch } from "../lib/import-fetch";
 import { buildPlan, type ImportData, type Mapping } from "../lib/import-plan";
 import { base } from "../orpc";
 
 // Importing a GitHub repository takes three calls. `fetch` reads the repository with
 // the token and streams its progress; the token is dropped once it's done, and what
-// was read is kept here for an hour. `preview` and `apply` then work on that copy,
-// like the Jira import works on its file.
+// was read is kept for an hour. `preview` and `apply` then work on that copy, like
+// the Jira import works on its file.
 
-const SNAPSHOT_TTL = 60 * 60 * 1000;
-
-type Snapshot = {
-	workspaceId: string;
-	userId: string;
-	data: ImportData<GithubIssue>;
-	expiresAt: number;
-};
-
-const snapshots = new Map<string, Snapshot>();
-
-function sweep() {
-	const now = Date.now();
-	for (const [id, snapshot] of snapshots) {
-		if (snapshot.expiresAt <= now) snapshots.delete(id);
-	}
-}
-
-function snapshotFor(id: string, workspaceId: string, userId: string) {
-	sweep();
-	const snapshot = snapshots.get(id);
-	if (
-		!snapshot ||
-		snapshot.workspaceId !== workspaceId ||
-		snapshot.userId !== userId
-	) {
-		throw new ORPCError("NOT_FOUND", {
-			message:
-				"What was read from GitHub has expired. Fetch the repository again.",
-		});
-	}
-	return snapshot;
-}
+const snapshots = snapshotStore<ImportData<GithubIssue>>(
+	"What was read from GitHub has expired. Fetch the repository again.",
+);
 
 const FetchInput = v.object({
 	workspaceId: v.string(),
@@ -86,80 +56,24 @@ export const fetchGithubImport = base
 			IMPORT_PERMISSION,
 		);
 
-		const abort = new AbortController();
-		// Set from the progress callback, which TypeScript can't follow.
-		let latest = null as GithubProgress | null;
-		let wake: (() => void) | null = null;
-		let finished = false;
-		const job = fetchGithubRepo({
-			repo: input.repo,
-			token: input.token,
-			signal: abort.signal,
-			onProgress: (progress) => {
-				latest = progress;
-				wake?.();
-			},
-		});
-		// Its failure is read below, after the last progress went out.
-		job
-			.catch(() => undefined)
-			.finally(() => {
-				finished = true;
-				wake?.();
-			});
-
-		try {
-			while (!finished) {
-				if (!latest) {
-					await new Promise<void>((resolve) => {
-						wake = resolve;
-					});
-					wake = null;
-				}
-				const progress = latest;
-				latest = null;
-				if (progress) yield { type: "progress" as const, progress };
-			}
-
-			let data: ImportData<GithubIssue>;
-			try {
-				data = await job;
-			} catch (error) {
-				if (error instanceof GithubImportError) {
-					throw new ORPCError("BAD_REQUEST", { message: error.message });
-				}
-				throw error;
-			}
-
-			// One copy per person and workspace: a new fetch replaces the last.
-			sweep();
-			for (const [id, snapshot] of snapshots) {
-				if (
-					snapshot.workspaceId === workspace.id &&
-					snapshot.userId === caller.userId
-				) {
-					snapshots.delete(id);
-				}
-			}
-			const snapshotId = crypto.randomUUID();
-			snapshots.set(snapshotId, {
-				workspaceId: workspace.id,
-				userId: caller.userId,
-				data,
-				expiresAt: Date.now() + SNAPSHOT_TTL,
-			});
-
-			const dryRun = await previewPlan(
-				workspace,
-				caller.userId,
-				GITHUB_PROFILE.source,
-				plan(data, {}),
-			);
-			yield { type: "done" as const, snapshotId, dryRun };
-		} finally {
-			// The browser went away: stop asking GitHub.
-			abort.abort();
-		}
+		const data = yield* streamFetch<GithubProgress, ImportData<GithubIssue>>(
+			(signal, onProgress) =>
+				fetchGithubRepo({
+					repo: input.repo,
+					token: input.token,
+					signal,
+					onProgress,
+				}),
+			GithubImportError,
+		);
+		const snapshotId = snapshots.put(workspace.id, caller.userId, data);
+		const dryRun = await previewPlan(
+			workspace,
+			caller.userId,
+			GITHUB_PROFILE.source,
+			plan(data, {}),
+		);
+		yield { type: "done" as const, snapshotId, dryRun };
 	});
 
 export const previewGithubImport = base
@@ -170,7 +84,7 @@ export const previewGithubImport = base
 			input.workspaceId,
 			IMPORT_PERMISSION,
 		);
-		const { data } = snapshotFor(input.snapshotId, workspace.id, caller.userId);
+		const data = snapshots.get(input.snapshotId, workspace.id, caller.userId);
 		return previewPlan(
 			workspace,
 			caller.userId,
@@ -187,7 +101,7 @@ export const applyGithubImport = base
 			input.workspaceId,
 			IMPORT_PERMISSION,
 		);
-		const { data } = snapshotFor(input.snapshotId, workspace.id, caller.userId);
+		const data = snapshots.get(input.snapshotId, workspace.id, caller.userId);
 		const result = await applyPlan(
 			workspace,
 			caller.userId,
