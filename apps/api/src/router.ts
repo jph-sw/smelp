@@ -95,6 +95,7 @@ import {
 	findIssue,
 	updateIssue,
 } from "./routes/issue";
+import { bulkDeleteIssues, bulkUpdateIssues } from "./routes/issue-bulk";
 import { moveIssue } from "./routes/issue-move";
 import {
 	addIssueRelation,
@@ -297,6 +298,8 @@ export const router = {
 		findMyDue: findMyDueIssues,
 		search: searchIssues,
 		resolveKeys: resolveIssueKeys,
+		bulkUpdate: bulkUpdateIssues,
+		bulkDelete: bulkDeleteIssues,
 	},
 	jiraImport: {
 		preview: previewJiraImport,
