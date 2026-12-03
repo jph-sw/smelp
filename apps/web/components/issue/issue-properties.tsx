@@ -5,10 +5,20 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
+import {
+	createSelectController,
+	type SelectController,
+} from "@ui-sdk/react/select";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useDebouncedSave } from "#/hooks/use-debounced-save";
+import { useItemFieldShortcuts } from "#/hooks/use-item-shortcuts";
+import { currentUserQueryOptions } from "#/lib/auth";
 import { invalidateCycles } from "#/lib/data/cycle";
 import { deleteIssue, duplicateIssue } from "#/lib/data/issue";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
@@ -74,6 +84,7 @@ function PropertySelect({
 	items,
 	empty,
 	disabled,
+	controller,
 	onChange,
 }: {
 	label: string;
@@ -82,6 +93,7 @@ function PropertySelect({
 	/** The value means "not set", so it shows muted. */
 	empty?: boolean;
 	disabled: boolean;
+	controller?: SelectController<string>;
 	onChange: (value: string) => void;
 }) {
 	return (
@@ -91,6 +103,7 @@ function PropertySelect({
 				value={value}
 				disabled={disabled}
 				onValueChange={(next) => next != null && onChange(next)}
+				controller={controller}
 			>
 				<SelectTrigger
 					aria-label={label}
@@ -307,6 +320,42 @@ export function IssueProperties({
 		projectId: issue.projectId,
 	});
 
+	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
+	// Opened by a shortcut, a picker hands focus back to where it was rather
+	// than to its trigger, where typing the next shortcut would pick an option.
+	// With nothing focused, that's the panel itself.
+	const panelRef = useRef<HTMLDivElement>(null);
+	const openByKey = (picker: { open: () => unknown }) => () => {
+		if (document.activeElement === document.body) {
+			panelRef.current?.focus({ preventScroll: true });
+		}
+		picker.open();
+	};
+	const [pickers] = useState(() => ({
+		state: createSelectController(),
+		assignee: createSelectController(),
+		priority: createSelectController(),
+		labels: createSelectController<string, true>(),
+	}));
+	// Only a member of the project can be its assignee.
+	const me =
+		user && members.some((member) => member.userId === user.id)
+			? user.id
+			: null;
+	useItemFieldShortcuts({
+		enabled: canWrite,
+		target: () => issue.id,
+		onState: openByKey(pickers.state),
+		onAssignee: openByKey(pickers.assignee),
+		onPriority: openByKey(pickers.priority),
+		onLabels: labels.length > 0 ? openByKey(pickers.labels) : undefined,
+		onAssignToMe: me
+			? () => {
+					if (issue.assignee !== me) onUpdate({ assignee: me });
+				}
+			: undefined,
+	});
+
 	const { mutateAsync: remove } = useMutation({
 		mutationFn: deleteIssue,
 		onSuccess: async () => {
@@ -357,12 +406,13 @@ export function IssueProperties({
 	});
 
 	return (
-		<div className="flex flex-col">
+		<div ref={panelRef} tabIndex={-1} className="flex flex-col outline-none">
 			<PropertyGroup title="Status">
 				<PropertySelect
 					label="State"
 					value={issue.state}
 					disabled={!canWrite}
+					controller={pickers.state}
 					onChange={(state) => onUpdate({ state })}
 					items={states.map((state) => ({
 						label: state.name,
@@ -385,6 +435,7 @@ export function IssueProperties({
 							"text-muted-foreground hover:text-foreground",
 							REVEAL_ON_ROW_HOVER,
 						)}
+						controller={pickers.assignee}
 						onChange={(assignee) => onUpdate({ assignee })}
 					/>
 				</PropertyRow>
@@ -393,6 +444,7 @@ export function IssueProperties({
 					value={issue.priority}
 					empty={issue.priority === "none"}
 					disabled={!canWrite}
+					controller={pickers.priority}
 					onChange={(priority) =>
 						isIssuePriority(priority) && onUpdate({ priority })
 					}
@@ -472,6 +524,7 @@ export function IssueProperties({
 							labels={labels}
 							disabled={!canWrite}
 							className={QUIET_TRIGGER}
+							controller={pickers.labels}
 							onChange={(labelIds) => setLabels(labelIds)}
 						/>
 					) : (

@@ -1,5 +1,6 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { SelectController } from "@ui-sdk/react/select";
 import type { Label } from "#/lib/data/label";
 import { cn } from "#/lib/utils";
 import { LabelChips, LabelDot, labelsOf } from "../label/label-chips";
@@ -61,12 +62,15 @@ export function LabelSelect({
 	labels,
 	disabled,
 	className,
+	controller,
 	onChange,
 }: {
 	value: string[];
 	labels: Label[];
 	disabled?: boolean;
 	className?: string;
+	/** Opens the picker from elsewhere, like a shortcut. */
+	controller?: SelectController<string, true>;
 	onChange: (labelIds: string[]) => void;
 }) {
 	const selected = labelsOf(labels, value);
@@ -83,6 +87,7 @@ export function LabelSelect({
 			value={selected.map((label) => label.id)}
 			onValueChange={(next) => onChange(next)}
 			itemToLabel={nameOf}
+			controller={controller}
 		>
 			<SelectTrigger
 				aria-label={
