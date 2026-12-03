@@ -83,10 +83,8 @@ describe("backing up from the instance admin page", () => {
 			`attachment; filename="${last?.file}"`,
 		);
 
-		const saved = path.join(
-			mkdtempSync(path.join(tmpdir(), "smelp-download-")),
-			"backup.sqlite",
-		);
+		const folder = mkdtempSync(path.join(tmpdir(), "smelp-download-"));
+		const saved = path.join(folder, "backup.sqlite");
 		writeFileSync(saved, new Uint8Array(await response.arrayBuffer()));
 		const db = new Database(saved, { readonly: true });
 		try {
@@ -98,6 +96,7 @@ describe("backing up from the instance admin page", () => {
 			).toMatchObject({ n: expect.any(Number) });
 		} finally {
 			db.close();
+			rmSync(folder, { recursive: true, force: true });
 		}
 	});
 
@@ -156,18 +155,23 @@ describe("backing up from the instance admin page", () => {
 		expect(response.headers.get("Cache-Control")).toBe("no-store");
 
 		const out = mkdtempSync(path.join(tmpdir(), "smelp-untar-"));
-		const tarFile = path.join(out, "attachments.tar");
-		writeFileSync(tarFile, new Uint8Array(await response.arrayBuffer()));
-		const untar = Bun.spawnSync(["tar", "-xf", tarFile, "-C", out]);
-		expect(untar.exitCode).toBe(0);
-		for (const [key, text] of Object.entries(files)) {
+		try {
+			const tarFile = path.join(out, "attachments.tar");
+			writeFileSync(tarFile, new Uint8Array(await response.arrayBuffer()));
+			const untar = Bun.spawnSync(["tar", "-xf", tarFile, "-C", out]);
+			expect(untar.exitCode).toBe(0);
+			for (const [key, text] of Object.entries(files)) {
+				expect(
+					readFileSync(path.join(out, `${name}.attachments`, key), "utf8"),
+				).toBe(text);
+			}
 			expect(
-				readFileSync(path.join(out, `${name}.attachments`, key), "utf8"),
-			).toBe(text);
+				Bun.file(path.join(out, `${name}.attachments`, "not-an-attachment"))
+					.size,
+			).toBe(0);
+		} finally {
+			rmSync(out, { recursive: true, force: true });
 		}
-		expect(
-			Bun.file(path.join(out, `${name}.attachments`, "not-an-attachment")).size,
-		).toBe(0);
 
 		const plain = "smelp-without-files.sqlite";
 		writeFileSync(path.join(directory, plain), "");
