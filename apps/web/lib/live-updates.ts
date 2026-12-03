@@ -17,6 +17,9 @@ const WORKSPACE_WIDE = new Set([
 	"module",
 ]);
 
+// Lists of who belongs where, which a change to the workspace's members may change.
+const PEOPLE = new Set(["workspaces", "project-members"]);
+
 /** Whether a cached query may show something these events changed. */
 export function isAffected(
 	queryKey: readonly unknown[],
@@ -24,14 +27,58 @@ export function isAffected(
 ) {
 	const [head, ...rest] = queryKey;
 	if (typeof head === "string" && WORKSPACE_WIDE.has(head)) return true;
+	// A change to the workspace itself shows in anything kept for it, like its members.
+	if (
+		typeof head === "string" &&
+		PEOPLE.has(head) &&
+		events.some((event) => event.projectId === null)
+	) {
+		return true;
+	}
 	const ids = new Set(
-		events.flatMap((event) => [event.projectId, ...event.itemIds]),
+		events.flatMap((event) => [
+			...(event.projectId === null ? [event.workspaceId] : [event.projectId]),
+			...event.itemIds,
+		]),
 	);
 	return rest.some((part) =>
 		typeof part === "string"
 			? ids.has(part)
 			: Array.isArray(part) && part.some((id) => ids.has(id)),
 	);
+}
+
+/**
+ * Clears what's cached for a deleted project or workspace. A failed refetch would
+ * keep the old data on screen, while a cleared query the page reads loads again
+ * and shows that it's gone.
+ */
+export function forgetDeleted(
+	queryClient: QueryClient,
+	events: readonly LiveEvent[],
+) {
+	const gone = new Set<string>();
+	for (const event of events) {
+		if (event.kind === "project.deleted" && event.projectId !== null) {
+			gone.add(event.projectId);
+		}
+		if (event.kind === "workspace.deleted") {
+			gone.add(event.workspaceId);
+			const projects = queryClient.getQueryData<{ id: string }[]>([
+				"projects",
+				event.workspaceId,
+			]);
+			for (const project of projects ?? []) gone.add(project.id);
+		}
+	}
+	if (gone.size === 0) return;
+	// A work item's key, like "ABC-12", names its project too.
+	const names = (part: unknown) =>
+		typeof part === "string" &&
+		(gone.has(part) || gone.has(part.replace(/-\d+$/, "")));
+	void queryClient.resetQueries({
+		predicate: ({ queryKey: [, ...rest] }) => rest.some(names),
+	});
 }
 
 const BATCH_MS = 100;
@@ -69,6 +116,7 @@ export function startLiveUpdates(
 		flushTimer = undefined;
 		const events = pending;
 		pending = [];
+		forgetDeleted(queryClient, events);
 		void queryClient.invalidateQueries({
 			predicate: (query) => isAffected(query.queryKey, events),
 		});

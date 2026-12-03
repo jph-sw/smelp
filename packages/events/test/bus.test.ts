@@ -67,7 +67,11 @@ test("drain waits for slow listeners and the events they emit", async () => {
 	const slow = async () => {
 		await Bun.sleep(20);
 		seen.push("slow");
-		eventBus.emit({ ...event, type: "workspace.deleted" });
+		eventBus.emit({
+			...event,
+			type: "workspace.deleted",
+			payload: { name: "Acme", memberIds: [] },
+		});
 	};
 	const follow = async () => {
 		await Bun.sleep(20);

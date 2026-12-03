@@ -219,6 +219,85 @@ describe("the live stream", () => {
 		await narrowed.close();
 	});
 
+	test("tells the workspace's members, and the removed one, of a removal", async () => {
+		const outsider = await createUser("outsider");
+		const leaving = await createUser("leaving");
+		await addMember(workspaceId, leaving.id, "member");
+		const memberStream = await openStream(member.headers);
+		const leavingStream = await openStream(leaving.headers);
+		const outsiderStream = await openStream(outsider.headers);
+		const memberId = (
+			(await sql`
+				SELECT id FROM auth_space_member
+				WHERE spaceId = ${workspaceId} AND userId = ${leaving.id}
+			`) as { id: string }[]
+		)[0]?.id as string;
+		await owner.client.workspaceMembers.remove({ workspaceId, memberId });
+		await eventBus.drain();
+		const removed = {
+			kind: "workspace.member_removed",
+			workspaceId,
+			projectId: null,
+			itemIds: [],
+		};
+		expect(await memberStream.next()).toEqual(removed);
+		expect(await leavingStream.next()).toEqual(removed);
+		const unheard = await Promise.race([outsiderStream.next(), Bun.sleep(50)]);
+		expect(unheard).toBeUndefined();
+		await memberStream.close();
+		await leavingStream.close();
+		await outsiderStream.close();
+	});
+
+	test("tells those who could see a deleted project, and nobody else", async () => {
+		const id = "LVD";
+		await owner.client.project.create({
+			id,
+			name: "Doomed",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId,
+		});
+		const memberStream = await openStream(member.headers);
+		const ownerStream = await openStream(owner.headers);
+		await owner.client.project.delete({ projectId: id });
+		await eventBus.drain();
+		// The member, not in the project, hears only the next change in one they are in.
+		await owner.client.issue.update({
+			id: items.get(OPEN) as string,
+			title: "After the delete",
+		});
+		await eventBus.drain();
+		expect(await ownerStream.next()).toEqual({
+			kind: "project.deleted",
+			workspaceId,
+			projectId: id,
+			itemIds: [],
+		});
+		expect(await memberStream.next()).toMatchObject({
+			kind: "issue.updated",
+			projectId: OPEN,
+		});
+		await memberStream.close();
+		await ownerStream.close();
+	});
+
+	test("tells a deleted workspace's members", async () => {
+		const doomed = (await owner.client.workspace.create({ name: "Doomed" })).id;
+		await addMember(doomed, member.id, "member");
+		const stream = await openStream(member.headers);
+		await owner.client.workspace.delete({ workspaceId: doomed });
+		await eventBus.drain();
+		expect(await stream.next()).toEqual({
+			kind: "workspace.deleted",
+			workspaceId: doomed,
+			projectId: null,
+			itemIds: [],
+		});
+		await stream.close();
+	});
+
 	test("lets go of a stream when the tab closes", async () => {
 		const before = openLiveStreamCount();
 		const stream = await openStream(member.headers);
@@ -246,7 +325,7 @@ describe("liveEventOf", () => {
 		});
 	});
 
-	test("skips what isn't inside a project", () => {
+	test("names no project for a change to the workspace's members", () => {
 		expect(
 			liveEventOf({
 				type: "workspace.member_joined",
@@ -254,6 +333,23 @@ describe("liveEventOf", () => {
 				actorId: "u",
 				entityId: "m",
 				payload: { userId: "u", userName: null, role: "member" },
+			}),
+		).toEqual({
+			kind: "workspace.member_joined",
+			workspaceId: "w",
+			projectId: null,
+			itemIds: [],
+		});
+	});
+
+	test("skips what is neither inside a project nor about a workspace's members", () => {
+		expect(
+			liveEventOf({
+				type: "workspace.created",
+				workspaceId: "w",
+				actorId: "u",
+				entityId: "w",
+				payload: { name: "W" },
 			}),
 		).toBeNull();
 	});
