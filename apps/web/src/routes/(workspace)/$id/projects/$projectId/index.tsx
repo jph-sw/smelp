@@ -4,6 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { openCreateIssueDialog } from "#/components/issue/create-issue-dialog-store";
 import { BoardFilterBar } from "#/components/kanban/board-filters";
+import { CardFieldMenus } from "#/components/kanban/card-field-menus";
 import { IssueItem } from "#/components/kanban/issue-item";
 import { StateColumn, sumPoints } from "#/components/kanban/state-column";
 import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
@@ -200,10 +201,22 @@ function RouteComponent() {
 				.filter((state) => !isCollapsed(state.id))
 				.flatMap((state) => columns[cellId(group, state.id)] ?? []),
 		);
+	// I assigns a card to you, when you're a member who can change it.
+	const me =
+		user && members.some((member) => member.userId === user.id)
+			? user.id
+			: null;
 	const keyboard = useBoardKeyboard({
 		enabled: view !== "list" && view !== "calendar",
 		order: boardOrder,
 		canMove: canWrite,
+		onAssignToMe: me
+			? (id) => {
+					if (issueById.get(id)?.assignee !== me) {
+						moveIssue({ id, assignee: me });
+					}
+				}
+			: undefined,
 	});
 
 	const renderColumn = (
@@ -490,6 +503,16 @@ function RouteComponent() {
 						ref={keyboard.boardRef}
 						className="relative flex min-h-0 w-full flex-1"
 					>
+						{canWrite && (
+							<CardFieldMenus
+								menus={keyboard.fieldMenus}
+								issue={(id) => issueById.get(id)}
+								members={members}
+								labels={labels}
+								currentUserId={user?.id}
+								onChange={(id, changes) => moveIssue({ id, ...changes })}
+							/>
+						)}
 						{project.backgroundImage && (
 							<img
 								src={project.backgroundImage}
