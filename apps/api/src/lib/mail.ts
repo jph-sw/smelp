@@ -205,3 +205,30 @@ export async function sendNotificationEmail(notification: {
 		].join("\n"),
 	});
 }
+
+export async function sendDigestEmail(digest: {
+	to: string;
+	workspaceId: string;
+	projectName: string;
+	frequency: "daily" | "weekly";
+	items: { issueId: string; summary: string }[];
+}): Promise<EmailDelivery> {
+	const { config } = readConfig();
+	if (!config) return "none";
+
+	const count = digest.items.length;
+	return deliver({
+		to: digest.to,
+		subject: `${count} ${count === 1 ? "update" : "updates"} in ${oneLine(digest.projectName)}`,
+		text: [
+			`Your ${digest.frequency} smelp digest for ${oneLine(digest.projectName)}:`,
+			...digest.items.flatMap((item) => [
+				"",
+				oneLine(item.summary),
+				`${config.appUrl}/${digest.workspaceId}/browse/${item.issueId}`,
+			]),
+			"",
+			`You get this because you chose a ${digest.frequency} email digest in your account settings.`,
+		].join("\n"),
+	});
+}

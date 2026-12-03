@@ -2,6 +2,7 @@ import { roleHasPermission } from "@smelp/auth";
 import { DB, type tables, Utils } from "@smelp/db";
 import type { DomainEvent, DomainEventType } from "@smelp/events";
 import { eventBus } from "@smelp/events";
+import { holdForDigest } from "./email-digest";
 import { isMailEnabled, sendNotificationEmail } from "./mail";
 import { mentionedUserIds, plainMentions } from "./mentions";
 import {
@@ -106,7 +107,7 @@ type Recipient = Pick<tables["auth_user"], "id" | "email">;
 // The ones who can read the project, in one query however many are asked about.
 // Needs a place in the workspace as well as in the project, so an instance admin
 // who isn't in a workspace isn't told about what happens there.
-async function readers(userIds: string[], projectId: string) {
+export async function readers(userIds: string[], projectId: string) {
 	if (userIds.length === 0) return [];
 	const rows = (await sql`
 		SELECT
@@ -136,7 +137,11 @@ async function readers(userIds: string[], projectId: string) {
 		.map(({ id, email }): Recipient => ({ id, email }));
 }
 
-function describe(type: NotificationType, actorName: string, title: string) {
+export function describe(
+	type: NotificationType,
+	actorName: string,
+	title: string,
+) {
 	switch (type) {
 		case "assigned":
 			return `${actorName} assigned you "${title}"`;
@@ -254,7 +259,19 @@ async function notify(event: DomainEvent) {
 
 	for (const { draft, recipients } of deliveries) {
 		const to = wanting(recipients, draft.type, "email");
-		if (to.length > 0) track(emailAbout(to, draft, event, actorName));
+		const held = await holdForDigest(
+			to.map(({ id }) => id),
+			{
+				issueId: draft.issueId,
+				workspaceId: event.workspaceId,
+				projectId: draft.projectId,
+				type: draft.type,
+				actorId: event.actorId,
+			},
+		);
+		const immediate = to.filter(({ id }) => !held.has(id));
+		if (immediate.length > 0)
+			track(emailAbout(immediate, draft, event, actorName));
 	}
 }
 

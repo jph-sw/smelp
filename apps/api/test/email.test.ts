@@ -5,6 +5,7 @@ import {
 	beforeEach,
 	describe,
 	expect,
+	setSystemTime,
 	test,
 } from "bun:test";
 import { createRouterClient } from "@orpc/server";
@@ -15,6 +16,9 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { notificationsIdle } = await import("../src/lib/notifications");
+const { latestSendTime, sendDueDigests } = await import(
+	"../src/lib/email-digest"
+);
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -634,6 +638,221 @@ describe("notification emails", () => {
 			workspaceId,
 		});
 		expect(count).toBe(22);
+	});
+
+	describe("digests", () => {
+		const at = (iso: string) => {
+			const time = new Date(iso).getTime();
+			setSystemTime(time);
+			return time;
+		};
+		afterEach(() => setSystemTime());
+
+		const daily = {
+			frequency: "daily",
+			hour: 9,
+			weekday: 1,
+			timeZone: "Europe/Berlin",
+			mentionsImmediate: true,
+		} as const;
+
+		test("a daily digest arrives once, at the chosen hour, listing the day", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { owner, person, workspaceId, assign, create } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+
+			at("2026-06-01T05:30:00Z");
+			const first = await assign("First thing");
+			at("2026-06-01T06:15:00Z");
+			const second = await create("Second thing", person.id);
+			await owner.client.comments.create({
+				issueId: second.id,
+				body: "More on this",
+			});
+			await notificationsIdle();
+			expect(received.length).toBe(0);
+
+			// 08:59 in Berlin (summer time is UTC+2): not yet.
+			await sendDueDigests(at("2026-06-01T06:59:00Z"));
+			expect(received.length).toBe(0);
+
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(1);
+			const text = received[0]?.text ?? "";
+			expect(received[0]?.to[0]).toContain(person.email);
+			expect(received[0]?.raw).toMatch(/^Subject: 2 updates in Notify/m);
+			expect(text).toContain(`${owner.displayName} assigned you "First thing"`);
+			// The comment came after the assignment, and the stronger reason stays.
+			expect(text).toContain(
+				`${owner.displayName} assigned you "Second thing"`,
+			);
+			expect(text).toContain(
+				`https://smelp.example.test/${workspaceId}/browse/${first.id}`,
+			);
+			expect(text.indexOf("First thing")).toBeLessThan(
+				text.indexOf("Second thing"),
+			);
+
+			// Nothing in between, even after a restart runs it again.
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			await sendDueDigests(at("2026-06-01T12:00:00Z"));
+			at("2026-06-01T13:00:00Z");
+			await assign("Third thing");
+			await notificationsIdle();
+			await sendDueDigests(at("2026-06-02T06:59:59Z"));
+			expect(received.length).toBe(1);
+
+			await sendDueDigests(at("2026-06-02T07:00:30Z"));
+			expect(received.length).toBe(2);
+			expect(received[1]?.text).toContain("Third thing");
+			expect(received[1]?.text).not.toContain("First thing");
+
+			// A day with nothing new sends nothing.
+			await sendDueDigests(at("2026-06-03T07:00:00Z"));
+			expect(received.length).toBe(2);
+		});
+
+		test("a digest missed while the server was down goes out when it's back", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { person, assign } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			await assign("While down");
+			await notificationsIdle();
+			await sendDueDigests(at("2026-06-01T10:00:00Z"));
+			expect(received.length).toBe(1);
+			await sendDueDigests(at("2026-06-01T10:01:00Z"));
+			expect(received.length).toBe(1);
+		});
+
+		test("mentions still arrive right away unless the person says otherwise", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { owner, person, create } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			const issue = await create("Talked about");
+			const mention = () =>
+				owner.client.comments.create({
+					issueId: issue.id,
+					body: `Look @[${person.displayName}](user:${person.id})`,
+				});
+			await mention();
+			await waitForMail(1);
+			expect(received[0]?.text).toContain("mentioned you");
+
+			await person.client.auth.updateEmailDigest({
+				...daily,
+				mentionsImmediate: false,
+			});
+			await mention();
+			await notificationsIdle();
+			expect(received.length).toBe(1);
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(2);
+			expect(received[1]?.text).toContain("mentioned you");
+		});
+
+		test("one email per project, without what was already read", async () => {
+			at("2026-06-01T05:00:00Z");
+			const one = await setup(true);
+			const other = await setup(false);
+			// The same person, in a second project of another workspace.
+			for (const spaceId of [other.workspaceId, `NM${counter}`]) {
+				await sql`INSERT INTO auth_space_member ${sql({
+					id: crypto.randomUUID(),
+					spaceId,
+					userId: one.person.id,
+					role: "member",
+					createdAt: Date.now(),
+				})}`;
+			}
+			await one.person.client.auth.updateEmailDigest(daily);
+			await one.assign("Here");
+			const read = await one.assign("Seen already");
+			await other.create("There", one.person.id);
+			await notificationsIdle();
+			await one.person.client.notifications.markReadForIssue({
+				issueId: read.id,
+			});
+
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(2);
+			const texts = received.map((message) => message.text).join("\n");
+			expect(texts).toContain('"Here"');
+			expect(texts).toContain('"There"');
+			expect(texts).not.toContain("Seen already");
+		});
+
+		test("a weekly digest waits for its weekday", async () => {
+			// 2026-06-01 is a Monday.
+			at("2026-06-01T05:00:00Z");
+			const { person, assign } = await setup(true);
+			await person.client.auth.updateEmailDigest({
+				...daily,
+				frequency: "weekly",
+				weekday: 3,
+				timeZone: "UTC",
+			});
+			await assign("By Wednesday");
+			await notificationsIdle();
+			await sendDueDigests(at("2026-06-02T09:00:00Z"));
+			expect(received.length).toBe(0);
+			await sendDueDigests(at("2026-06-03T09:00:00Z"));
+			expect(received.length).toBe(1);
+			expect(received[0]?.text).toContain("weekly");
+		});
+
+		test("going back to immediately emails each event again", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { person, assign } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			await assign("Held");
+			await notificationsIdle();
+			expect(
+				await person.client.auth.updateEmailDigest({
+					...daily,
+					frequency: "immediately",
+				}),
+			).toMatchObject({ frequency: "immediately", timeZone: null });
+			await assign("Straight away");
+			await waitForMail(1);
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(1);
+		});
+
+		test("an unknown time zone is refused", async () => {
+			const { person } = await setup(true);
+			expect(
+				person.client.auth.updateEmailDigest({
+					...daily,
+					timeZone: "Mars/Olympus",
+				}),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		});
+
+		test("send times follow the person's time zone", () => {
+			const now = new Date("2026-01-15T12:00:00Z").getTime();
+			const send = (timeZone: string, hour: number) =>
+				new Date(
+					latestSendTime(now, {
+						frequency: "daily",
+						hour,
+						weekday: 1,
+						timeZone,
+					}),
+				).toISOString();
+			expect(send("Europe/Berlin", 9)).toBe("2026-01-15T08:00:00.000Z");
+			expect(send("Asia/Kolkata", 9)).toBe("2026-01-15T03:30:00.000Z");
+			expect(send("America/New_York", 9)).toBe("2026-01-14T14:00:00.000Z");
+			expect(
+				new Date(
+					latestSendTime(now, {
+						frequency: "weekly",
+						hour: 9,
+						weekday: 1,
+						timeZone: "UTC",
+					}),
+				).toISOString(),
+			).toBe("2026-01-12T09:00:00.000Z");
+		});
 	});
 });
 

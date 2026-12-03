@@ -27,6 +27,10 @@ import {
 import type { cycle } from "../types/tables/cycle";
 import type { cycle_snapshot } from "../types/tables/cycle_snapshot";
 import type {
+	email_digest,
+	email_digest_entry,
+} from "../types/tables/email_digest";
+import type {
 	issue_github_ref,
 	project_github_repo,
 } from "../types/tables/github";
@@ -261,6 +265,8 @@ export type tables = {
 	comment: comment;
 	notification: notification;
 	notification_preference: notification_preference;
+	email_digest: email_digest;
+	email_digest_entry: email_digest_entry;
 	attachment: attachment;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;

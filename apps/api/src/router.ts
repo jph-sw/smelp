@@ -26,6 +26,7 @@ import {
 	findCalendarFeed,
 	removeCalendarFeed,
 } from "./routes/auth/calendar-feed";
+import { emailDigest, updateEmailDigest } from "./routes/auth/email-digest";
 import { me, session } from "./routes/auth/me";
 import {
 	findLinkedAccounts,
@@ -243,6 +244,8 @@ export const router = {
 		removeAvatar,
 		notificationPreferences,
 		updateNotificationPreferences,
+		emailDigest,
+		updateEmailDigest,
 		verifyEmail,
 		resendEmailVerification,
 	},
