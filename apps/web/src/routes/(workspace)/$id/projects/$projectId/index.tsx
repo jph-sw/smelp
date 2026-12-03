@@ -285,6 +285,7 @@ function RouteComponent() {
 							}
 							labels={labelsOf(issue.labelIds)}
 							blockedBy={issue.blockedBy}
+							subItems={issue.subItems}
 							trail={boardOrder}
 						/>
 					);

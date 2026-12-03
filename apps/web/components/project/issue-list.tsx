@@ -5,7 +5,7 @@ import {
 	Tag01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { Blocker } from "@smelp/api";
+import type { Blocker, SubItemProgress as Progress } from "@smelp/api";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -68,6 +68,7 @@ import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { ItemContextMenu } from "../issue/item-context-menu";
 import { LabelsContent, labelListItems } from "../issue/label-select";
 import { StateDot } from "../issue/state-dot";
+import { SubItemProgress } from "../issue/sub-item-progress";
 import { GroupLabel } from "../kanban/swimlane";
 import { LabelChips, labelLookup } from "../label/label-chips";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
@@ -607,6 +608,7 @@ export function IssueList({
 	issues: (IssueCard & {
 		labelIds?: string[];
 		blockedBy?: readonly Blocker[];
+		subItems?: Progress | null;
 	})[];
 	states: tables["state"][];
 	members: ProjectMember[];
@@ -911,6 +913,10 @@ export function IssueList({
 						</Link>
 						<BlockedMarker
 							blockers={issue.blockedBy}
+							className={ABOVE_ROW_LINK}
+						/>
+						<SubItemProgress
+							progress={issue.subItems}
 							className={ABOVE_ROW_LINK}
 						/>
 						{canLabel ? (
