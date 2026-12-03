@@ -14,6 +14,7 @@ smelp is early software. Each release is a git tag, and [CHANGELOG.md](CHANGELOG
 - Cycles to plan time-boxed work, and modules to group work into features
 - Archiving finished projects
 - Connecting a GitHub repository, so branches, commits and pull requests that mention a work item show on it
+- Signed outbound webhooks, so CI, bots and scripts hear about changes to work items
 - Importing projects from a Jira CSV export
 - Invite links, closed sign-up and password reset that work without a mail server
 - An optional public mode, where anyone can read the public projects of public workspaces without an account
@@ -117,6 +118,8 @@ All of these are optional. Put them in `.env`, which [`.env.example`](.env.examp
 | `MAX_ATTACHMENT_MB` | Largest file that can be attached to a work item or comment, in megabytes. Defaults to `25`. |
 | `ATTACHMENTS_PATH` | Where attached files are stored. Defaults to an `attachments` folder next to the database, which is on the `smelp-data` volume in Docker. Keep it on a persistent volume. |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API from another site. The web app doesn't need this. |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | `true` lets webhooks send to this machine and private networks, which are refused by default so nobody can use smelp to reach inside your network. |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS` | How many days finished deliveries stay in a webhook's log. Defaults to `14`. |
 
 ### Email
 
