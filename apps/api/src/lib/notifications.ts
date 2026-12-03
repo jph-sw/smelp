@@ -155,6 +155,12 @@ export function describe(
 	}
 }
 
+function forgeLoginOf(event: DomainEvent) {
+	const login =
+		"githubLogin" in event.payload ? event.payload.githubLogin : null;
+	return typeof login === "string" && login !== "" ? login : null;
+}
+
 // Tests wait on this instead of guessing how long the work takes.
 const inFlight = new Set<Promise<unknown>>();
 function track<T>(work: Promise<T>) {
@@ -180,7 +186,10 @@ async function notify(event: DomainEvent) {
 	const actor = (
 		await sql`SELECT displayName FROM auth_user WHERE id = ${event.actorId}`
 	)[0] as Pick<tables["auth_user"], "displayName"> | undefined;
-	const actorName = actor?.displayName ?? "Someone";
+	// A forge webhook (GitHub, Gitea, Forgejo or GitLab) acts with no smelp
+	// actor, but says whose pull request it was.
+	const actorLogin = event.actorId === null ? forgeLoginOf(event) : null;
+	const actorName = actor?.displayName ?? actorLogin ?? "Someone";
 
 	// Nobody hears about their own action, and nobody twice for one event.
 	const told = new Set([event.actorId]);
@@ -213,6 +222,7 @@ async function notify(event: DomainEvent) {
 			workspaceId: event.workspaceId,
 			type: draft.type,
 			actorId: event.actorId,
+			actorLogin,
 			issueId: draft.issueId,
 			projectId: draft.projectId,
 			commentId: draft.commentId,
@@ -244,6 +254,14 @@ async function notify(event: DomainEvent) {
 					) THEN notification.actorId
 					ELSE excluded.actorId
 				END,
+				actorLogin = CASE
+					WHEN notification.readAt IS NULL AND (
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) > (
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+					) THEN notification.actorLogin
+					ELSE excluded.actorLogin
+				END,
 				commentId = CASE
 					WHEN notification.readAt IS NULL AND (
 						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
@@ -268,6 +286,7 @@ async function notify(event: DomainEvent) {
 				projectId: draft.projectId,
 				type: draft.type,
 				actorId: event.actorId,
+				actorLogin,
 			},
 		);
 		const immediate = to.filter(({ id }) => !held.has(id));

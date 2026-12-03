@@ -184,6 +184,11 @@ export async function holdForDigest(
 					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 ELSE 1 END)
 				THEN email_digest_entry.actorId ELSE excluded.actorId
 			END,
+			actorLogin = CASE
+				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 ELSE 1 END)
+					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 ELSE 1 END)
+				THEN email_digest_entry.actorLogin ELSE excluded.actorLogin
+			END,
 			createdAt = excluded.createdAt
 	`;
 	return new Set(held);
@@ -214,7 +219,8 @@ async function sendDigest(digest: Digest, now: number) {
 		const rows = (await tx`
 			SELECT
 				e.issueId, e.workspaceId, e.projectId, e.type, e.createdAt,
-				i.title, p.name AS projectName, a.displayName AS actorName, n.readAt
+				i.title, p.name AS projectName, COALESCE(a.displayName, e.actorLogin) AS actorName,
+				n.readAt
 			FROM email_digest_entry e
 			JOIN issue i ON i.id = e.issueId
 			JOIN project p ON p.id = e.projectId

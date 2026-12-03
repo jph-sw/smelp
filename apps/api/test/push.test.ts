@@ -14,6 +14,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 const { notificationsIdle } = await import("../src/lib/notifications");
 const { encrypt } = await import("../src/lib/web-push");
 
@@ -410,6 +411,54 @@ describe("delivery", () => {
 		await alice.client.auth.unsubscribePush({
 			endpoint: browser.subscription.endpoint,
 		});
+	});
+
+	test("a state rule's push names the forge user who moved the item", async () => {
+		const browser = await fakeBrowser();
+		await alice.client.auth.subscribePush(browser.subscription);
+		await alice.client.auth.updateNotificationPreferences({
+			status_changed: { push: true },
+		});
+		try {
+			const issue = await owner.client.issue.create(newIssue("Merged item"));
+			await alice.client.issue.setWatching({
+				issueId: issue.id,
+				watching: true,
+			});
+			sent = [];
+			eventBus.emit({
+				type: "issue.status_changed",
+				entityId: issue.id,
+				workspaceId: WORKSPACE,
+				actorId: null,
+				payload: {
+					projectId: PROJECT,
+					title: issue.title,
+					field: "status",
+					oldValue: stateId,
+					newValue: stateId,
+					oldName: null,
+					newName: null,
+					githubLogin: "octocat",
+				},
+			});
+			await notificationsIdle();
+			const pushes = await Promise.all(
+				sent.map((push) => browser.decrypt(push.body)),
+			);
+			expect(pushes).toContainEqual(
+				expect.objectContaining({
+					title: 'octocat changed the state of "Merged item"',
+				}),
+			);
+		} finally {
+			await alice.client.auth.updateNotificationPreferences({
+				status_changed: { push: false },
+			});
+			await alice.client.auth.unsubscribePush({
+				endpoint: browser.subscription.endpoint,
+			});
+		}
 	});
 
 	test("follows the push preference for each kind", async () => {

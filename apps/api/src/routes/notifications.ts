@@ -50,7 +50,7 @@ export const findNotifications = base
 		const rows = (await sql`
 			SELECT
 				notification.*,
-				actor.displayName AS actorName,
+				COALESCE(actor.displayName, notification.actorLogin) AS actorName,
 				actor.image AS actorImage
 			FROM notification
 			LEFT JOIN auth_user actor ON actor.id = notification.actorId

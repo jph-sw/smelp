@@ -10,7 +10,9 @@ const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { eventBus } = await import("@smelp/events");
 const { githubWebhookResponse } = await import("../src/lib/github-webhook");
-const { notificationsIdle } = await import("../src/lib/notifications");
+const { describe: describeNotification, notificationsIdle } = await import(
+	"../src/lib/notifications"
+);
 const { closingKeys, issueKeys } = await import("../src/lib/github");
 
 const sql = new DB().sqlite;
@@ -730,12 +732,18 @@ describe("state rules", () => {
 		const inbox = await member.client.notifications.find({
 			workspaceId: WORKSPACE,
 		});
-		expect(inbox.notifications).toContainEqual(
-			expect.objectContaining({
-				issueId: project.itemId,
-				type: "status_changed",
-			}),
+		const moved = inbox.notifications.find(
+			(notification) => notification.issueId === project.itemId,
 		);
+		expect(moved).toMatchObject({
+			type: "status_changed",
+			actorId: null,
+			actorName: "octocat",
+		});
+		expect(
+			moved &&
+				describeNotification(moved.type, moved.actorName ?? "", moved.title),
+		).toStartWith("octocat changed the state of ");
 	});
 
 	test("a merge moves only items a closing keyword names, and never moves an item back", async () => {

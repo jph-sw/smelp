@@ -9,6 +9,7 @@ const { router } = await import("../src/router");
 const { githubWebhookResponse, gitlabWebhookResponse } = await import(
 	"../src/lib/github-webhook"
 );
+const { notificationsIdle } = await import("../src/lib/notifications");
 
 const auth = new Auth();
 
@@ -230,6 +231,45 @@ describe("GitLab deliveries", () => {
 			url: `${REPO_URL}/-/commit/${sha}`,
 			author: "Tanuki",
 		});
+	});
+
+	test("a merge request moving an item by a state rule tells watchers the GitLab user did it", async () => {
+		const done = (await client.states.find({ projectId: PROJECT })).find(
+			(state) => state.name === "Done",
+		);
+		expect(done).toBeDefined();
+		await client.githubRepo.updateStateRules({
+			connectionId,
+			openedStateId: null,
+			mergedStateId: done?.id ?? null,
+		});
+		try {
+			const item = await newItem();
+			await deliver(
+				mergeRequest(item, { iid: 9, action: "merge", state: "merged" }),
+			);
+			expect((await client.issue.find({ issueId: item })).state).toBe(
+				done?.id ?? "",
+			);
+
+			await notificationsIdle();
+			const { notifications } = await client.notifications.find({
+				workspaceId: WORKSPACE,
+			});
+			expect(
+				notifications.find((notification) => notification.issueId === item),
+			).toMatchObject({
+				type: "status_changed",
+				actorId: null,
+				actorName: "tanuki",
+			});
+		} finally {
+			await client.githubRepo.updateStateRules({
+				connectionId,
+				openedStateId: null,
+				mergedStateId: null,
+			});
+		}
 	});
 
 	test("map merge request states to open, merged and closed", async () => {

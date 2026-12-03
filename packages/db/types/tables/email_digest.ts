@@ -25,5 +25,7 @@ export type email_digest_entry = {
 	projectId: string;
 	type: NotificationType;
 	actorId: string | null;
+	/** The forge login behind it when nobody in smelp caused it. */
+	actorLogin: string | null;
 	createdAt: number;
 };

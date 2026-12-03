@@ -9,6 +9,7 @@ const { router } = await import("../src/router");
 const { giteaWebhookResponse, githubWebhookResponse } = await import(
 	"../src/lib/github-webhook"
 );
+const { notificationsIdle } = await import("../src/lib/notifications");
 
 const auth = new Auth();
 
@@ -284,6 +285,46 @@ describe("Forgejo deliveries", () => {
 			pullRequest(item, { action: "closed", merged: true }),
 		);
 		expect((await refs(item)).map((ref) => ref.state)).toEqual(["merged"]);
+	});
+
+	test("a merge moving an item by a state rule tells watchers the Forgejo user did it", async () => {
+		const done = (await admin.client.states.find({ projectId: PROJECT })).find(
+			(state) => state.name === "Done",
+		);
+		expect(done).toBeDefined();
+		await admin.client.githubRepo.updateStateRules({
+			connectionId,
+			openedStateId: null,
+			mergedStateId: done?.id ?? null,
+		});
+		try {
+			const item = await newItem();
+			await deliver(
+				"pull_request",
+				pullRequest(item, { action: "closed", number: 9, merged: true }),
+			);
+			expect((await admin.client.issue.find({ issueId: item })).state).toBe(
+				done?.id ?? "",
+			);
+
+			await notificationsIdle();
+			const { notifications } = await admin.client.notifications.find({
+				workspaceId: WORKSPACE,
+			});
+			expect(
+				notifications.find((notification) => notification.issueId === item),
+			).toMatchObject({
+				type: "status_changed",
+				actorId: null,
+				actorName: "forgejo-user",
+			});
+		} finally {
+			await admin.client.githubRepo.updateStateRules({
+				connectionId,
+				openedStateId: null,
+				mergedStateId: null,
+			});
+		}
 	});
 
 	test("Gitea's own headers work without Forgejo's", async () => {
