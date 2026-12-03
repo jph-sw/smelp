@@ -20,6 +20,7 @@
 		"@hugeicons/react": "^1.1.9",
 		"@orpc/client": "^1.15.0",
 		"@orpc/server": "^1.15.0",
+		"@simplewebauthn/browser": "13.2.2",
 		"@smelp/api": "*",
 		"@smelp/db": "*",
 		"@tanstack/react-form": "^1.33.5",

@@ -18,6 +18,7 @@ smelp is early software. Each release is a git tag, and [CHANGELOG.md](CHANGELOG
 - Importing projects from a Jira CSV export
 - Invite links, closed sign-up and password reset that work without a mail server
 - Two-factor sign-in with an authenticator app, with one-time recovery codes
+- Passkeys, to sign in with a fingerprint, face, screen lock or security key
 - An optional public mode, where anyone can read the public projects of public workspaces without an account
 - Optional sign-in with OpenID Connect (Google, GitLab, Authentik, Keycloak and others)
 - Optional email over any SMTP server, with email verification when public sign-up is open
@@ -162,6 +163,12 @@ Register `APP_URL/api/auth/oidc/callback` as the redirect URI with your provider
 - **Unlinking:** the account settings show the linked provider. It can be unlinked only by someone who also has a password. People whose account was made through the provider have none yet, and can set one there or through a password reset.
 - Logins in progress are kept in memory, like the rate limits, so a restart cancels any that are half done.
 - Changing `OIDC_ISSUER_URL` to a different provider starts fresh. Existing links to the old one stop matching, and their owners can sign in with their password and link the new provider.
+
+### Passkeys
+
+Anyone can add passkeys on their account page, name them and delete them, and the sign-in page then offers "Sign in with a passkey". There is nothing to configure. Passkeys belong to the host name of `APP_URL` (or of the address people use, without it), so changing that host name stops existing passkeys from working, and people sign in another way and add new ones. Browsers only allow passkeys on HTTPS, or on `localhost` while trying smelp out.
+
+A passkey is something you have, unlocked with a PIN or biometrics, so it counts as both factors: signing in with one doesn't ask for a two-factor code. Passwords, single sign-on and two-factor keep working alongside it.
 
 ## Using smelp from AI agents
 
