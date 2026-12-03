@@ -21,6 +21,11 @@ import {
 	findApiTokens,
 	revokeApiToken,
 } from "./routes/auth/api-tokens";
+import {
+	createCalendarFeed,
+	findCalendarFeed,
+	removeCalendarFeed,
+} from "./routes/auth/calendar-feed";
 import { me, session } from "./routes/auth/me";
 import {
 	findLinkedAccounts,
@@ -244,6 +249,11 @@ export const router = {
 		find: findApiTokens,
 		create: createApiToken,
 		revoke: revokeApiToken,
+	},
+	calendarFeed: {
+		find: findCalendarFeed,
+		create: createCalendarFeed,
+		remove: removeCalendarFeed,
 	},
 	oauth: {
 		describe: describeAuthorization,

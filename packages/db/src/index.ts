@@ -18,6 +18,7 @@ import type {
 	oauth_client,
 	oauth_code,
 } from "../types/tables/auth";
+import type { calendar_feed } from "../types/tables/calendar_feed";
 import type { comment } from "../types/tables/comment";
 import {
 	type comment_reaction,
@@ -246,6 +247,7 @@ export type tables = {
 	api_token: api_token;
 	oauth_client: oauth_client;
 	oauth_code: oauth_code;
+	calendar_feed: calendar_feed;
 	activity_logs: activity_logs;
 	workspace: workspace;
 	project: project;
