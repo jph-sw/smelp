@@ -3,11 +3,12 @@ import { DB, type tables } from "@smelp/db";
 import { requireProjectPermission } from "./access";
 import { appUrl } from "./app-url";
 import { csvRow, inertCsvText } from "./csv";
+import { markdownZipStream } from "./export-markdown";
 import { readBody } from "./read-body";
 
 const sql = new DB().sqlite;
 
-export const EXPORT_FORMATS = ["csv", "json"] as const;
+export const EXPORT_FORMATS = ["csv", "json", "md"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 // Rows are read and written a page at a time, so a big project never sits in memory whole.
@@ -167,10 +168,24 @@ const toItem =
 		description: row.description,
 	});
 
+/** Like exportStream's rows, as pages of items for the Markdown bundle. */
+async function* itemPages(
+	project: tables["project"],
+	baseUrl: string,
+	keys: Set<string> | null,
+) {
+	const item = toItem(baseUrl, project.workspaceId);
+	let rows: Row[] = [];
+	do {
+		rows = await pageOf(project.id, rows.at(-1));
+		yield rows.filter((row) => !keys || keys.has(row.id)).map(item);
+	} while (rows.length === PAGE_SIZE);
+}
+
 /** The project's items in backlog order, a page at a time, optionally only the given keys. */
 function exportStream(
 	project: tables["project"],
-	format: ExportFormat,
+	format: Exclude<ExportFormat, "md">,
 	baseUrl: string,
 	keys: Set<string> | null,
 ) {
@@ -256,18 +271,23 @@ export async function projectExportResponse(
 		}
 
 		const exportFormat = format as ExportFormat;
-		const fileName = `${project.id}-work-items.${exportFormat}`.replace(
-			/[^\w.-]/g,
-			"_",
-		);
+		const baseUrl = appUrl(request);
+		const fileName = (
+			exportFormat === "md"
+				? `${project.id}-work-items-markdown.zip`
+				: `${project.id}-work-items.${exportFormat}`
+		).replace(/[^\w.-]/g, "_");
 		return new Response(
-			exportStream(project, exportFormat, appUrl(request), keys),
+			exportFormat === "md"
+				? markdownZipStream(project, baseUrl, itemPages(project, baseUrl, keys))
+				: exportStream(project, exportFormat, baseUrl, keys),
 			{
 				headers: {
-					"Content-Type":
-						exportFormat === "csv"
-							? "text/csv; charset=utf-8"
-							: "application/json; charset=utf-8",
+					"Content-Type": {
+						csv: "text/csv; charset=utf-8",
+						json: "application/json; charset=utf-8",
+						md: "application/zip",
+					}[exportFormat],
 					"Content-Disposition": `attachment; filename="${fileName}"`,
 					"X-Content-Type-Options": "nosniff",
 					"Content-Security-Policy": "default-src 'none'; sandbox",
