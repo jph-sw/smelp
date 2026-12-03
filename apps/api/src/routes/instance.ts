@@ -18,6 +18,14 @@ import {
 	sendMailOrThrow,
 	sendPasswordResetEmail,
 } from "../lib/mail";
+import {
+	copyBackupOffsite,
+	isOffsiteSetByEnvironment,
+	offsiteStatus,
+	savedOffsiteSettings,
+	saveOffsiteSettings,
+	testOffsiteConnection,
+} from "../lib/offsite-backups";
 import { createPasswordResetLink } from "../lib/password-reset";
 import { enforceRateLimit, RateLimiter } from "../lib/rate-limit";
 import {
@@ -173,6 +181,7 @@ const backupsState = async () => ({
 	schedule: await backupSchedule(),
 	last: (await lastBackup()) ?? null,
 	files: listBackups(),
+	offsite: await offsiteStatus(),
 });
 
 // The schedule, how the last backup went, scheduled or not, and the backups on disk.
@@ -195,6 +204,9 @@ export const backUpInstanceNow = base.handler(async ({ context }) => {
 			message: `The backup failed: ${result.error}`,
 		});
 	}
+	// Not awaited: a large upload would hold the request open. The admin page
+	// polls while it runs, and it records how it went like a scheduled one.
+	if (result.file) void copyBackupOffsite(result.file);
 	return backupsState();
 });
 
@@ -216,3 +228,82 @@ export const updateInstanceBackups = base
 		await changeBackupSchedule(input);
 		return backupsState();
 	});
+
+const optionalSecret = v.optional(v.pipe(v.string(), v.maxLength(500)));
+
+// Blank credentials keep the saved ones, which are never sent back to the page.
+export const updateInstanceOffsiteBackups = base
+	.input(
+		v.nullable(
+			v.object({
+				endpoint: v.union([
+					v.literal(""),
+					v.pipe(
+						v.string(),
+						v.maxLength(500),
+						v.url(
+							"Enter the endpoint as a full address, like https://s3.example.com",
+						),
+						v.regex(
+							/^https?:\/\//,
+							"The endpoint must start with http:// or https://",
+						),
+					),
+				]),
+				bucket: v.pipe(
+					v.string(),
+					v.trim(),
+					v.minLength(1, "Enter a bucket name."),
+					v.maxLength(255),
+				),
+				region: v.pipe(v.string(), v.trim(), v.maxLength(100)),
+				prefix: v.pipe(v.string(), v.maxLength(500)),
+				accessKeyId: optionalSecret,
+				secretAccessKey: optionalSecret,
+			}),
+		),
+	)
+	.handler(async ({ input, context }) => {
+		await requireInstanceAdmin(context.headers);
+		if (isOffsiteSetByEnvironment()) {
+			throw new ORPCError("BAD_REQUEST", {
+				message:
+					"Backup storage is set by BACKUP_S3_* variables on the server, so change it there.",
+			});
+		}
+		if (!input) {
+			await saveOffsiteSettings(null);
+			return backupsState();
+		}
+		const saved = await savedOffsiteSettings();
+		const accessKeyId = input.accessKeyId?.trim() || saved?.accessKeyId;
+		const secretAccessKey = input.secretAccessKey || saved?.secretAccessKey;
+		if (!accessKeyId || !secretAccessKey) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "Enter the access key ID and secret access key.",
+			});
+		}
+		await saveOffsiteSettings({
+			endpoint: input.endpoint,
+			bucket: input.bucket,
+			region: input.region,
+			prefix: input.prefix,
+			accessKeyId,
+			secretAccessKey,
+		});
+		return backupsState();
+	});
+
+const connectionTests = new RateLimiter(10, 15 * 60 * 1000);
+
+export const testInstanceOffsiteBackups = base.handler(async ({ context }) => {
+	await requireInstanceAdmin(context.headers);
+	enforceRateLimit(connectionTests, "instance");
+	try {
+		return await testOffsiteConnection();
+	} catch (error) {
+		throw new ORPCError("BAD_REQUEST", {
+			message: `Couldn't reach the bucket: ${error instanceof Error ? error.message : "unknown error"}`,
+		});
+	}
+});

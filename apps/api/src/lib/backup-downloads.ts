@@ -17,7 +17,7 @@ export type BackupFile = {
 	attachments: number;
 };
 
-function attachmentFiles(folder: string) {
+export function attachmentFiles(folder: string) {
 	try {
 		return readdirSync(folder, { withFileTypes: true })
 			.filter((entry) => entry.isFile() && STORAGE_KEY.test(entry.name))
@@ -121,7 +121,11 @@ function tarHeader(folder: string, name: string, size: number, mtime: number) {
 	return header;
 }
 
-async function* tarEntries(folder: string, source: string, keys: string[]) {
+export async function* tarEntries(
+	folder: string,
+	source: string,
+	keys: string[],
+) {
 	for (const key of keys) {
 		const file = path.join(source, key);
 		const stats = statSync(file, { throwIfNoEntry: false });

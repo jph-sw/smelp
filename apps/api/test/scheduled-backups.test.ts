@@ -181,6 +181,17 @@ describe("the backups setting", () => {
 			schedule: { frequency: "daily", hour: 3, timeZone: "UTC", keep: 7 },
 			last: null,
 			files: [],
+			offsite: {
+				source: null,
+				endpoint: "",
+				bucket: "",
+				region: "",
+				prefix: "",
+				accessKeyIdSet: false,
+				secretAccessKeySet: false,
+				uploading: false,
+				last: null,
+			},
 		});
 		const schedule = {
 			frequency: "hourly" as const,

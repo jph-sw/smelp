@@ -20,6 +20,11 @@ export class BackupError extends Error {}
 
 const stamp = (date = new Date()) => date.toISOString().replace(/[:.]/g, "-");
 
+// Scheduled backups get their own prefix, so pruning never deletes one someone
+// took by hand with `bun run backup`.
+export const SCHEDULED_PREFIX = "smelp-scheduled-";
+export const SCHEDULED_FILE = /^smelp-scheduled-.+\.sqlite$/;
+
 export const backupsDirectory = (databasePath: string) =>
 	path.join(path.dirname(path.resolve(databasePath)), "backups");
 
