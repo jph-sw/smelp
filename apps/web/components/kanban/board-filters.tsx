@@ -84,6 +84,7 @@ export function BoardFilterBar({
 	shownCount,
 	totalCount,
 	opensOnCurrentCycle,
+	actions,
 }: {
 	filters: BoardFilters;
 	onChange: (filters: BoardFilters) => void;
@@ -99,6 +100,8 @@ export function BoardFilterBar({
 	labels: Label[];
 	shownCount: number;
 	totalCount: number;
+	/** Shown after the filters, like saving them as a view. */
+	actions?: React.ReactNode;
 }) {
 	const [search, setSearch] = useState(filters.q ?? "");
 	const debouncedSearch = useDebounce(search, 200);
@@ -244,6 +247,7 @@ export function BoardFilterBar({
 						Clear
 					</Button>
 				)}
+				{actions}
 			</div>
 		</div>
 	);
