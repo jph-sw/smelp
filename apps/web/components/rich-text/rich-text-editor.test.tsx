@@ -102,3 +102,50 @@ describe("RichTextEditor without uploads", () => {
 		).toBeNull();
 	});
 });
+
+describe("RichTextEditor leaving with an edit in progress", () => {
+	afterEach(cleanup);
+
+	const renderEditor = (commits: string[]) =>
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<RichTextEditor
+					value="Old"
+					onCommit={(markdown) => commits.push(markdown)}
+					aria-label="Description"
+				/>
+			</QueryClientProvider>,
+		);
+
+	test("commits the edit when the editor unmounts while focused", async () => {
+		const commits: string[] = [];
+		const { unmount } = renderEditor(commits);
+		await userEvent.type(screen.getByRole("textbox"), " text");
+		expect(commits).toEqual([]);
+		unmount();
+		expect(commits).toEqual(["Old text"]);
+	});
+
+	test("commits the edit when the page is hidden, as on reload", async () => {
+		const commits: string[] = [];
+		renderEditor(commits);
+		await userEvent.type(screen.getByRole("textbox"), " text");
+		act(() => {
+			window.dispatchEvent(new Event("pagehide"));
+		});
+		expect(commits).toEqual(["Old text"]);
+	});
+
+	test("an edit thrown away with Escape stays thrown away", async () => {
+		const commits: string[] = [];
+		const { unmount } = renderEditor(commits);
+		const textbox = screen.getByRole("textbox");
+		await userEvent.type(textbox, " text");
+		await userEvent.type(textbox, "{Escape}");
+		act(() => {
+			window.dispatchEvent(new Event("pagehide"));
+		});
+		unmount();
+		expect(commits).toEqual([]);
+	});
+});
