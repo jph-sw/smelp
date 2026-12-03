@@ -526,6 +526,7 @@ describe("notification emails", () => {
 					newValue: states[states.length - 1]?.id ?? "",
 					oldName: state?.name ?? null,
 					newName: states[states.length - 1]?.name ?? null,
+					provider: "github",
 					githubLogin: "octocat",
 				},
 			});

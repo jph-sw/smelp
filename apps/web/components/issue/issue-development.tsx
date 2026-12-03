@@ -9,6 +9,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import type { PullRequestState, tables } from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { githubRefsQueryOptions } from "#/lib/data/github";
+import { forgeOf } from "#/lib/forges";
 import { cn } from "#/lib/utils";
 import { PropertyGroup } from "./property-group";
 
@@ -39,11 +40,12 @@ function describe(ref: GithubRef) {
 	switch (ref.kind) {
 		case "pull_request": {
 			const state = PULL_REQUEST_STATES[ref.state];
+			const forge = forgeOf(ref.provider);
 			return {
-				kind: "Pull request",
+				kind: forge.PullRequest,
 				icon: state.icon,
 				iconClassName: state.className,
-				label: `#${ref.ref} ${ref.title ?? ""}`.trim(),
+				label: `${forge.prefix}${ref.ref} ${ref.title ?? ""}`.trim(),
 				state,
 			};
 		}

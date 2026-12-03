@@ -1,5 +1,7 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -10,6 +12,10 @@ const { githubWebhookResponse, gitlabWebhookResponse } = await import(
 	"../src/lib/github-webhook"
 );
 const { notificationsIdle } = await import("../src/lib/notifications");
+const { chatMessage } = await import("../src/lib/webhook-formats");
+const { DB } = await import("@smelp/db");
+
+const sql = new DB().sqlite;
 
 const auth = new Auth();
 
@@ -215,6 +221,7 @@ describe("GitLab deliveries", () => {
 			["branch", `${item.toLowerCase()}-board`],
 			["commit", sha],
 		]);
+		expect(linked.every((ref) => ref.provider === "gitlab")).toBe(true);
 		expect(linked[0]).toMatchObject({
 			repo: REPO,
 			title: "Fix the board",
@@ -263,6 +270,25 @@ describe("GitLab deliveries", () => {
 				actorId: null,
 				actorName: "tanuki",
 			});
+
+			// A chat webhook names the forge the move came from.
+			const logged = (
+				await sql`
+				SELECT metadata FROM activity_logs
+				WHERE entityId = ${item} AND action = 'status_changed'
+			`
+			)[0] as { metadata: string };
+			const message = await chatMessage(
+				{
+					type: "issue.status_changed",
+					workspaceId: WORKSPACE,
+					actorId: null,
+					entityId: item,
+					payload: JSON.parse(logged.metadata),
+				},
+				"https://smelp.example.test",
+			);
+			expect(message.actor).toBe("tanuki on GitLab");
 		} finally {
 			await client.githubRepo.updateStateRules({
 				connectionId,
@@ -270,6 +296,55 @@ describe("GitLab deliveries", () => {
 				mergedStateId: null,
 			});
 		}
+	});
+
+	test("log a merged merge request as GitLab's, with its ! number", async () => {
+		const item = await newItem();
+		await deliver(
+			mergeRequest(item, { iid: 12, action: "merge", state: "merged" }),
+		);
+
+		const activity = await client.activity.findForIssue({ issueId: item });
+		expect(
+			activity
+				.filter((entry) => entry.action.startsWith("issue.pull_request"))
+				.map(({ action, newValue, provider }) => [action, newValue, provider]),
+		).toEqual([
+			["issue.pull_request_linked", "12", "gitlab"],
+			["issue.pull_request_merged", "12", "gitlab"],
+		]);
+
+		const { events } = await client.activity.findWorkspace({
+			workspaceId: WORKSPACE,
+		});
+		expect(
+			events.find(
+				(event) =>
+					event.issue?.id === item &&
+					event.type === "issue.pull_request_merged",
+			)?.details,
+		).toEqual({ name: "12", provider: "gitlab" });
+
+		const logged = (
+			await sql`
+			SELECT metadata FROM activity_logs
+			WHERE entityId = ${item} AND action = 'issue.pull_request_merged'
+		`
+		)[0] as { metadata: string };
+		const message = await chatMessage(
+			{
+				type: "issue.pull_request_merged",
+				workspaceId: WORKSPACE,
+				actorId: null,
+				entityId: item,
+				payload: JSON.parse(logged.metadata),
+			},
+			"https://smelp.example.test",
+		);
+		expect(message).toMatchObject({
+			actor: "tanuki on GitLab",
+			action: `merged merge request ${REPO}!12 for`,
+		});
 	});
 
 	test("map merge request states to open, merged and closed", async () => {
@@ -340,5 +415,53 @@ describe("GitLab deliveries", () => {
 			connectionId,
 		);
 		expect(response.status).toBe(404);
+	});
+});
+
+describe("forge_provider_on_refs migration", () => {
+	test("gives existing refs and pull request events their connection's forge", () => {
+		const migration = readdirSync("migrations").find((name) =>
+			name.endsWith("_forge_provider_on_refs.sql"),
+		);
+		const db = new Database(":memory:");
+		db.run("CREATE TABLE issue (id TEXT PRIMARY KEY, projectId TEXT)");
+		db.run(
+			"CREATE TABLE project_github_repo (projectId TEXT, provider TEXT, repo TEXT)",
+		);
+		db.run("CREATE TABLE issue_github_ref (issueId TEXT, repo TEXT)");
+		db.run("CREATE TABLE activity_logs (id TEXT, action TEXT, metadata TEXT)");
+		db.run("INSERT INTO issue VALUES ('GL-1', 'GL'), ('GH-1', 'GH')");
+		db.run(
+			"INSERT INTO project_github_repo VALUES ('GL', 'gitlab', 'Group/App'), ('GH', 'github', 'o/r')",
+		);
+		db.run(
+			"INSERT INTO issue_github_ref VALUES ('GL-1', 'group/app'), ('GH-1', 'o/r'), ('GL-1', 'gone/repo')",
+		);
+		db.run(
+			`INSERT INTO activity_logs VALUES
+				('a', 'issue.pull_request_merged', '{"projectId":"GL","repo":"group/app"}'),
+				('b', 'issue.pull_request_linked', '{"projectId":"GL","repo":"gone/repo"}'),
+				('c', 'issue.created', '{"projectId":"GL","repo":"group/app"}')`,
+		);
+		db.run(readFileSync(`migrations/${migration}`, "utf8"));
+
+		expect(
+			db.query("SELECT repo, provider FROM issue_github_ref").all(),
+		).toEqual([
+			{ repo: "group/app", provider: "gitlab" },
+			{ repo: "o/r", provider: "github" },
+			{ repo: "gone/repo", provider: "github" },
+		]);
+		expect(
+			db
+				.query(
+					"SELECT id, json_extract(metadata, '$.provider') AS provider FROM activity_logs",
+				)
+				.all(),
+		).toEqual([
+			{ id: "a", provider: "gitlab" },
+			{ id: "b", provider: null },
+			{ id: "c", provider: null },
+		]);
 	});
 });

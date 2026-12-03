@@ -78,6 +78,8 @@ export type FeedDetails = {
 	/** Where an imported project came from, and how many work items it had. */
 	source?: string | null;
 	count?: number | null;
+	/** The forge a pull request came from, "github" for older events. */
+	provider?: string | null;
 };
 
 export type FeedEvent = {
@@ -177,7 +179,10 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 		case "issue.pull_request_merged":
 		case "issue.pull_request_unlinked":
 			// The pull request's number.
-			details = { name: row.newValue ?? row.oldValue };
+			details = {
+				name: row.newValue ?? row.oldValue,
+				provider: text("provider") ?? "github",
+			};
 			break;
 		case "project.created":
 			details = {

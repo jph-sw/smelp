@@ -439,6 +439,7 @@ describe("delivery", () => {
 					newValue: stateId,
 					oldName: null,
 					newName: null,
+					provider: "github",
 					githubLogin: "octocat",
 				},
 			});

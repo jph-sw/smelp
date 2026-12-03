@@ -52,6 +52,7 @@ type LinkedIssue = Pick<
 async function unlinkPullRequest(
 	tx: typeof sql,
 	projectId: string,
+	provider: ForgeProvider,
 	delivery: Delivery,
 	ref: GithubRef,
 	keys: string[],
@@ -80,6 +81,7 @@ async function unlinkPullRequest(
 				oldValue: ref.ref,
 				newValue: null,
 				repo: delivery.repo,
+				provider,
 				githubLogin: delivery.sender,
 			},
 		});
@@ -98,7 +100,11 @@ type Move = { issue: LinkedIssue; rule: "opened" | "merged" };
 // Each ref is stored once per item it names, so a redelivery or an edited pull
 // request updates the row instead of adding one. Returns the moves the pull
 // requests' milestones ask for.
-async function linkRefs(projectId: string, delivery: Delivery) {
+async function linkRefs(
+	projectId: string,
+	provider: ForgeProvider,
+	delivery: Delivery,
+) {
 	const keysByRef = delivery.refs.map((ref) => issueKeys(ref.text, projectId));
 	const keys = [...new Set(keysByRef.flat())];
 	const moves: Move[] = [];
@@ -125,6 +131,7 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 				...(await unlinkPullRequest(
 					tx,
 					projectId,
+					provider,
 					delivery,
 					ref,
 					keysByRef[index] ?? [],
@@ -144,14 +151,15 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 
 				await tx`
 					INSERT INTO issue_github_ref (
-						id, issueId, repo, kind, ref, title, url, state, author,
+						id, issueId, provider, repo, kind, ref, title, url, state, author,
 						createdAt, updatedAt
 					) VALUES (
-						${crypto.randomUUID()}, ${issue.id}, ${delivery.repo}, ${ref.kind},
+						${crypto.randomUUID()}, ${issue.id}, ${provider}, ${delivery.repo}, ${ref.kind},
 						${ref.ref}, ${ref.title}, ${ref.url}, ${ref.state}, ${ref.author},
 						${now}, ${now}
 					)
 					ON CONFLICT (issueId, repo, kind, ref) DO UPDATE SET
+						provider = excluded.provider,
 						title = excluded.title,
 						url = excluded.url,
 						state = excluded.state,
@@ -184,6 +192,7 @@ async function linkRefs(projectId: string, delivery: Delivery) {
 							oldValue: null,
 							newValue: ref.ref,
 							repo: delivery.repo,
+							provider,
 							githubLogin: delivery.sender,
 						},
 					});
@@ -210,6 +219,7 @@ const ruleApplies = (rule: Move["rule"], group: string | null) =>
 async function moveByRules(
 	connection: Connection,
 	moves: Move[],
+	provider: ForgeProvider,
 	githubLogin: string | null,
 ) {
 	for (const { issue, rule } of moves) {
@@ -259,6 +269,7 @@ async function moveByRules(
 				newValue: moved.to.id,
 				oldName: moved.fromName,
 				newName: moved.to.name,
+				provider,
 				githubLogin,
 			},
 		});
@@ -360,8 +371,8 @@ async function webhookResponse(
 		return reply(200, "Ignored: the project is archived");
 	}
 
-	const moves = await linkRefs(connection.projectId, delivery);
-	await moveByRules(connection, moves, delivery.sender);
+	const moves = await linkRefs(connection.projectId, forge.provider, delivery);
+	await moveByRules(connection, moves, forge.provider, delivery.sender);
 	return reply(200, "OK");
 }
 
