@@ -10,6 +10,9 @@ type Comment = Pick<
 	"issueId" | "body" | "createdAt" | "editedAt"
 > & {
 	authorName: string | null;
+	/** Set when it answers an earlier comment that is still there. */
+	replyToCreatedAt: number | null;
+	replyToAuthorName: string | null;
 };
 type Attachment = Pick<
 	tables["attachment"],
@@ -30,9 +33,13 @@ async function commentsOf(keys: string[]) {
 	return groupBy(
 		(await sql`
 			SELECT comment.issueId, comment.body, comment.createdAt, comment.editedAt,
-				auth_user.displayName AS authorName
+				auth_user.displayName AS authorName,
+				parent.createdAt AS replyToCreatedAt,
+				parentAuthor.displayName AS replyToAuthorName
 			FROM comment
 			LEFT JOIN auth_user ON auth_user.id = comment.authorId
+			LEFT JOIN comment parent ON parent.id = comment.replyToId
+			LEFT JOIN auth_user parentAuthor ON parentAuthor.id = parent.authorId
 			WHERE comment.issueId IN ${sql(keys)}
 			ORDER BY comment.createdAt, comment.id
 		`) as Comment[],
@@ -131,9 +138,14 @@ export function itemMarkdown(
 			lines.push(
 				`### ${inline(comment.authorName ?? "Deleted user")}, ${utc(comment.createdAt)}${edited}`,
 				"",
-				text(comment.body),
-				"",
 			);
+			if (comment.replyToCreatedAt !== null) {
+				lines.push(
+					`In reply to ${inline(comment.replyToAuthorName ?? "Deleted user")}, ${utc(comment.replyToCreatedAt)}`,
+					"",
+				);
+			}
+			lines.push(text(comment.body), "");
 		}
 	}
 	return `${lines.join("\n").trimEnd()}\n`;

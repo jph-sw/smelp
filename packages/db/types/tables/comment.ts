@@ -5,4 +5,6 @@ export type comment = {
 	body: string;
 	createdAt: number;
 	editedAt: number | null;
+	/** The earlier comment on the same item this one answers. */
+	replyToId: string | null;
 };

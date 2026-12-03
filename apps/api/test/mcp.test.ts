@@ -288,12 +288,34 @@ describe("working on an item", () => {
 		});
 
 		const comment = "Looks good, see `mcp.ts`.";
-		await value(agent, "add_comment", { key: created.key, body: comment });
+		const added = await value(agent, "add_comment", {
+			key: created.key,
+			body: comment,
+		});
+		const reply = await value(agent, "add_comment", {
+			key: created.key,
+			body: "Agreed.",
+			replyTo: added.id,
+		});
+		expect(reply.replyTo).toBe(added.id);
 
 		const item = await value(agent, "get_work_item", { key: created.key });
 		expect(item.state).toBe("In Progress");
 		expect(item.comments).toEqual([
-			{ author: "Ada", createdAt: expect.any(String), body: comment },
+			{
+				id: added.id,
+				replyTo: null,
+				author: "Ada",
+				createdAt: expect.any(String),
+				body: comment,
+			},
+			{
+				id: reply.id,
+				replyTo: added.id,
+				author: "Ada",
+				createdAt: expect.any(String),
+				body: "Agreed.",
+			},
 		]);
 
 		const stored = await ada.client.issue.find({ issueId: created.key });

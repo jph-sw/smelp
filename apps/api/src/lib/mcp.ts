@@ -399,6 +399,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			links: links.map(linkView),
 			development: developmentView(refs),
 			comments: comments.map((comment) => ({
+				id: comment.id,
+				replyTo: comment.replyToId,
 				author: comment.authorName,
 				createdAt: date(comment.createdAt),
 				body: comment.body,
@@ -827,7 +829,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links, development and Markdown comments, oldest comment first. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest.",
+				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -1089,19 +1091,29 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"add_comment",
 		{
 			description:
-				"Comment on a work item. The body is Markdown, like a description.",
-			inputSchema: { key: Key, body: z.string() },
+				"Comment on a work item. The body is Markdown, like a description. To answer an earlier comment on the same item, pass its id (from get_work_item) as replyTo: its author is told about the reply.",
+			inputSchema: {
+				key: Key,
+				body: z.string(),
+				replyTo: z
+					.string()
+					.optional()
+					.describe("The id of an earlier comment on the same item"),
+			},
 		},
-		({ key, body }) =>
+		({ key, body, replyTo }) =>
 			respond(async () => {
 				// Finding it first follows the key of an item that moved.
 				const issue = await api.issue.find({ issueId: key });
 				const comment = await api.comments.create({
 					issueId: issue.id,
 					body,
+					replyToId: replyTo,
 				});
 				return {
 					key: issue.id,
+					id: comment.id,
+					replyTo: comment.replyToId,
 					createdAt: date(comment.createdAt),
 					body: comment.body,
 				};
@@ -1514,7 +1526,7 @@ function registerInboxAndActivityTools(
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment or the item description mentioned them), "comment" (a comment on an item they watch), "status_changed" (an item they watch changed state), "due_soon" (an item assigned to them is due today or tomorrow) or "intake_report" (a report waits in the triage queue of a project they can triage; key is null, title is the newest report\'s, and url opens the queue). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
+				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment or the item description mentioned them), "reply" (someone replied to their comment), "comment" (a comment on an item they watch), "status_changed" (an item they watch changed state), "due_soon" (an item assigned to them is due today or tomorrow) or "intake_report" (a report waits in the triage queue of a project they can triage; key is null, title is the newest report\'s, and url opens the queue). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
 			inputSchema: {
 				workspace: WorkspaceId.optional().describe(
 					"A workspace's id, as list_workspaces gives it. Leave out for every workspace you belong to.",
@@ -1595,7 +1607,7 @@ function registerInboxAndActivityTools(
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'A work item\'s history, newest first: its comments and every change to it, like a state change, an assignment or a field edit. A comment has its author and Markdown body. A change has who made it, what it was (like "status_changed", "assigned", "updated", "label_added" or "relation_added"), the field it touched, and the values before and after where there are any, with states and assignees by name. Total counts all the entries, and nextOffset is the offset of the next page, or null on the last one.',
+				'A work item\'s history, newest first: its comments and every change to it, like a state change, an assignment or a field edit. A comment has its id, author and Markdown body, and replyTo is the id of the earlier comment it answers, or null. A change has who made it, what it was (like "status_changed", "assigned", "updated", "label_added" or "relation_added"), the field it touched, and the values before and after where there are any, with states and assignees by name. Total counts all the entries, and nextOffset is the offset of the next page, or null on the last one.',
 			inputSchema: { key: Key, limit: PageLimit, offset: PageOffset },
 		},
 		({ key, limit = 50, offset = 0 }) =>
@@ -1639,6 +1651,8 @@ function registerInboxAndActivityTools(
 				});
 				const commentView = (comment: Comment) => ({
 					kind: "comment" as const,
+					id: comment.id,
+					replyTo: comment.replyToId,
 					by: comment.authorName,
 					createdAt: comment.createdAt,
 					body: comment.body,

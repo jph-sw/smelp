@@ -222,6 +222,7 @@ describe("account notifications", () => {
 				"auth/notificationPreferences": () => ({
 					mention: off,
 					assigned: off,
+					reply: off,
 					comment: off,
 					status_changed: off,
 					due_soon: off,
@@ -230,6 +231,7 @@ describe("account notifications", () => {
 				"auth/updateNotificationPreferences": () => ({
 					mention: { inbox: true, email: true, push: false },
 					assigned: off,
+					reply: off,
 					comment: off,
 					status_changed: off,
 					due_soon: off,

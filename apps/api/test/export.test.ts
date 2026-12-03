@@ -155,9 +155,14 @@ beforeAll(async () => {
 		id: keys[0] as string,
 		labelIds: [label.id],
 	});
-	await admin.client.comments.create({
+	const comment = await admin.client.comments.create({
 		issueId: keys[0] as string,
 		body: `Looks good, @[Someone else](user:${guest.id}). ![shot](/api/attachments/att-1)`,
+	});
+	await guest.client.comments.create({
+		issueId: keys[0] as string,
+		body: "Thanks.",
+		replyToId: comment.id,
 	});
 	await sql`INSERT INTO attachment ${sql({
 		id: "att-1",
@@ -318,7 +323,7 @@ describe("exporting a project's work items", () => {
 			"## Attachments\n\n- [screen \\[1\\].png](http://localhost/api/attachments/att-1) (2.0 KB)\n",
 		);
 		expect(first).toMatch(
-			/## Comments\n\n### ex-admin-\d+, \d{4}-\d\d-\d\d \d\d:\d\d UTC\n\nLooks good, @ex-guest-\d+\. !\[shot\]\(http:\/\/localhost\/api\/attachments\/att-1\)\n$/,
+			/## Comments\n\n### ex-admin-\d+, \d{4}-\d\d-\d\d \d\d:\d\d UTC\n\nLooks good, @ex-guest-\d+\. !\[shot\]\(http:\/\/localhost\/api\/attachments\/att-1\)\n\n### ex-guest-\d+, [^\n]+\n\nIn reply to ex-admin-\d+, \d{4}-\d\d-\d\d \d\d:\d\d UTC\n\nThanks\.\n$/,
 		);
 		// A title's quotes and line break stay inside the front matter's string.
 		expect(files.get(`${keys[1]}.md`)).toContain(
