@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/client";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { ErrorPage } from "#/components/error-page";
+import { CommandPalette } from "#/components/sidebar/command-palette";
 import { SiteHeader } from "#/components/sidebar/header";
 import { KeyboardShortcutsDialog } from "#/components/sidebar/keyboard-shortcuts-dialog";
 import { AppSidebar } from "#/components/sidebar/sidebar";
@@ -81,6 +82,7 @@ function RouteComponent() {
 						</div>
 					</SidebarInset>
 				</div>
+				<CommandPalette workspace={workspace} projects={projects} />
 				<KeyboardShortcutsDialog />
 			</SidebarProvider>
 		</div>
