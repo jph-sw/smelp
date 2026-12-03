@@ -7,6 +7,7 @@ import { z } from "zod";
 import { router } from "../router";
 import { requireUser } from "./access";
 import { appUrl } from "./app-url";
+import { attachmentResponse } from "./attachments";
 import { CORS_HEADERS, protectedResourceMetadataUrl } from "./oauth";
 import { allPages } from "./pages";
 import { RateLimiter } from "./rate-limit";
@@ -100,7 +101,7 @@ async function authorizedResponse(
 		);
 	}
 
-	const server = createServer(apiFor(headers, ip), base);
+	const server = createServer(apiFor(headers, ip), base, headers);
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true,
@@ -329,7 +330,7 @@ const IssuePriority = z
 		"How urgent the work is. New items have none unless you say otherwise.",
 	);
 
-function createServer(api: Api, appUrl: string) {
+function createServer(api: Api, appUrl: string, headers: Headers) {
 	const server = new McpServer({ name: "smelp", version });
 	const itemUrl = (workspaceId: string, key: string) =>
 		`${appUrl}/${workspaceId}/browse/${key}`;
@@ -1110,6 +1111,7 @@ function createServer(api: Api, appUrl: string) {
 	registerRelationAndLinkTools(server, api);
 	registerPlanningTools(server, api);
 	registerInboxAndActivityTools(server, api, itemUrl);
+	registerAttachmentTools(server, api, appUrl, headers);
 
 	return server;
 }
@@ -1660,5 +1662,134 @@ function registerInboxAndActivityTools(
 					})),
 				};
 			}),
+	);
+}
+
+type Attachment = Awaited<ReturnType<Api["attachments"]["find"]>>[number];
+
+// Big enough for a long log or a screenshot, small enough not to flood an agent's context.
+const MAX_TEXT_BYTES = 100 * 1024;
+const MAX_IMAGE_BYTES = 1024 * 1024;
+// Only image types the upload checked against the file's bytes.
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+const AttachmentId = z
+	.string()
+	.describe("An attachment's id from list_attachments");
+
+// Any file that decodes as UTF-8 without NUL bytes reads as text, since a
+// browser often uploads a .log or .txt without a content type.
+function textOf(bytes: Uint8Array) {
+	try {
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+		return text.includes("\u0000") ? null : text;
+	} catch {
+		return null;
+	}
+}
+
+function registerAttachmentTools(
+	server: McpServer,
+	api: Api,
+	appUrl: string,
+	headers: Headers,
+) {
+	const attachmentView = (attachment: Attachment) => ({
+		id: attachment.id,
+		name: attachment.name,
+		size: attachment.size,
+		contentType: attachment.contentType,
+		uploader: attachment.uploaderName,
+		createdAt: date(attachment.createdAt),
+		onComment: attachment.commentId !== null,
+		downloadUrl: `${appUrl}/api/attachments/${attachment.id}`,
+	});
+
+	const attachmentsOf = async (key: string) => {
+		const issue = await api.issue.find({ issueId: key });
+		return api.attachments.find({ issueId: issue.id });
+	};
+
+	server.registerTool(
+		"list_attachments",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A work item's attachments, including those on its comments, oldest first. Size is in bytes. read_attachment returns one's content. downloadUrl fetches the file with the same Authorization header.",
+			inputSchema: { key: Key },
+		},
+		({ key }) =>
+			respond(async () => (await attachmentsOf(key)).map(attachmentView)),
+	);
+
+	server.registerTool(
+		"read_attachment",
+		{
+			annotations: { readOnlyHint: true },
+			description: `Read an attachment of a work item. The first content block is its details, as list_attachments gives them. A text file up to ${MAX_TEXT_BYTES / 1024} KB follows as text, and a PNG, JPEG or WebP image up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB as an image. Anything else, or anything larger, comes with its details only, and contentOmitted says why. Fetch it from downloadUrl instead.`,
+			inputSchema: { key: Key, id: AttachmentId },
+		},
+		async ({ key, id }): Promise<CallToolResult> => {
+			try {
+				const attachment = (await attachmentsOf(key)).find(
+					(candidate) => candidate.id === id,
+				);
+				if (!attachment) {
+					throw new ORPCError("NOT_FOUND", {
+						message: `${key} has no attachment ${id}`,
+					});
+				}
+				const details = attachmentView(attachment);
+				const omitted = (reason: string): CallToolResult => ({
+					content: [
+						{
+							type: "text",
+							text: JSON.stringify({ ...details, contentOmitted: reason }),
+						},
+					],
+				});
+
+				const image = IMAGE_TYPES.has(attachment.contentType);
+				const cap = image ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES;
+				if (attachment.size > cap) {
+					return omitted(
+						`Larger than the ${image ? `${cap / 1024 / 1024} MB` : `${cap / 1024} KB`} that can be read here`,
+					);
+				}
+
+				// The same check and file as a download in the web app.
+				const response = await attachmentResponse(headers, attachment.id);
+				if (!response.ok) {
+					throw new ORPCError("NOT_FOUND", { message: await response.text() });
+				}
+				const bytes = new Uint8Array(await response.arrayBuffer());
+				const text = JSON.stringify(details);
+				if (image) {
+					return {
+						content: [
+							{ type: "text", text },
+							{
+								type: "image",
+								data: Buffer.from(bytes).toString("base64"),
+								mimeType: attachment.contentType,
+							},
+						],
+					};
+				}
+				const body = textOf(bytes);
+				if (body === null) return omitted("Not a text file or an image");
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: body },
+					],
+				};
+			} catch (error) {
+				return {
+					content: [{ type: "text", text: errorText(error) }],
+					isError: true,
+				};
+			}
+		},
 	);
 }
