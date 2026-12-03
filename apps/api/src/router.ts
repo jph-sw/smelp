@@ -131,6 +131,7 @@ import {
 	acceptReport,
 	declineReport,
 	findReports,
+	openReportForm,
 	submitReport,
 } from "./routes/intake";
 import {
@@ -448,6 +449,7 @@ export const router = {
 		delete: deleteModule,
 	},
 	intake: {
+		open: openReportForm,
 		submit: submitReport,
 		find: findReports,
 		accept: acceptReport,

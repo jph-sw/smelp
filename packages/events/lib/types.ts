@@ -60,6 +60,7 @@ export type ProjectChange =
 	| "access"
 	| "boardOpensOnCurrentCycle"
 	| "intake"
+	| "anonymousIntake"
 	| "lead"
 	| "defaultAssignee";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";

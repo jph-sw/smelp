@@ -315,7 +315,11 @@ function RouteComponent() {
 						)}
 						{/* Members add work items directly; everyone else may report. */}
 						{!canWrite && !isArchived && project.intake === 1 && (
-							<ReportButton projectId={projectId} signedIn={user != null} />
+							<ReportButton
+								projectId={projectId}
+								signedIn={user != null}
+								visitorsAllowed={project.anonymousIntake === 1}
+							/>
 						)}
 						<ExportMenu
 							projectId={projectId}

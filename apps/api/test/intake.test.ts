@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { formToken, MIN_FORM_MS } = await import("../src/routes/intake");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -46,6 +47,24 @@ let instanceAdmin: User;
 const anonymous = createRouterClient(router, {
 	context: { headers: new Headers(), ip: "198.51.100.41" },
 });
+let visitorCount = 0;
+// Each visitor comes from an address of its own, so their limits don't add up.
+const visitor = (ip = `203.0.113.${++visitorCount}`) =>
+	createRouterClient(router, { context: { headers: new Headers(), ip } });
+// A token from a form opened long enough ago to send.
+const openedForm = (projectId = PROJECT) =>
+	formToken(projectId, Date.now() - MIN_FORM_MS - 1_000);
+const visitorReport = (
+	client: ReturnType<typeof visitor>,
+	extra: { formToken?: string; website?: string } = {},
+) =>
+	client.intake.submit({
+		projectId: PROJECT,
+		title: "The board flickers",
+		description: "Seen while signed out.",
+		formToken: openedForm(),
+		...extra,
+	});
 
 async function addMember(spaceId: string, userId: string, role: string) {
 	await sql`INSERT INTO auth_space_member ${sql({
@@ -276,5 +295,124 @@ describe("intake", () => {
 		expect(sent).toBe(20);
 		const late = await createUser("late", ip);
 		await expectCode(report(late.client), "TOO_MANY_REQUESTS");
+	});
+});
+
+describe("reports from visitors", () => {
+	const allowVisitors = (on: boolean) =>
+		owner.client.project.update({ projectId: PROJECT, anonymousIntake: on });
+
+	test("visitors are off for a new project and only its admins turn them on", async () => {
+		expect(
+			(await owner.client.project.find({ projectId: PROJECT })).anonymousIntake,
+		).toBe(0);
+		await expectCode(
+			member.client.project.update({
+				projectId: PROJECT,
+				anonymousIntake: true,
+			}),
+			"FORBIDDEN",
+		);
+		await expectCode(visitorReport(visitor()), "UNAUTHORIZED");
+		await expectCode(
+			visitor().intake.open({ projectId: PROJECT }),
+			"UNAUTHORIZED",
+		);
+	});
+
+	test("a visitor's report waits in triage as from a visitor, and accepting it credits a visitor", async () => {
+		await allowVisitors(true);
+		try {
+			const client = visitor();
+			const { token } = await client.intake.open({ projectId: PROJECT });
+			expect(token).toMatch(/^\d+\.[\w-]+$/);
+			const { id } = await visitorReport(client);
+
+			const queued = await member.client.intake.find({ projectId: PROJECT });
+			const mine = queued.find((r) => r.id === id);
+			expect(mine).toMatchObject({ reporterId: null, reporterName: null });
+
+			const { issueId } = await member.client.intake.accept({ id });
+			const issue = await member.client.issue.find({ issueId });
+			expect(issue.description).toBe(
+				"Seen while signed out.\n\nReported by a visitor through intake.",
+			);
+		} finally {
+			await allowVisitors(false);
+		}
+	});
+
+	test("a visitor's report is refused without a fresh, matching form token", async () => {
+		await allowVisitors(true);
+		try {
+			const client = visitor();
+			await expectCode(
+				visitorReport(client, { formToken: undefined }),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				visitorReport(client, { formToken: formToken(PROJECT) }),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				visitorReport(client, { formToken: openedForm(CLOSED_PROJECT) }),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				visitorReport(client, {
+					formToken: formToken(PROJECT, Date.now() - 25 * 60 * 60 * 1000),
+				}),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				visitorReport(client, { formToken: `${Date.now() - 10_000}.forged` }),
+				"BAD_REQUEST",
+			);
+		} finally {
+			await allowVisitors(false);
+		}
+	});
+
+	test("a report that fills the hidden field is refused, signed in or not", async () => {
+		await allowVisitors(true);
+		try {
+			await expectCode(
+				visitorReport(visitor(), { website: "https://spam.example" }),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				outsider.client.intake.submit({
+					projectId: PROJECT,
+					title: "Buy now",
+					description: "",
+					website: "https://spam.example",
+				}),
+				"BAD_REQUEST",
+			);
+		} finally {
+			await allowVisitors(false);
+		}
+	});
+
+	test("the switch does nothing while intake is off", async () => {
+		await allowVisitors(true);
+		await owner.client.project.update({ projectId: PROJECT, intake: false });
+		try {
+			await expectCode(visitorReport(visitor()), "FORBIDDEN");
+		} finally {
+			await owner.client.project.update({ projectId: PROJECT, intake: true });
+			await allowVisitors(false);
+		}
+	});
+
+	test("one address may only send a few visitor reports an hour", async () => {
+		await allowVisitors(true);
+		try {
+			const client = visitor();
+			for (let i = 0; i < 3; i += 1) await visitorReport(client);
+			await expectCode(visitorReport(client), "TOO_MANY_REQUESTS");
+		} finally {
+			await allowVisitors(false);
+		}
 	});
 });

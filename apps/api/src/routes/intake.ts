@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
@@ -17,6 +18,48 @@ const sql = new DB().sqlite;
 const HOUR = 60 * 60 * 1000;
 const reportsByUser = new RateLimiter(5, HOUR);
 const reportsByIp = new RateLimiter(20, HOUR);
+// Visitors have no account to count against, so their address gets far fewer.
+const visitorReportsByIp = new RateLimiter(3, HOUR);
+
+// A visitor's form carries a token from when it opened, and a report sent sooner
+// than this after is refused: people take longer than that to write one.
+export const MIN_FORM_MS = 3_000;
+const MAX_FORM_MS = 24 * HOUR;
+// Lives as long as the process, so a form left open across a restart has to be
+// reopened. That's rare, and saves a secret to configure.
+const formKey = randomBytes(32);
+
+const formSignature = (projectId: string, issuedAt: number) =>
+	createHmac("sha256", formKey).update(`${projectId}:${issuedAt}`).digest();
+
+export function formToken(projectId: string, issuedAt = Date.now()) {
+	return `${issuedAt}.${formSignature(projectId, issuedAt).toString("base64url")}`;
+}
+
+function requireFreshFormToken(projectId: string, token: string | undefined) {
+	const [issued, signature] = (token ?? "").split(".");
+	const issuedAt = Number(issued);
+	const given = Buffer.from(signature ?? "", "base64url");
+	const expected = Number.isSafeInteger(issuedAt)
+		? formSignature(projectId, issuedAt)
+		: null;
+	const age = Date.now() - issuedAt;
+	if (
+		!expected ||
+		given.length !== expected.length ||
+		!timingSafeEqual(given, expected) ||
+		age > MAX_FORM_MS
+	) {
+		throw new ORPCError("BAD_REQUEST", {
+			message: "This form has expired. Close it and open it again.",
+		});
+	}
+	if (age < MIN_FORM_MS) {
+		throw new ORPCError("BAD_REQUEST", {
+			message: "That was quick. Wait a moment and send it again.",
+		});
+	}
+}
 
 const NonEmpty = v.pipe(v.string(), v.minLength(1));
 // Shorter than a work item allows, so the attribution still fits once accepted.
@@ -29,7 +72,8 @@ const Description = v.pipe(
 );
 
 export type IntakeReport = tables["intake_report"] & {
-	reporterName: string;
+	/** NULL for a visitor who wasn't signed in. */
+	reporterName: string | null;
 };
 
 async function requireReport(id: string) {
@@ -58,36 +102,77 @@ const pendingOnly = () =>
 		message: "Someone has already accepted or declined this report.",
 	});
 
-/** Sends a report to a project that takes them. Anyone signed in who can read the project may. */
+async function requireIntakeProject(headers: Headers, projectId: string) {
+	const { viewer, project } = await requireProjectPermission(
+		headers,
+		projectId,
+		"space:read",
+		{ public: true },
+	);
+	const caller = viewer.kind === "user" ? { userId: viewer.userId } : null;
+	if (project.intake !== 1) {
+		throw new ORPCError("FORBIDDEN", {
+			message: "This project doesn't take reports.",
+		});
+	}
+	requireNotArchived(project);
+	if (!caller && project.anonymousIntake !== 1) {
+		throw new ORPCError("UNAUTHORIZED", {
+			message: "Sign in to send a report to this project.",
+		});
+	}
+	return { caller, project };
+}
+
+/** Starts a report form. A visitor's report must carry the token, sent no sooner than a few seconds later. */
+export const openReportForm = base
+	.input(v.object({ projectId: NonEmpty }))
+	.handler(async ({ input, context }) => {
+		const { project } = await requireIntakeProject(
+			context.headers,
+			input.projectId,
+		);
+		return { token: formToken(project.id) };
+	});
+
+/**
+ * Sends a report to a project that takes them. Anyone signed in who can read the
+ * project may, and visitors too where the project allows it.
+ */
 export const submitReport = base
 	.input(
 		v.object({
 			projectId: NonEmpty,
 			title: Title,
 			description: Description,
+			/** From openReportForm. Visitors need it; signed-in people don't. */
+			formToken: v.optional(v.string()),
+			/** Hidden from people by the form, so only a bot fills it in. */
+			website: v.optional(v.string()),
 		}),
 	)
 	.handler(async ({ input, context }) => {
-		const caller = await requireUser(context.headers);
-		const { project } = await requireProjectPermission(
+		const { caller, project } = await requireIntakeProject(
 			context.headers,
 			input.projectId,
-			"space:read",
-			{ public: true },
 		);
-		if (project.intake !== 1) {
-			throw new ORPCError("FORBIDDEN", {
-				message: "This project doesn't take reports.",
+		if (input.website) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: "This report can't be sent.",
 			});
 		}
-		requireNotArchived(project);
-		enforceRateLimit(reportsByUser, caller.userId);
+		if (caller) {
+			enforceRateLimit(reportsByUser, caller.userId);
+		} else {
+			requireFreshFormToken(project.id, input.formToken);
+			enforceRateLimit(visitorReportsByIp, context.ip);
+		}
 		enforceRateLimit(reportsByIp, context.ip);
 
 		const row: tables["intake_report"] = {
 			id: crypto.randomUUID(),
 			projectId: project.id,
-			reporterId: caller.userId,
+			reporterId: caller?.userId ?? null,
 			title: input.title,
 			description: input.description,
 			status: "pending",
@@ -112,7 +197,7 @@ export const findReports = base
 		return (await sql`
 			SELECT intake_report.*, auth_user.displayName AS reporterName
 			FROM intake_report
-			JOIN auth_user ON auth_user.id = intake_report.reporterId
+			LEFT JOIN auth_user ON auth_user.id = intake_report.reporterId
 			WHERE intake_report.projectId = ${project.id}
 				AND intake_report.status = 'pending'
 			ORDER BY intake_report.createdAt, intake_report.id
@@ -137,7 +222,7 @@ async function backlogStateOf(projectId: string) {
 	return state.id;
 }
 
-/** Turns a report into a work item in the project's backlog. The reporter watches it. */
+/** Turns a report into a work item in the project's backlog. A signed-in reporter watches it. */
 export const acceptReport = base
 	.input(v.object({ id: NonEmpty }))
 	.handler(async ({ input, context }) => {
@@ -157,7 +242,9 @@ export const acceptReport = base
 
 		let issue: tables["issue"];
 		try {
-			const reporter = (await displayNameOf(report.reporterId)) ?? "someone";
+			const reporter = report.reporterId
+				? ((await displayNameOf(report.reporterId)) ?? "someone")
+				: "a visitor";
 			const attribution = `Reported by ${reporter} through intake.`;
 			issue = await call(
 				createIssue,

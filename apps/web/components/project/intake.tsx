@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
 	type IntakeReport,
 	intakeReportsQueryOptions,
+	reportFormQueryOptions,
 	useSubmitReport,
 	useTriageMutations,
 } from "#/lib/data/intake";
@@ -29,22 +30,35 @@ const DESCRIPTION_MAX = 5_000;
 
 function ReportForm({
 	projectId,
+	signedIn,
 	onSent,
 }: {
 	projectId: string;
+	signedIn: boolean;
 	onSent: () => void;
 }) {
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
+	const [website, setWebsite] = useState("");
 	const submit = useSubmitReport(projectId);
+	const form = useQuery({
+		...reportFormQueryOptions({ projectId }),
+		enabled: !signedIn,
+	});
+	const ready = signedIn || form.data != null;
 	return (
 		<form
 			className="flex flex-col gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!title.trim()) return;
+				if (!title.trim() || !ready) return;
 				submit.mutate(
-					{ title: title.trim(), description: description.trim() },
+					{
+						title: title.trim(),
+						description: description.trim(),
+						formToken: form.data?.token,
+						website: website || undefined,
+					},
 					{
 						onSuccess: () => {
 							toast({
@@ -80,8 +94,27 @@ function ReportForm({
 					onValueChange={(value) => setDescription(value)}
 				/>
 			</div>
+			{/* A trap for bots: people never see it, so a report that fills it is refused. */}
+			<div
+				aria-hidden
+				className="absolute -left-[9999px] h-px w-px overflow-hidden"
+			>
+				<label>
+					Website
+					<input
+						name="website"
+						tabIndex={-1}
+						autoComplete="off"
+						value={website}
+						onChange={(event) => setWebsite(event.target.value)}
+					/>
+				</label>
+			</div>
 			<DialogFooter>
-				<Button type="submit" disabled={!title.trim() || submit.isPending}>
+				<Button
+					type="submit"
+					disabled={!title.trim() || !ready || submit.isPending}
+				>
 					Send report
 				</Button>
 			</DialogFooter>
@@ -89,17 +122,22 @@ function ReportForm({
 	);
 }
 
-/** Lets someone outside the project send a report to its triage queue. Visitors are asked to sign in first. */
+/**
+ * Lets someone outside the project send a report to its triage queue. Visitors
+ * are asked to sign in first, unless the project takes their reports too.
+ */
 export function ReportButton({
 	projectId,
 	signedIn,
+	visitorsAllowed,
 }: {
 	projectId: string;
 	signedIn: boolean;
+	visitorsAllowed: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const href = useLocation({ select: (location) => location.href });
-	if (!signedIn) {
+	if (!signedIn && !visitorsAllowed) {
 		return (
 			<Button
 				variant="ghost"
@@ -127,7 +165,11 @@ export function ReportButton({
 				</DialogHeader>
 				{/* Mounted fresh on each open, so it starts empty. */}
 				{open && (
-					<ReportForm projectId={projectId} onSent={() => setOpen(false)} />
+					<ReportForm
+						projectId={projectId}
+						signedIn={signedIn}
+						onSent={() => setOpen(false)}
+					/>
 				)}
 			</DialogContent>
 		</Dialog>
@@ -148,7 +190,7 @@ function TriageItem({
 			<div className="min-w-0">
 				<p className="font-medium break-words">{report.title}</p>
 				<p className="text-xs text-muted-foreground">
-					{report.reporterName} ·{" "}
+					{report.reporterName ?? "A visitor"} ·{" "}
 					{new Date(report.createdAt).toLocaleDateString()}
 				</p>
 			</div>
