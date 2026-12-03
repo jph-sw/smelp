@@ -13,6 +13,7 @@ A member creates a work item in a project, sees it as a card in its state's colu
 - `item-priority`: the `Priority` select in the dialog (default None) and on the detail page sets the priority. Cards show its icon next to the assignee. List rows show the icon and label in the `Priority` column, or the icon before the title below the `sm` breakpoint. All of these appear only when it isn't None. The board's `Filter by priority` select narrows to one priority, and a change is logged as `changed the priority to <Priority>`.
 - `item-estimate`: the `Estimate` field on the detail page holds story points, any number from 0 to 1000. Enter or blur saves it, empty clears it, and a value out of range goes back to the saved one. Cards show `5 pts` when it is set, and a cycle page's legend reads `16 points, 3 done` once any item in the cycle has an estimate.
 - `item-delete`: `Delete work item` removes it.
+- `board-group`: the board's `Group by` select (`No grouping`, or by assignee, parent, priority or module) splits the board into a collapsible swimlane per group (`region "<group>"`, toggled by `Collapse <group>`), and the List view into a section per group with its count. Lanes hold the groups with items plus the empty one (`Unassigned`, `No parent`, `No module`, priority `None`). The URL keeps `group=<field>`. Dragging a card into another lane sets that field.
 
 ## How to get to it (user POV)
 
@@ -32,6 +33,7 @@ Preconditions:
 - `journeys/issue-types.mjs` proves `item-type`: a Bug from the dialog, its icon on the board and list, the change to Story on the detail page across a reload, both activity lines, and the board filtered by Bug.
 - `journeys/issue-priority.mjs` proves `item-priority`: None by default in the dialog and Low picked there, High set on the detail page across a reload, its icon on the board card and list row, the board filtered by High (across a reload), both activity lines, and the stored row. It is safe to rerun on the same instance.
 - `journeys/board-move-refresh.mjs` proves a board move reaches pages opened afterwards: VER-1 assigned to vera, moved to In Progress from its card menu, then its page and My work read In Progress, with the move in its activity, while their refetches are held back. It moves VER-1, so run it on a fresh instance.
+- `journeys/board-grouping.mjs` proves `board-group`: lanes `vera` and `Unassigned`, a card dragged with the mouse from Unassigned into vera's Todo column (stored assignee checked), the grouping across a reload, the card menu moving the state inside its lane, a lane collapsed, and the list's section headers. It is safe to rerun on the same instance.
 - `journeys/edit-description.mjs` proves the description editor: `/` commands in the dialog and on the item page, blur and Ctrl+Enter saves, Escape, image and file uploads (picked, pasted, refused, saved after an upload in flight), `/link`, a hostile stored description, and a read-only guest.
 
 Steps:
