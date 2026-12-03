@@ -1,5 +1,6 @@
 import type { ProjectMember, tables } from "@smelp/db";
 import { formatDay } from "#/lib/day";
+import { pullRequestPhrase } from "#/lib/forges";
 import { issuePriorityLabel } from "#/lib/issue-priorities";
 import { issueTypeLabel } from "#/lib/issue-types";
 import { formatPoints } from "#/lib/points";
@@ -16,6 +17,7 @@ type Activity = {
 	newValue: string | null;
 	oldName?: string | null;
 	newName?: string | null;
+	provider?: string | null;
 };
 
 export function describeActivity(
@@ -107,11 +109,11 @@ export function describeActivity(
 				? `removed the link "${entry.oldValue}"`
 				: "removed a link";
 		case "issue.pull_request_linked":
-			return `linked pull request #${entry.newValue}`;
+			return `linked ${pullRequestPhrase(entry.provider, entry.newValue)}`;
 		case "issue.pull_request_merged":
-			return `merged pull request #${entry.newValue}`;
+			return `merged ${pullRequestPhrase(entry.provider, entry.newValue)}`;
 		case "issue.pull_request_unlinked":
-			return `removed this work item from pull request #${entry.oldValue}`;
+			return `removed this work item from ${pullRequestPhrase(entry.provider, entry.oldValue)}`;
 		default:
 			return "changed this work item";
 	}

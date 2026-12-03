@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { FeedEvent } from "#/lib/data/activity";
 import { formatDay } from "#/lib/day";
+import { forgeOf, onForge } from "#/lib/forges";
 import { issuePriorityLabel } from "#/lib/issue-priorities";
 import { issueTypeLabel } from "#/lib/issue-types";
 import { formatPoints } from "#/lib/points";
@@ -109,6 +110,7 @@ export function ActivitySentence({
 	const project = <ProjectRef event={event} workspaceId={workspaceId} />;
 	const userName = <Strong>{d.userName ?? "a former member"}</Strong>;
 	const isSelf = d.userId != null && d.userId === event.actorId;
+	const forge = forgeOf(d.provider);
 
 	switch (event.type) {
 		case "issue.created":
@@ -287,19 +289,34 @@ export function ActivitySentence({
 		case "issue.pull_request_linked":
 			return (
 				<>
-					linked pull request <Strong>#{d.name}</Strong> to {issue}
+					linked {forge.pullRequest}{" "}
+					<Strong>
+						{forge.prefix}
+						{d.name}
+					</Strong>
+					{onForge(d.provider)} to {issue}
 				</>
 			);
 		case "issue.pull_request_merged":
 			return (
 				<>
-					merged pull request <Strong>#{d.name}</Strong> for {issue}
+					merged {forge.pullRequest}{" "}
+					<Strong>
+						{forge.prefix}
+						{d.name}
+					</Strong>
+					{onForge(d.provider)} for {issue}
 				</>
 			);
 		case "issue.pull_request_unlinked":
 			return (
 				<>
-					removed {issue} from pull request <Strong>#{d.name}</Strong>
+					removed {issue} from {forge.pullRequest}{" "}
+					<Strong>
+						{forge.prefix}
+						{d.name}
+					</Strong>
+					{onForge(d.provider)}
 				</>
 			);
 		case "comment.created":

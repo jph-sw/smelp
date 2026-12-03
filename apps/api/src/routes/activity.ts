@@ -1,4 +1,4 @@
-import { DB, type tables } from "@smelp/db";
+import { DB, type ForgeProvider, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { readableProjectIds, requireIssueRead } from "../lib/access";
 import { base } from "../orpc";
@@ -12,6 +12,8 @@ type ActivityRow = Pick<
 	actorName: string | null;
 	oldName: string | null;
 	newName: string | null;
+	/** The forge a pull request event came from; null for GitHub's older ones. */
+	provider: ForgeProvider | null;
 	relatedId: string | null;
 	relatedProjectId: string | null;
 };
@@ -34,9 +36,10 @@ export const findIssueActivity = base
 				activity_logs.createdAt,
 				json_extract(activity_logs.metadata, '$.oldName') AS oldName,
 				json_extract(activity_logs.metadata, '$.newName') AS newName,
+				json_extract(activity_logs.metadata, '$.provider') AS provider,
 				related.id AS relatedId,
 				related.projectId AS relatedProjectId,
-				-- Events from GitHub have no smelp actor, only the GitHub login.
+				-- Events from a forge have no smelp actor, only the forge login.
 				COALESCE(
 					auth_user.displayName,
 					json_extract(activity_logs.metadata, '$.githubLogin')

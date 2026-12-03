@@ -1,3 +1,5 @@
+import type { ForgeProvider } from "@smelp/db";
+
 // Every event is saved to activity_logs and shown in the workspace feed, so a
 // payload carries the names the feed needs to read well after the subject is
 // renamed or deleted. Events about something inside a project carry its
@@ -18,22 +20,24 @@ type LinkChange = IssueRef & {
 	oldValue: string | null;
 	newValue: string | null;
 };
-// From a GitHub webhook, so no smelp user did it. githubLogin names who did on
-// GitHub; newValue is the pull request's number.
-type PullRequestChange = IssueRef & {
-	field: "pull_request";
-	oldValue: null;
-	newValue: string;
-	repo: string;
-	githubLogin: string | null;
-};
-type PullRequestUnlink = IssueRef & {
-	field: "pull_request";
-	oldValue: string;
-	newValue: null;
-	repo: string;
-	githubLogin: string | null;
-};
+// From a forge's webhook, so no smelp user did it. provider names the forge and
+// githubLogin who did it there, whichever forge that is. newValue is the pull
+// request's number, or a GitLab merge request's.
+type ForgeActor = { provider: ForgeProvider; githubLogin: string | null };
+type PullRequestChange = IssueRef &
+	ForgeActor & {
+		field: "pull_request";
+		oldValue: null;
+		newValue: string;
+		repo: string;
+	};
+type PullRequestUnlink = IssueRef &
+	ForgeActor & {
+		field: "pull_request";
+		oldValue: string;
+		newValue: null;
+		repo: string;
+	};
 // The ids say which cycle it was even after a rename; the names keep the log readable.
 type CycleChange = IssueRef & {
 	field: "cycle";
@@ -76,18 +80,18 @@ export type DomainEvent =
 				newName: string | null;
 			}
 	  >
-	// A project's GitHub rule moved the item when a pull request opened or
-	// merged, so no smelp user did it. githubLogin names who did on GitHub.
+	// A project's forge rule moved the item when a pull request opened or
+	// merged, so no smelp user did it.
 	| Event<
 			"issue.status_changed",
-			IssueRef & {
-				field: "status";
-				oldValue: string;
-				newValue: string;
-				oldName: string | null;
-				newName: string | null;
-				githubLogin: string | null;
-			},
+			IssueRef &
+				ForgeActor & {
+					field: "status";
+					oldValue: string;
+					newValue: string;
+					oldName: string | null;
+					newName: string | null;
+				},
 			null
 	  >
 	| Event<

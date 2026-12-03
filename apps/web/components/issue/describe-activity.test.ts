@@ -90,3 +90,28 @@ describe("describeActivity", () => {
 		);
 	});
 });
+
+describe("pull request activity", () => {
+	const merged = (provider?: string) =>
+		describeActivity(
+			{
+				action: "issue.pull_request_merged",
+				field: "pull_request",
+				oldValue: null,
+				newValue: "12",
+				provider,
+			},
+			[],
+			[],
+		);
+
+	test("reads GitHub's as it always has, older events included", () => {
+		expect(merged("github")).toBe("merged pull request #12");
+		expect(merged()).toBe("merged pull request #12");
+	});
+
+	test("names GitLab's merge request and Gitea's forge", () => {
+		expect(merged("gitlab")).toBe("merged merge request !12 on GitLab");
+		expect(merged("gitea")).toBe("merged pull request #12 on Gitea or Forgejo");
+	});
+});

@@ -23,6 +23,8 @@ export type PullRequestState = "open" | "merged" | "closed";
 export type issue_github_ref = {
 	id: string;
 	issueId: string;
+	/** The forge the ref came from, so it's named right after a disconnect. */
+	provider: ForgeProvider;
 	repo: string;
 	/** The branch name, the commit sha or the pull request number. */
 	ref: string;

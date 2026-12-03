@@ -1,4 +1,9 @@
-import { DB, type tables, type WebhookFormat } from "@smelp/db";
+import {
+	DB,
+	type ForgeProvider,
+	type tables,
+	type WebhookFormat,
+} from "@smelp/db";
 import { plainMentions } from "./mentions";
 
 const sql = new DB().sqlite;
@@ -70,6 +75,24 @@ const text = (value: unknown) => (typeof value === "string" ? value : null);
 const quoted = (value: unknown) => {
 	const name = text(value);
 	return name ? `"${name}"` : "";
+};
+
+// What each forge calls itself and a pull request, and what goes before its
+// number. Events from before forges were named are GitHub's.
+const FORGES: Record<
+	ForgeProvider,
+	{ name: string; pullRequest: string; prefix: string }
+> = {
+	github: { name: "GitHub", pullRequest: "pull request", prefix: "#" },
+	gitea: { name: "Gitea or Forgejo", pullRequest: "pull request", prefix: "#" },
+	gitlab: { name: "GitLab", pullRequest: "merge request", prefix: "!" },
+};
+const forgeOf = (payload: Record<string, unknown>) =>
+	FORGES[payload.provider as ForgeProvider] ?? FORGES.github;
+
+const pullRequest = (p: Record<string, unknown>, number: unknown) => {
+	const forge = forgeOf(p);
+	return `${forge.pullRequest} ${text(p.repo)}${forge.prefix}${text(number)}`;
 };
 
 // The verb and what follows the item's key, for each event a webhook can get.
@@ -149,17 +172,17 @@ function describe(event: StoredEvent): Pick<ChatMessage, "action" | "detail"> {
 			return { action: `removed ${quoted(p.oldValue)} from`, detail: "" };
 		case "issue.pull_request_linked":
 			return {
-				action: `linked pull request ${text(p.repo)}#${text(p.newValue)} to`,
+				action: `linked ${pullRequest(p, p.newValue)} to`,
 				detail: "",
 			};
 		case "issue.pull_request_merged":
 			return {
-				action: `merged pull request ${text(p.repo)}#${text(p.newValue)} for`,
+				action: `merged ${pullRequest(p, p.newValue)} for`,
 				detail: "",
 			};
 		case "issue.pull_request_unlinked":
 			return {
-				action: `unlinked pull request ${text(p.repo)}#${text(p.oldValue)} from`,
+				action: `unlinked ${pullRequest(p, p.oldValue)} from`,
 				detail: "",
 			};
 		case "comment.created":
@@ -185,7 +208,7 @@ export async function chatMessage(
 	const actor =
 		(event.actorId && names.get(event.actorId)) ||
 		(githubLogin
-			? `${githubLogin} on GitHub`
+			? `${githubLogin} on ${forgeOf(event.payload).name}`
 			: event.actorId
 				? "Someone"
 				: "smelp");
