@@ -10,6 +10,7 @@ import { GroupLabel, Swimlane } from "#/components/kanban/swimlane";
 import { useMoveIssue } from "#/components/kanban/use-move-issue";
 import { labelLookup } from "#/components/label/label-chips";
 import { ArchivedBanner } from "#/components/project/archived-banner";
+import { ReportButton, TriageButton } from "#/components/project/intake";
 import { IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
@@ -271,15 +272,27 @@ function RouteComponent() {
 				opensOnCurrentCycle={project.boardOpensOnCurrentCycle === 1}
 				totalCount={issues.length}
 				actions={
-					// Anyone in the project, guests too, may keep views of their own.
-					canComment && (
-						<SaveViewButton
-							workspaceId={workspaceId}
-							projectId={projectId}
-							search={search}
-							canShare={canWrite}
-						/>
-					)
+					<>
+						{canWrite && (
+							<TriageButton
+								projectId={projectId}
+								intakeOn={project.intake === 1}
+							/>
+						)}
+						{/* Members add work items directly; everyone else may report. */}
+						{!canWrite && !isArchived && project.intake === 1 && (
+							<ReportButton projectId={projectId} signedIn={user != null} />
+						)}
+						{/* Anyone in the project, guests too, may keep views of their own. */}
+						{canComment && (
+							<SaveViewButton
+								workspaceId={workspaceId}
+								projectId={projectId}
+								search={search}
+								canShare={canWrite}
+							/>
+						)}
+					</>
 				}
 			/>
 			{isFiltered(filters) && shownCount === 0 && (

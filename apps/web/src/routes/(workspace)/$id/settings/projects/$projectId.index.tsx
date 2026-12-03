@@ -276,6 +276,47 @@ function BoardDefaultCycleCard({
 	);
 }
 
+function IntakeCard({
+	project,
+	disabled,
+}: {
+	project: tables["project"];
+	disabled: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const { mutate, isPending } = useMutation({
+		mutationFn: (intake: boolean) =>
+			updateProject({ projectId: project.id, intake }),
+		onSuccess: () =>
+			queryClient.invalidateQueries({ queryKey: ["project", project.id] }),
+		onError: (error) => toastError(error),
+	});
+
+	return (
+		<Card>
+			<CardContent>
+				<Field className="w-full flex-row items-center justify-between gap-4">
+					<div>
+						<h3 className="text-sm font-semibold">
+							<FieldLabel>Take reports from outside the project</FieldLabel>
+						</h3>
+						<p className="text-card-foreground/70">
+							Anyone signed in who can see the project, guests included, can
+							send a report. Reports wait in triage until a member accepts one
+							into the backlog or declines it.
+						</p>
+					</div>
+					<Switch
+						checked={project.intake === 1}
+						disabled={disabled || isPending}
+						onCheckedChange={(on) => mutate(on)}
+					/>
+				</Field>
+			</CardContent>
+		</Card>
+	);
+}
+
 function BoardBackgroundCard({
 	project,
 	disabled,
@@ -458,6 +499,7 @@ function RouteComponent() {
 				project={project}
 				disabled={isArchived || !canManage}
 			/>
+			<IntakeCard project={project} disabled={isArchived} />
 			<BoardBackgroundCard project={project} disabled={isArchived} />
 			<Card>
 				<CardContent>
