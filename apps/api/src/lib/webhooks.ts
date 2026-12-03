@@ -251,8 +251,15 @@ async function attempt(delivery: Delivery) {
 	`;
 }
 
-// Takes the deliveries that are due, so a second run can't send them too.
+// Takes the deliveries that are due, so a second run can't send them too. It
+// reads first, so a sweep with nothing to do never waits for the write lock.
 async function claimDue(now: number) {
+	const due = await sql`
+		SELECT 1 FROM webhook_delivery
+		WHERE nextAttemptAt IS NOT NULL AND nextAttemptAt <= ${now}
+		LIMIT 1
+	`;
+	if (due.length === 0) return [];
 	return (await sql`
 		UPDATE webhook_delivery SET nextAttemptAt = ${now + LEASE_MS}
 		WHERE id IN (
@@ -318,6 +325,12 @@ export function deliverDue(now?: number) {
 /** Drops finished deliveries older than the retention period. */
 export async function pruneDeliveries(now = Date.now()) {
 	const before = now - deliveryRetentionDays() * DAY_MS;
+	const stale = await sql`
+		SELECT 1 FROM webhook_delivery
+		WHERE createdAt < ${before} AND nextAttemptAt IS NULL
+		LIMIT 1
+	`;
+	if (stale.length === 0) return;
 	await sql`
 		DELETE FROM webhook_delivery
 		WHERE createdAt < ${before} AND nextAttemptAt IS NULL
