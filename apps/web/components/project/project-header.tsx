@@ -95,6 +95,9 @@ export function ProjectHeader({
 						<Link
 							to="/$id/projects/$projectId"
 							params={{ id: workspaceId, projectId }}
+							// The router would mark this link current on every child
+							// route, and its aria-current wins over the Button's.
+							activeOptions={{ exact: true, includeSearch: false }}
 						/>
 					}
 					size="sm"
