@@ -16,7 +16,7 @@ import { IssueProperties } from "#/components/issue/issue-properties";
 import { IssueRelations } from "#/components/issue/issue-relations";
 import { IssueTypeIcon } from "#/components/issue/issue-type-icon";
 import { SubItems } from "#/components/issue/sub-items";
-import { WatchToggle } from "#/components/issue/watch-toggle";
+import { WatchersMenu } from "#/components/issue/watchers-menu";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { ProjectHeader } from "#/components/project/project-header";
 import { WorkItemKeyLinksProvider } from "#/components/rich-text/work-item-key-links";
@@ -390,7 +390,9 @@ function RouteComponent() {
 									issueId={issue.id}
 									title={issue.title}
 								/>
-								{!isPublic && <WatchToggle issueId={issue.id} />}
+								{!isPublic && (
+									<WatchersMenu issueId={issue.id} members={members} />
+								)}
 							</div>
 							<h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
 								{canWrite ? (

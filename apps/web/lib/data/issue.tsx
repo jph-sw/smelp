@@ -100,6 +100,9 @@ export const watchersQueryOptions = ({ issueId }: { issueId: string }) =>
 export const setWatching = (input: { issueId: string; watching: boolean }) =>
 	orpc.issue.setWatching(input);
 
+export const addWatcher = (input: { issueId: string; userId: string }) =>
+	orpc.issue.addWatcher(input);
+
 export const commentsQueryOptions = ({ issueId }: { issueId: string }) =>
 	queryOptions({
 		queryKey: ["comments", issueId],
