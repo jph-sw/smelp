@@ -30,6 +30,7 @@ type Connection = Pick<
 
 // The secret is left out on purpose: it is only shown when it is made.
 const view = (connection: Connection) => ({
+	id: connection.id,
 	repo: connection.repo,
 	webhookPath: `/api/github/webhook/${connection.id}`,
 	createdAt: connection.createdAt,
@@ -39,7 +40,17 @@ const view = (connection: Connection) => ({
 
 const newSecret = () => randomBytes(32).toString("hex");
 
-export const findGithubRepo = base
+// A connection is changed through its project's admin permission.
+async function requireConnection(headers: Headers, connectionId: string) {
+	const found = (
+		await sql`SELECT projectId FROM project_github_repo WHERE id = ${connectionId}`
+	)[0] as Pick<tables["project_github_repo"], "projectId"> | undefined;
+	if (!found) throw new ORPCError("NOT_FOUND");
+	await requireProjectPermission(headers, found.projectId, "space:update");
+	return found.projectId;
+}
+
+export const listGithubRepos = base
 	.input(v.object({ projectId: v.string() }))
 	.handler(async ({ input, context }) => {
 		await requireProjectPermission(
@@ -48,13 +59,12 @@ export const findGithubRepo = base
 			"space:update",
 			{ allowArchived: true },
 		);
-		const connection = (
-			await sql`
+		const connections = (await sql`
 			SELECT id, repo, createdAt, openedStateId, mergedStateId FROM project_github_repo
 			WHERE projectId = ${input.projectId}
-		`
-		)[0] as Connection | undefined;
-		return connection ? view(connection) : null;
+			ORDER BY createdAt, rowid
+		`) as Connection[];
+		return connections.map(view);
 	});
 
 export const connectGithubRepo = base
@@ -77,30 +87,26 @@ export const connectGithubRepo = base
 		};
 		const inserted = await sql`
 			INSERT INTO project_github_repo ${sql(connection)}
-			ON CONFLICT (projectId) DO NOTHING
+			ON CONFLICT (projectId, repo) DO NOTHING
 			RETURNING id
 		`;
 		if (inserted.length === 0) {
 			throw new ORPCError("CONFLICT", {
-				message: "This project is already connected to a repository",
+				message: "This repository is already connected to the project",
 			});
 		}
 		return { ...view(connection), secret: connection.secret };
 	});
 
 export const regenerateGithubSecret = base
-	.input(v.object({ projectId: v.string() }))
+	.input(v.object({ connectionId: v.string() }))
 	.handler(async ({ input, context }) => {
-		await requireProjectPermission(
-			context.headers,
-			input.projectId,
-			"space:update",
-		);
+		await requireConnection(context.headers, input.connectionId);
 		const secret = newSecret();
 		const connection = (
 			await sql`
 			UPDATE project_github_repo SET secret = ${secret}
-			WHERE projectId = ${input.projectId}
+			WHERE id = ${input.connectionId}
 			RETURNING id, repo, createdAt, openedStateId, mergedStateId
 		`
 		)[0] as Connection | undefined;
@@ -108,20 +114,20 @@ export const regenerateGithubSecret = base
 		return { ...view(connection), secret };
 	});
 
-// Both rules are off (null) until a project admin picks a state for them.
+// Both rules are off (null) until a project admin picks a state for them. Each
+// repository has its own, so a docs repository can leave items where they are.
 export const updateGithubStateRules = base
 	.input(
 		v.object({
-			projectId: v.string(),
+			connectionId: v.string(),
 			openedStateId: v.nullable(v.string()),
 			mergedStateId: v.nullable(v.string()),
 		}),
 	)
 	.handler(async ({ input, context }) => {
-		await requireProjectPermission(
+		const projectId = await requireConnection(
 			context.headers,
-			input.projectId,
-			"space:update",
+			input.connectionId,
 		);
 		const chosen = [input.openedStateId, input.mergedStateId].filter(
 			(id): id is string => id !== null,
@@ -129,7 +135,7 @@ export const updateGithubStateRules = base
 		if (chosen.length > 0) {
 			const found = (await sql`
 				SELECT id FROM state
-				WHERE projectId = ${input.projectId} AND id IN ${sql(chosen)}
+				WHERE projectId = ${projectId} AND id IN ${sql(chosen)}
 			`) as Pick<tables["state"], "id">[];
 			if (chosen.some((id) => !found.some((state) => state.id === id))) {
 				throw new ORPCError("BAD_REQUEST", {
@@ -142,7 +148,7 @@ export const updateGithubStateRules = base
 			UPDATE project_github_repo SET
 				openedStateId = ${input.openedStateId},
 				mergedStateId = ${input.mergedStateId}
-			WHERE projectId = ${input.projectId}
+			WHERE id = ${input.connectionId}
 			RETURNING id, repo, createdAt, openedStateId, mergedStateId
 		`
 		)[0] as Connection | undefined;
@@ -152,15 +158,11 @@ export const updateGithubStateRules = base
 
 // What was already linked stays on the work items.
 export const disconnectGithubRepo = base
-	.input(v.object({ projectId: v.string() }))
+	.input(v.object({ connectionId: v.string() }))
 	.handler(async ({ input, context }) => {
-		await requireProjectPermission(
-			context.headers,
-			input.projectId,
-			"space:update",
-		);
-		await sql`DELETE FROM project_github_repo WHERE projectId = ${input.projectId}`;
-		return { projectId: input.projectId };
+		await requireConnection(context.headers, input.connectionId);
+		await sql`DELETE FROM project_github_repo WHERE id = ${input.connectionId}`;
+		return { connectionId: input.connectionId };
 	});
 
 export const findGithubRefs = base

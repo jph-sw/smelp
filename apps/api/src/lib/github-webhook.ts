@@ -309,10 +309,7 @@ export async function githubWebhookResponse(
 	if (!delivery) return reply(200, "Ignored: not an event smelp follows");
 	// GitHub names are case-insensitive.
 	if (delivery.repo.toLowerCase() !== connection.repo.toLowerCase()) {
-		return reply(
-			200,
-			"Ignored: the project is connected to another repository",
-		);
+		return reply(200, "Ignored: this webhook is for another repository");
 	}
 
 	// An archived project is read-only, and GitHub would retry a refusal.

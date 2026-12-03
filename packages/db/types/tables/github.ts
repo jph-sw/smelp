@@ -1,7 +1,7 @@
 export type project_github_repo = {
 	id: string;
 	projectId: string;
-	/** owner/name */
+	/** owner/name, unique per project in any case. */
 	repo: string;
 	secret: string;
 	createdBy: string | null;
