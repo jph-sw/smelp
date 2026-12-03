@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/client";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
 	createFileRoute,
@@ -5,9 +6,11 @@ import {
 	redirect,
 	useNavigate,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import * as v from "valibot";
 import { InsecureCookieWarning } from "#/components/insecure-cookie-warning";
 import { OidcButton } from "#/components/oidc-button";
+import { Button } from "#/components/ui/button";
 import {
 	Card,
 	CardContent,
@@ -26,11 +29,19 @@ import {
 	signInOptionsQueryOptions,
 } from "#/lib/data/sign-in-options";
 import { toastError } from "#/lib/errors";
-import { signIn, startSession } from "../../lib/auth";
+import { signIn, startSession, verifySignInCode } from "../../lib/auth";
 
 const SignInSchema = v.object({
 	email: v.pipe(v.string(), v.email("Enter a valid email address.")),
 	password: v.pipe(v.string(), v.minLength(1, "Enter your password.")),
+});
+
+const CodeSchema = v.object({
+	code: v.pipe(
+		v.string(),
+		v.trim(),
+		v.minLength(1, "Enter the code from your authenticator app."),
+	),
 });
 
 // Only a path on this site, so a crafted link can't send someone elsewhere after
@@ -78,6 +89,18 @@ function SignIn() {
 		publicWorkspacesQueryOptions,
 	);
 	const canBrowse = publicWorkspaces.length > 0;
+	// Set once the password was right and a two-factor code is still owed.
+	const [challenge, setChallenge] = useState<string | null>(null);
+
+	const enter = async () => {
+		await startSession(queryClient);
+		if (invite) {
+			navigate({ to: "/invite/$token", params: { token: invite } });
+		} else {
+			navigate({ href: returnTo ?? "/" });
+		}
+	};
+
 	const form = useAppForm({
 		defaultValues: {
 			email: "",
@@ -88,18 +111,27 @@ function SignIn() {
 		},
 		onSubmit: async ({ value }) => {
 			try {
-				await signIn(value.email, value.password);
-				await startSession(queryClient);
-				if (invite) {
-					navigate({ to: "/invite/$token", params: { token: invite } });
-				} else {
-					navigate({ href: returnTo ?? "/" });
+				const owed = await signIn(value.email, value.password);
+				if (owed) {
+					setChallenge(owed);
+					return;
 				}
+				await enter();
 			} catch (error) {
 				toastError(error);
 			}
 		},
 	});
+
+	if (challenge) {
+		return (
+			<TwoFactorStep
+				challenge={challenge}
+				onSignedIn={enter}
+				onRestart={() => setChallenge(null)}
+			/>
+		);
+	}
 
 	return (
 		<main className="flex min-h-dvh w-full items-center justify-center p-4">
@@ -179,6 +211,72 @@ function SignIn() {
 						)}
 					</CardFooter>
 				)}
+			</Card>
+		</main>
+	);
+}
+
+function TwoFactorStep({
+	challenge,
+	onSignedIn,
+	onRestart,
+}: {
+	challenge: string;
+	onSignedIn: () => Promise<void>;
+	onRestart: () => void;
+}) {
+	const form = useAppForm({
+		defaultValues: { code: "" },
+		validators: { onSubmit: CodeSchema },
+		onSubmit: async ({ value }) => {
+			try {
+				await verifySignInCode(challenge, value.code);
+				await onSignedIn();
+			} catch (error) {
+				// An expired or used-up challenge needs the password again.
+				if (error instanceof ORPCError && error.code === "UNAUTHORIZED") {
+					onRestart();
+				}
+				toastError(error);
+			}
+		},
+	});
+
+	return (
+		<main className="flex min-h-dvh w-full items-center justify-center p-4">
+			<Card className="w-full max-w-sm">
+				<CardHeader className="space-y-1">
+					<h1 className="font-medium">Two-factor authentication</h1>
+					<p className="text-sm text-muted-foreground">
+						Enter the 6-digit code from your authenticator app, or one of your
+						recovery codes.
+					</p>
+				</CardHeader>
+				<CardContent>
+					<form
+						onSubmit={(e) => {
+							e.preventDefault();
+							form.handleSubmit();
+						}}
+					>
+						<FieldGroup>
+							<form.AppField
+								name="code"
+								children={(field) => (
+									<field.TextField label="Code" autoComplete="one-time-code" />
+								)}
+							/>
+						</FieldGroup>
+						<form.AppForm>
+							<form.SubscribeButton label="Verify" className="w-full" />
+						</form.AppForm>
+					</form>
+				</CardContent>
+				<CardFooter>
+					<Button variant="link" className="px-0" onClick={onRestart}>
+						Back to sign in
+					</Button>
+				</CardFooter>
 			</Card>
 		</main>
 	);

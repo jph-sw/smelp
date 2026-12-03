@@ -9,9 +9,17 @@ export type AuthUser = tables["auth_user"] & {
 	emailVerificationPending: boolean;
 };
 
+/**
+ * Null once signed in. With two-factor on, the challenge to send back with a
+ * code from verifySignInCode instead.
+ */
 export async function signIn(email: string, password: string) {
 	const res = await orpc.auth.signIn({ email, password });
+	return res.twoFactorRequired ? res.challenge : null;
+}
 
+export async function verifySignInCode(challenge: string, code: string) {
+	const res = await orpc.auth.verifySignInCode({ challenge, code });
 	return res.user;
 }
 

@@ -23,6 +23,6 @@ describe("sign in", () => {
 			password: PASSWORD,
 		});
 
-		expect(result.user.email).toBe("casey@example.test");
+		expect(result.user?.email).toBe("casey@example.test");
 	});
 });

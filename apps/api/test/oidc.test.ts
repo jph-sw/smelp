@@ -620,7 +620,7 @@ describe("signing in never links by email", () => {
 			email: person.email,
 			password: PASSWORD,
 		});
-		expect(viaPassword.user.id).toBe(person.id);
+		expect(viaPassword.user?.id).toBe(person.id);
 	});
 
 	test("the answer is identical whether or not an account has the email", async () => {
@@ -697,7 +697,7 @@ describe("signing in to a linked account", () => {
 			email: person.email,
 			password: PASSWORD,
 		});
-		expect(viaPassword.user.id).toBe(person.id);
+		expect(viaPassword.user?.id).toBe(person.id);
 		// Linking doesn't end any session.
 		expect(await sessionUser(person.token)).toBe(person.id);
 	});
@@ -1341,7 +1341,7 @@ describe("account settings", () => {
 				email,
 				password: "first-password-123",
 			});
-			expect(viaPassword.user.email).toBe(email);
+			expect(viaPassword.user?.email).toBe(email);
 			await expect(
 				clientFor().auth.setPassword({ newPassword: "whatever-password-1" }),
 			).rejects.toMatchObject({ code: "UNAUTHORIZED" });
@@ -1380,7 +1380,7 @@ describe("account settings", () => {
 				email,
 				password: "reset-made-password-1",
 			});
-			expect(viaPassword.user.id).toBe(user?.id ?? "");
+			expect(viaPassword.user?.id).toBe(user?.id ?? "");
 		} finally {
 			await setSignupOpen(false);
 		}

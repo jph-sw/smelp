@@ -1,9 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { setCookie } from "@orpc/server/helpers";
 import { Auth } from "@smelp/auth";
+import type { tables } from "@smelp/db";
 import * as v from "valibot";
 import { useSecureCookies } from "../../lib/cookies";
 import { enforceRateLimit, RateLimiter } from "../../lib/rate-limit";
+import { createSignInChallenge } from "../../lib/two-factor";
 import { base } from "../../orpc";
 
 const auth = new Auth();
@@ -25,6 +27,26 @@ const Params = v.object({
 	password: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
 });
 
+export function setSessionCookie(
+	resHeaders: Headers | undefined,
+	token: string,
+) {
+	setCookie(resHeaders, "auth_session", token, {
+		httpOnly: true,
+		secure: useSecureCookies(),
+		sameSite: "lax",
+		path: "/",
+		maxAge: auth.authSessionExpiresInSeconds,
+	});
+}
+
+export const publicUser = (user: tables["auth_user"]) => ({
+	id: user.id,
+	email: user.email,
+	fullName: user.fullName,
+	displayName: user.displayName,
+});
+
 export const signIn = base.input(Params).handler(async ({ input, context }) => {
 	// Scoped to the IP as well, so nobody can lock another person out by email alone.
 	const accountKey = accountKeyFor(context.ip, input.email);
@@ -39,22 +61,15 @@ export const signIn = base.input(Params).handler(async ({ input, context }) => {
 
 	attemptsByAccount.reset(accountKey);
 
-	const { session, user } = result;
+	// No session yet: the browser trades this challenge and a code for one.
+	if (result.twoFactorRequired) {
+		return {
+			twoFactorRequired: true as const,
+			challenge: await createSignInChallenge(result.user.id),
+		};
+	}
 
-	setCookie(context.resHeaders, "auth_session", session.authSessionToken, {
-		httpOnly: true,
-		secure: useSecureCookies(),
-		sameSite: "lax",
-		path: "/",
-		maxAge: auth.authSessionExpiresInSeconds,
-	});
+	setSessionCookie(context.resHeaders, result.session.authSessionToken);
 
-	return {
-		user: {
-			id: user.id,
-			email: user.email,
-			fullName: user.fullName,
-			displayName: user.displayName,
-		},
-	};
+	return { twoFactorRequired: false as const, user: publicUser(result.user) };
 });

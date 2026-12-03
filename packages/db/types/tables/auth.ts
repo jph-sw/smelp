@@ -85,6 +85,34 @@ export type auth_email_verification = {
 	usedAt: number | null;
 };
 
+/** An authenticator app. Sign-in asks for its code once enabledAt is set. */
+export type auth_two_factor = {
+	userId: string;
+	/** Base32, as the authenticator app was given it. Never sent back after setup. */
+	secret: string;
+	enabledAt: number | null;
+	/** The 30 second window of the last accepted code, which can't be used again. */
+	lastUsedStep: number;
+	createdAt: number;
+};
+
+export type auth_recovery_code = {
+	id: string;
+	userId: string;
+	codeHash: string;
+	usedAt: number | null;
+	createdAt: number;
+};
+
+/** A correct password that still owes a second-factor code. */
+export type auth_two_factor_challenge = {
+	tokenHash: string;
+	userId: string;
+	attempts: number;
+	createdAt: number;
+	expiresAt: number;
+};
+
 export type auth_user_avatar = {
 	userId: string;
 	contentType: string;

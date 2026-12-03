@@ -175,6 +175,7 @@ describe("sign-up policy", () => {
 			"id",
 			"image",
 			"role",
+			"twoFactorEnabled",
 		]);
 	});
 });

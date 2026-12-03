@@ -9,10 +9,13 @@ import type {
 	auth_account,
 	auth_email_verification,
 	auth_password_reset,
+	auth_recovery_code,
 	auth_session,
 	auth_space,
 	auth_space_invite,
 	auth_space_member,
+	auth_two_factor,
+	auth_two_factor_challenge,
 	auth_user,
 	auth_user_avatar,
 	oauth_client,
@@ -249,6 +252,9 @@ export type tables = {
 	auth_password_reset: auth_password_reset;
 	auth_email_verification: auth_email_verification;
 	auth_user_avatar: auth_user_avatar;
+	auth_two_factor: auth_two_factor;
+	auth_recovery_code: auth_recovery_code;
+	auth_two_factor_challenge: auth_two_factor_challenge;
 	api_token: api_token;
 	oauth_client: oauth_client;
 	oauth_code: oauth_code;
