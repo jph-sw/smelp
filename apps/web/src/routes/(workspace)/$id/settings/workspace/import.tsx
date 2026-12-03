@@ -83,7 +83,7 @@ function seedFrom(next: JiraDryRun) {
 	return {
 		p: Object.fromEntries(
 			next.projects.map((project) => [
-				project.jiraKey,
+				project.sourceKey,
 				{
 					include: project.include,
 					id: project.id,
@@ -415,41 +415,41 @@ function RouteComponent() {
 			<section className="flex flex-col gap-2">
 				<SectionTitle>Projects</SectionTitle>
 				{plan.projects.map((project) => {
-					const edit = projects[project.jiraKey];
+					const edit = projects[project.sourceKey];
 					if (!edit) return null;
 					const patch = (change: Partial<ProjectEdit>) =>
 						setProjects({
 							...projects,
-							[project.jiraKey]: { ...edit, ...change },
+							[project.sourceKey]: { ...edit, ...change },
 						});
 					return (
 						<div
-							key={project.jiraKey}
+							key={project.sourceKey}
 							className="flex flex-col gap-2 rounded-md border p-3"
 						>
 							<label className="flex items-center gap-3">
 								<Switch
-									aria-label={`Import ${project.jiraName}`}
+									aria-label={`Import ${project.sourceName}`}
 									checked={edit.include}
 									onCheckedChange={(include) => patch({ include })}
 								/>
 								<span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
-									{project.jiraName}{" "}
+									{project.sourceName}{" "}
 									<span className="font-normal text-muted-foreground">
-										({project.jiraKey})
+										({project.sourceKey})
 									</span>
 								</span>
 							</label>
 							{edit.include && (
 								<div className="flex flex-col gap-2 sm:flex-row">
 									<Input
-										aria-label={`Name for ${project.jiraKey}`}
+										aria-label={`Name for ${project.sourceKey}`}
 										value={edit.name}
 										maxLength={32}
 										onValueChange={(value) => patch({ name: value })}
 									/>
 									<Input
-										aria-label={`Id for ${project.jiraKey}`}
+										aria-label={`Id for ${project.sourceKey}`}
 										className="sm:w-24 sm:shrink-0"
 										value={edit.id}
 										maxLength={5}
@@ -467,7 +467,7 @@ function RouteComponent() {
 										}
 									>
 										<SelectTrigger
-											aria-label={`Access for ${project.jiraKey}`}
+											aria-label={`Access for ${project.sourceKey}`}
 											className="sm:w-28 sm:shrink-0"
 										>
 											<SelectValue />

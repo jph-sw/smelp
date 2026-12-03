@@ -15,8 +15,8 @@ const csv = "Summary,Issue key,Status\nFix login,OPS-1,Open\n";
 const dryRun = (overrides: Record<string, unknown> = {}) => ({
 	projects: [
 		{
-			jiraKey: "OPS",
-			jiraName: "Operations",
+			sourceKey: "OPS",
+			sourceName: "Operations",
 			include: true,
 			id: "OPS",
 			name: "Operations",
