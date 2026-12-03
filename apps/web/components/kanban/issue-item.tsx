@@ -5,7 +5,7 @@ import { MoreHorizontal } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
-import type { MenuController } from "@ui-sdk/react/menu";
+import { MenuContextTrigger, type MenuController } from "@ui-sdk/react/menu";
 import { itemTrailState } from "#/hooks/use-item-trail";
 import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
@@ -65,6 +65,7 @@ export function IssueItem({
 	states,
 	onMove,
 	moveMenu,
+	contextMenu,
 	trail,
 }: {
 	issue: IssueCard;
@@ -85,6 +86,8 @@ export function IssueItem({
 	onMove?: (stateId: string) => void;
 	/** Opens the move menu from outside, as S does. */
 	moveMenu?: MenuController;
+	/** The board's item context menu, which right-click and Shift+F10 open for this card. */
+	contextMenu?: MenuController<string>;
 	/** Every card on the board in order, which J and K on the opened item step through. */
 	trail?: readonly string[];
 }) {
@@ -101,10 +104,17 @@ export function IssueItem({
 	const canMove = Boolean(draggable && states && onMove);
 
 	return (
-		<div
-			className="relative"
-			data-card-id={issue.id}
-			data-card-state={issue.state}
+		<MenuContextTrigger
+			controller={contextMenu}
+			payload={issue.id}
+			disabled={!contextMenu}
+			render={
+				<div
+					className="relative"
+					data-card-id={issue.id}
+					data-card-state={issue.state}
+				/>
+			}
 		>
 			<Link
 				to="/$id/browse/$issueId"
@@ -193,6 +203,6 @@ export function IssueItem({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			)}
-		</div>
+		</MenuContextTrigger>
 	);
 }
