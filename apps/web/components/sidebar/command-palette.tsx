@@ -212,7 +212,7 @@ function Palette({
 						? [
 								{
 									value: "settings:import",
-									label: "Import from Jira, GitHub or Linear",
+									label: "Import from Jira, GitHub, GitLab or Linear",
 									keywords: ["settings"],
 									run: go("/$id/settings/workspace/import"),
 								},

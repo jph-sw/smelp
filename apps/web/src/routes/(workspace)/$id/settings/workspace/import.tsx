@@ -32,6 +32,12 @@ import {
 	previewGithubImport,
 } from "#/lib/data/github-import";
 import {
+	applyGitlabImport,
+	fetchGitlabImport,
+	type GitlabProgress,
+	previewGitlabImport,
+} from "#/lib/data/gitlab-import";
+import {
 	applyJiraImport,
 	type JiraDryRun,
 	type JiraImportMapping,
@@ -76,23 +82,29 @@ type ProjectEdit = {
 
 type SprintEdit = { include: boolean; startDate: string; endDate: string };
 
-type Source = "jira" | "github" | "linear";
-type CsvSource = Exclude<Source, "github">;
+type Source = "jira" | "github" | "gitlab" | "linear";
+type CsvSource = Exclude<Source, "github" | "gitlab">;
+type ApiSource = Extract<Source, "github" | "gitlab">;
 const SOURCE_NAMES: Record<Source, string> = {
 	jira: "Jira",
 	github: "GitHub",
+	gitlab: "GitLab",
 	linear: "Linear",
 };
 
-function progressText(progress: GithubProgress) {
+function progressText(
+	progress: GithubProgress | GitlabProgress,
+	source: ApiSource,
+) {
 	if (progress.waitingUntil !== null) {
 		const seconds = Math.max(
 			1,
 			Math.round((progress.waitingUntil - Date.now()) / 1000),
 		);
-		return `GitHub's rate limit was reached. Waiting ${seconds} seconds…`;
+		return `${SOURCE_NAMES[source]}'s rate limit was reached. Waiting ${seconds} seconds…`;
 	}
 	if (progress.phase === "repository") return "Opening the repository…";
+	if (progress.phase === "project") return "Opening the project…";
 	if (progress.phase === "issues") return `Read ${progress.issues} issues…`;
 	if (progress.phase === "comments") {
 		return `Read ${progress.issues} issues and ${progress.comments} comments…`;
@@ -164,8 +176,14 @@ function RouteComponent() {
 	const [repo, setRepo] = useState("");
 	const [token, setToken] = useState("");
 	const [snapshotId, setSnapshotId] = useState<string | null>(null);
-	const [progress, setProgress] = useState<GithubProgress | null>(null);
-	const [isReading, setIsReading] = useState(false);
+	const [gitlabUrl, setGitlabUrl] = useState("");
+	const [gitlabProject, setGitlabProject] = useState("");
+	const [gitlabToken, setGitlabToken] = useState("");
+	const [progress, setProgress] = useState<{
+		source: ApiSource;
+		progress: GithubProgress | GitlabProgress;
+	} | null>(null);
+	const [reading, setReading] = useState<ApiSource | null>(null);
 	const [fileName, setFileName] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
 	const [plan, setPlan] = useState<JiraDryRun | null>(null);
@@ -246,6 +264,12 @@ function RouteComponent() {
 					await previewGithubImport({ workspaceId, snapshotId, mapping }),
 					true,
 				);
+			} else if (source === "gitlab" && snapshotId !== null) {
+				const { jiraBaseUrl: _, ...mapping } = buildMapping();
+				absorb(
+					await previewGitlabImport({ workspaceId, snapshotId, mapping }),
+					true,
+				);
 			} else if (source === "linear" && csv !== null) {
 				const { jiraBaseUrl: _, ...mapping } = buildMapping();
 				absorb(await previewLinearImport({ workspaceId, csv, mapping }), true);
@@ -304,30 +328,44 @@ function RouteComponent() {
 		}
 	};
 
-	const readGithub = async () => {
+	const readApi = async (kind: ApiSource) => {
 		setIsWorking(true);
-		setIsReading(true);
+		setReading(kind);
 		setProgress(null);
+		const report = (next: GithubProgress | GitlabProgress) =>
+			setProgress({ source: kind, progress: next });
 		try {
-			const next = await fetchGithubImport(
-				{
-					workspaceId,
-					repo: repo.trim(),
-					...(token.trim() ? { token: token.trim() } : {}),
-				},
-				setProgress,
-			);
-			// The token was only needed to read the repository.
+			const next =
+				kind === "github"
+					? await fetchGithubImport(
+							{
+								workspaceId,
+								repo: repo.trim(),
+								...(token.trim() ? { token: token.trim() } : {}),
+							},
+							report,
+						)
+					: await fetchGitlabImport(
+							{
+								workspaceId,
+								project: gitlabProject.trim(),
+								...(gitlabUrl.trim() ? { baseUrl: gitlabUrl.trim() } : {}),
+								...(gitlabToken.trim() ? { token: gitlabToken.trim() } : {}),
+							},
+							report,
+						);
+			// The token was only needed to read the source.
 			setToken("");
-			setSource("github");
+			setGitlabToken("");
+			setSource(kind);
 			setSnapshotId(next.snapshotId);
-			setFileName(repo.trim());
+			setFileName(kind === "github" ? repo.trim() : gitlabProject.trim());
 			absorb(next.dryRun, false);
 		} catch (e) {
 			toastError(e);
 		} finally {
 			setIsWorking(false);
-			setIsReading(false);
+			setReading(null);
 			setProgress(null);
 		}
 	};
@@ -348,15 +386,17 @@ function RouteComponent() {
 			const done =
 				source === "github" && snapshotId !== null
 					? await applyGithubImport({ workspaceId, snapshotId, mapping })
-					: source === "linear" && csv !== null
-						? await applyLinearImport({ workspaceId, csv, mapping })
-						: csv !== null
-							? await applyJiraImport({
-									workspaceId,
-									csv,
-									mapping: buildMapping(),
-								})
-							: null;
+					: source === "gitlab" && snapshotId !== null
+						? await applyGitlabImport({ workspaceId, snapshotId, mapping })
+						: source === "linear" && csv !== null
+							? await applyLinearImport({ workspaceId, csv, mapping })
+							: csv !== null
+								? await applyJiraImport({
+										workspaceId,
+										csv,
+										mapping: buildMapping(),
+									})
+								: null;
 			if (!done) return;
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: ["projects", workspaceId] }),
@@ -462,17 +502,81 @@ function RouteComponent() {
 					<div className="flex flex-wrap items-center gap-3">
 						<Button
 							disabled={isWorking || repo.trim() === ""}
-							onClick={readGithub}
+							onClick={() => readApi("github")}
 						>
-							{isReading ? <Spinner /> : null}
+							{reading === "github" ? <Spinner /> : null}
 							Read repository
 						</Button>
-						{progress && (
+						{progress?.source === "github" && (
 							<p
 								role="status"
 								className="text-xs text-muted-foreground tabular-nums"
 							>
-								{progressText(progress)}
+								{progressText(progress.progress, "github")}
+							</p>
+						)}
+					</div>
+				</section>
+				<section className="flex flex-col gap-4">
+					<div>
+						<h2 className="text-sm font-semibold">Import from GitLab</h2>
+						<p className="text-xs/relaxed text-muted-foreground">
+							Read a project's issues through the GitLab API, on gitlab.com or
+							your own instance. Issues, comments, labels, assignees and weights
+							(as estimates) come across, open and closed become states,
+							milestones become modules and iterations become cycles. Merge
+							requests and attachments don't. You'll see exactly what will be
+							created before anything is saved.
+						</p>
+					</div>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						GitLab address
+						<Input
+							value={gitlabUrl}
+							onValueChange={(value) => setGitlabUrl(value)}
+							placeholder="https://gitlab.com"
+						/>
+						<span className="font-normal text-muted-foreground">
+							Leave it empty for gitlab.com.
+						</span>
+					</label>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						Project
+						<Input
+							value={gitlabProject}
+							onValueChange={(value) => setGitlabProject(value)}
+							placeholder="group/project"
+						/>
+					</label>
+					<label className="flex flex-col gap-1 text-xs font-medium">
+						Access token
+						<Input
+							type="password"
+							autoComplete="off"
+							value={gitlabToken}
+							onValueChange={(value) => setGitlabToken(value)}
+							placeholder="glpat-…"
+						/>
+						<span className="font-normal text-muted-foreground">
+							A personal access token with the read_api scope. It's used to read
+							the project and not kept. A public project can be read without
+							one.
+						</span>
+					</label>
+					<div className="flex flex-wrap items-center gap-3">
+						<Button
+							disabled={isWorking || gitlabProject.trim() === ""}
+							onClick={() => readApi("gitlab")}
+						>
+							{reading === "gitlab" ? <Spinner /> : null}
+							Read project
+						</Button>
+						{progress?.source === "gitlab" && (
+							<p
+								role="status"
+								className="text-xs text-muted-foreground tabular-nums"
+							>
+								{progressText(progress.progress, "gitlab")}
 							</p>
 						)}
 					</div>
@@ -512,7 +616,7 @@ function RouteComponent() {
 							disabled={isWorking}
 							onClick={() => fileInput.current?.click()}
 						>
-							{isWorking && !isReading ? <Spinner /> : null}
+							{isWorking && reading === null ? <Spinner /> : null}
 							Choose CSV file
 						</Button>
 					</div>
@@ -550,7 +654,12 @@ function RouteComponent() {
 		);
 	}
 
-	const sprintWord = source === "linear" ? "cycle" : "sprint";
+	const sprintWord =
+		source === "linear"
+			? "cycle"
+			: source === "gitlab"
+				? "iteration"
+				: "sprint";
 
 	const included = plan.projects.filter((project) => project.include);
 
