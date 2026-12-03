@@ -18,6 +18,7 @@ import { projectExportResponse } from "./lib/export";
 import {
 	giteaWebhookResponse,
 	githubWebhookResponse,
+	gitlabWebhookResponse,
 } from "./lib/github-webhook";
 import { statusResponse } from "./lib/health";
 import { liveResponse } from "./lib/live";
@@ -145,6 +146,8 @@ const server = Bun.serve({
 			githubWebhookResponse(request, request.params.connectionId),
 		"/api/gitea/webhook/:connectionId": (request) =>
 			giteaWebhookResponse(request, request.params.connectionId),
+		"/api/gitlab/webhook/:connectionId": (request) =>
+			gitlabWebhookResponse(request, request.params.connectionId),
 		"/api/projects/:projectId/export/:format": (request) =>
 			projectExportResponse(
 				request,

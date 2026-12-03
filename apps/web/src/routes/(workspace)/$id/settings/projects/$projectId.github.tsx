@@ -85,8 +85,9 @@ function RouteComponent() {
 			<div className="space-y-1">
 				<h1 className="text-lg font-medium">Repositories</h1>
 				<p className="text-sm text-muted-foreground">
-					Branches, commits and pull requests on GitHub, Gitea or Forgejo that
-					mention a work item, like {projectId}-1, show on that item.
+					Branches, commits and pull requests on GitHub, Gitea, Forgejo or
+					GitLab that mention a work item, like {projectId}-1, show on that
+					item.
 				</p>
 			</div>
 			{isArchived && <ArchivedBanner />}
@@ -95,9 +96,39 @@ function RouteComponent() {
 	);
 }
 
-const FORGES: Record<ForgeProvider, { name: string }> = {
-	github: { name: "GitHub" },
-	gitea: { name: "Gitea or Forgejo" },
+const FORGES: Record<
+	ForgeProvider,
+	{
+		name: string;
+		repo: string;
+		/** The forge's own names for the webhook's address and secret. */
+		url: string;
+		secret: string;
+		/** Null when the forge has no address to ask for. */
+		address: { placeholder: string; required: boolean } | null;
+	}
+> = {
+	github: {
+		name: "GitHub",
+		repo: "owner/name",
+		url: "Payload URL",
+		secret: "Secret",
+		address: null,
+	},
+	gitea: {
+		name: "Gitea or Forgejo",
+		repo: "owner/name",
+		url: "Target URL",
+		secret: "Secret",
+		address: { placeholder: "https://git.example.com", required: true },
+	},
+	gitlab: {
+		name: "GitLab",
+		repo: "group/project",
+		url: "URL",
+		secret: "Secret token",
+		address: { placeholder: "https://gitlab.com", required: false },
+	},
 };
 
 const FORGE_ITEMS = (Object.keys(FORGES) as ForgeProvider[]).map((value) => ({
@@ -124,8 +155,9 @@ function GithubConnections({
 	const [provider, setProvider] = useState<ForgeProvider>("github");
 	const [baseUrl, setBaseUrl] = useState("");
 	const [repo, setRepo] = useState("");
+	const forge = FORGES[provider];
 	const canConnect =
-		repo.trim() !== "" && (provider === "github" || baseUrl.trim() !== "");
+		repo.trim() !== "" && (!forge.address?.required || baseUrl.trim() !== "");
 	const providers = new Set(
 		connections.map((connection) => connection.provider),
 	);
@@ -186,16 +218,14 @@ function GithubConnections({
 						</span>
 					</h2>
 					<CopyLink
-						title={
-							connection.provider === "github" ? "Payload URL" : "Target URL"
-						}
+						title={FORGES[connection.provider].url}
 						hint={`${FORGES[connection.provider].name} sends the repository's events here.`}
 						link={`${window.location.origin}${connection.webhookPath}`}
 						copiedMessage="Address copied."
 					/>
 					{secret?.connectionId === connection.id && (
 						<CopyLink
-							title="Secret"
+							title={FORGES[connection.provider].secret}
 							hint="It won't be shown again, so copy it now."
 							link={secret.secret}
 							copiedMessage="Secret copied."
@@ -269,6 +299,16 @@ function GithubConnections({
 					</ol>
 				</div>
 			)}
+			{providers.has("gitlab") && (
+				<div className="space-y-2 text-sm text-muted-foreground">
+					<p>To finish, add a webhook to each project on GitLab:</p>
+					<ol className="list-decimal space-y-1 pl-5">
+						<li>Open Settings, then Webhooks, then Add new webhook.</li>
+						<li>Paste the project's URL and secret token.</li>
+						<li>Tick Push events and Merge request events.</li>
+					</ol>
+				</div>
+			)}
 			{connections.length > 0 && !readOnly && (
 				<p className="text-sm text-muted-foreground">
 					Lost a secret? Make a new one and paste it into that repository's
@@ -284,7 +324,14 @@ function GithubConnections({
 						connect.mutate(
 							provider === "github"
 								? { projectId, provider, repo }
-								: { projectId, provider, baseUrl, repo },
+								: provider === "gitea"
+									? { projectId, provider, baseUrl, repo }
+									: {
+											projectId,
+											provider,
+											baseUrl: baseUrl.trim() || undefined,
+											repo,
+										},
 						);
 					}}
 				>
@@ -304,10 +351,10 @@ function GithubConnections({
 							))}
 						</SelectContent>
 					</Select>
-					{provider === "gitea" && (
+					{forge.address && (
 						<Input
 							aria-label="Forge address"
-							placeholder="https://git.example.com"
+							placeholder={forge.address.placeholder}
 							className="min-w-48 flex-1 sm:w-64 sm:flex-none"
 							maxLength={300}
 							autoComplete="off"
@@ -318,7 +365,7 @@ function GithubConnections({
 					)}
 					<Input
 						aria-label="Repository"
-						placeholder="owner/name"
+						placeholder={forge.repo}
 						className="min-w-48 flex-1 sm:w-72 sm:flex-none"
 						maxLength={300}
 						autoComplete="off"
@@ -347,6 +394,8 @@ function StateRules({
 	readOnly: boolean;
 }) {
 	const { id: connectionId, openedStateId, mergedStateId } = connection;
+	const request =
+		connection.provider === "gitlab" ? "merge request" : "pull request";
 	const queryClient = useQueryClient();
 	const { data: states } = useSuspenseQuery(statesQueryOptions({ projectId }));
 	const items = [
@@ -369,14 +418,14 @@ function StateRules({
 
 	const rules = [
 		{
-			label: "When a pull request that mentions an item opens",
+			label: `When a ${request} that mentions an item opens`,
 			hint: "Moves items that haven't started yet.",
 			value: openedStateId,
 			change: (id: string | null) =>
 				save.mutate({ connectionId, openedStateId: id, mergedStateId }),
 		},
 		{
-			label: "When a pull request merges",
+			label: `When a ${request} merges`,
 			hint: `Moves the items it closes, like "Fixes ${projectId}-1", unless they're already complete.`,
 			value: mergedStateId,
 			change: (id: string | null) =>

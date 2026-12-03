@@ -1,5 +1,5 @@
 /** The forge a connected repository lives on. Gitea covers Forgejo too. */
-export type ForgeProvider = "github" | "gitea";
+export type ForgeProvider = "github" | "gitea" | "gitlab";
 
 export type project_github_repo = {
 	id: string;

@@ -67,6 +67,35 @@ const GiteaRepo = v.pipe(
 	),
 );
 
+const GITLAB_COM = "https://gitlab.com";
+
+const GitlabPath = v.pipe(
+	v.string(),
+	v.regex(
+		/^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$/,
+		"Enter the project as group/project",
+	),
+);
+
+// group/project or group/subgroup/project. A pasted project address gives its
+// path, and its GitLab's address when none is given.
+function gitlabProject(repo: string, baseUrl: string | undefined) {
+	let base = baseUrl;
+	let path = repo.trim();
+	if (base && path.toLowerCase().startsWith(`${base.toLowerCase()}/`)) {
+		path = path.slice(base.length + 1);
+	} else if (/^https?:\/\//i.test(path)) {
+		const url = URL.parse(path);
+		base ??= url?.origin;
+		path = url?.pathname ?? path;
+	}
+	path = path
+		.replace(/\/-\/.*$/, "")
+		.replace(/(\.git)?\/*$/, "")
+		.replace(/^\/+/, "");
+	return { baseUrl: base ?? GITLAB_COM, repo: v.parse(GitlabPath, path) };
+}
+
 // Without a provider, a connection is a GitHub one, as before forges.
 const ConnectInput = v.variant("provider", [
 	v.object({
@@ -79,6 +108,12 @@ const ConnectInput = v.variant("provider", [
 		provider: v.literal("gitea"),
 		baseUrl: BaseUrl,
 		repo: GiteaRepo,
+	}),
+	v.object({
+		projectId: v.string(),
+		provider: v.literal("gitlab"),
+		baseUrl: v.optional(BaseUrl),
+		repo: v.pipe(v.string(), v.maxLength(300)),
 	}),
 ]);
 
@@ -147,12 +182,25 @@ export const connectGithubRepo = base
 			input.projectId,
 			"space:update",
 		);
+		let place: { baseUrl: string | null; repo: string };
+		if (input.provider === "gitlab") {
+			try {
+				place = gitlabProject(input.repo, input.baseUrl);
+			} catch (error) {
+				if (!(error instanceof v.ValiError)) throw error;
+				throw new ORPCError("BAD_REQUEST", { message: error.message });
+			}
+		} else {
+			place = {
+				baseUrl: input.provider === "gitea" ? input.baseUrl : null,
+				repo: input.repo,
+			};
+		}
 		const connection: tables["project_github_repo"] = {
 			id: crypto.randomUUID(),
 			projectId: input.projectId,
 			provider: input.provider,
-			baseUrl: input.provider === "gitea" ? input.baseUrl : null,
-			repo: input.repo,
+			...place,
 			secret: newSecret(),
 			createdBy: caller.userId,
 			createdAt: Date.now(),
