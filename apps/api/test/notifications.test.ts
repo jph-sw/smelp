@@ -840,6 +840,7 @@ describe("preferences", () => {
 			assigned: { inbox: true, email: false, push: true },
 			comment: { inbox: true, email: false, push: false },
 			status_changed: { inbox: true, email: false, push: false },
+			due_soon: { inbox: true, email: false, push: false },
 		});
 	});
 

@@ -223,12 +223,14 @@ describe("account notifications", () => {
 					assigned: off,
 					comment: off,
 					status_changed: off,
+					due_soon: off,
 				}),
 				"auth/updateNotificationPreferences": () => ({
 					mention: { inbox: true, email: true, push: false },
 					assigned: off,
 					comment: off,
 					status_changed: off,
+					due_soon: off,
 				}),
 			},
 		);
@@ -287,6 +289,7 @@ describe("account notifications", () => {
 					assigned: on,
 					comment: on,
 					status_changed: on,
+					due_soon: on,
 				}),
 			},
 		);

@@ -1512,7 +1512,7 @@ function registerInboxAndActivityTools(
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment mentioned them), "comment" (a comment on an item they watch) or "status_changed" (an item they watch changed state). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
+				'Your inbox: the notifications of the person this token signs in as, about work items they can still read. The type says why they were told: "assigned" (the item was assigned to them), "mention" (a comment mentioned them), "comment" (a comment on an item they watch), "status_changed" (an item they watch changed state) or "due_soon" (an item assigned to them is due today or tomorrow). Unread first, then read, newest first within each. Opening an item in smelp marks its notifications read, and mark_notification_read does it for you. Total counts all the notifications, unread counts the unread ones, and nextOffset is the offset of the next page, or null on the last one.',
 			inputSchema: {
 				workspace: WorkspaceId.optional().describe(
 					"A workspace's id, as list_workspaces gives it. Leave out for every workspace you belong to.",

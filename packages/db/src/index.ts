@@ -31,6 +31,7 @@ import {
 } from "../types/tables/comment_reaction";
 import type { cycle } from "../types/tables/cycle";
 import type { cycle_snapshot } from "../types/tables/cycle_snapshot";
+import type { due_reminder } from "../types/tables/due_reminder";
 import type {
 	email_digest,
 	email_digest_entry,
@@ -278,6 +279,7 @@ export type tables = {
 	notification_preference: notification_preference;
 	email_digest: email_digest;
 	email_digest_entry: email_digest_entry;
+	due_reminder: due_reminder;
 	push_subscription: push_subscription;
 	attachment: attachment;
 	comment_reaction: comment_reaction;

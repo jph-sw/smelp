@@ -20,7 +20,7 @@ type NotificationType = tables["notification"]["type"];
 
 // What one event means for the inbox: who is told, and why. When a person is in
 // several drafts of one event, the first one wins.
-type Draft = {
+export type Draft = {
 	type: NotificationType;
 	userIds: string[];
 	issueId: string;
@@ -152,6 +152,8 @@ export function describe(
 			return `${actorName} commented on "${title}"`;
 		case "status_changed":
 			return `${actorName} changed the state of "${title}"`;
+		case "due_soon":
+			return `"${title}" is due soon`;
 	}
 }
 
@@ -191,8 +193,29 @@ async function notify(event: DomainEvent) {
 	const actorLogin = event.actorId === null ? forgeLoginOf(event) : null;
 	const actorName = actor?.displayName ?? actorLogin ?? "Someone";
 
-	// Nobody hears about their own action, and nobody twice for one event.
-	const told = new Set([event.actorId]);
+	await deliver(drafts, {
+		workspaceId: event.workspaceId,
+		actorId: event.actorId,
+		actorLogin,
+		actorName,
+	});
+}
+
+// Who or what a batch of drafts comes from. A scheduled reminder has no actor.
+export type Origin = {
+	workspaceId: string;
+	actorId: string | null;
+	actorLogin: string | null;
+	actorName: string;
+};
+
+/**
+ * Tells the drafts' people, through the channels each chose, if they can still
+ * read the item. Nobody hears about their own action, or twice for one batch.
+ */
+export async function deliver(drafts: Draft[], origin: Origin) {
+	const { workspaceId, actorId, actorLogin, actorName } = origin;
+	const told = new Set([actorId]);
 	const deliveries: { draft: Draft; recipients: Recipient[] }[] = [];
 	for (const draft of drafts) {
 		const userIds = [...new Set(draft.userIds)].filter((id) => !told.has(id));
@@ -219,9 +242,9 @@ async function notify(event: DomainEvent) {
 		wanting(recipients, draft.type, "inbox").map((recipient) => ({
 			id: crypto.randomUUID(),
 			userId: recipient.id,
-			workspaceId: event.workspaceId,
+			workspaceId,
 			type: draft.type,
-			actorId: event.actorId,
+			actorId,
 			actorLogin,
 			issueId: draft.issueId,
 			projectId: draft.projectId,
@@ -240,33 +263,33 @@ async function notify(event: DomainEvent) {
 			ON CONFLICT (userId, issueId) DO UPDATE SET
 				type = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.type
 					ELSE excluded.type
 				END,
 				actorId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorId
 					ELSE excluded.actorId
 				END,
 				actorLogin = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorLogin
 					ELSE excluded.actorLogin
 				END,
 				commentId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.commentId
 					ELSE excluded.commentId
 				END,
@@ -282,16 +305,16 @@ async function notify(event: DomainEvent) {
 			to.map(({ id }) => id),
 			{
 				issueId: draft.issueId,
-				workspaceId: event.workspaceId,
+				workspaceId,
 				projectId: draft.projectId,
 				type: draft.type,
-				actorId: event.actorId,
+				actorId,
 				actorLogin,
 			},
 		);
 		const immediate = to.filter(({ id }) => !held.has(id));
 		if (immediate.length > 0)
-			track(emailAbout(immediate, draft, event, actorName));
+			track(emailAbout(immediate, draft, workspaceId, actorName));
 	}
 
 	const pushes = deliveries.flatMap(({ draft, recipients }) =>
@@ -300,7 +323,7 @@ async function notify(event: DomainEvent) {
 			draft,
 		})),
 	);
-	if (pushes.length > 0) track(pushAbout(pushes, event, actorName));
+	if (pushes.length > 0) track(pushAbout(pushes, workspaceId, actorName));
 }
 
 // The comment a notification is about, as plain text, cut to length.
@@ -315,7 +338,7 @@ async function excerptOf(draft: Draft, length: number) {
 
 async function pushAbout(
 	pushes: { userId: string; draft: Draft }[],
-	event: DomainEvent,
+	workspaceId: string,
 	actorName: string,
 ) {
 	try {
@@ -337,7 +360,7 @@ async function pushAbout(
 					message: {
 						title: describe(draft.type, actorName, draft.title),
 						body: await excerptFor(draft),
-						url: `/${event.workspaceId}/browse/${draft.issueId}${
+						url: `/${workspaceId}/browse/${draft.issueId}${
 							draft.commentId
 								? `?comment=${encodeURIComponent(draft.commentId)}`
 								: ""
@@ -366,7 +389,7 @@ let sending: Promise<unknown> = Promise.resolve();
 async function emailAbout(
 	recipients: Recipient[],
 	draft: Draft,
-	event: DomainEvent,
+	workspaceId: string,
 	actorName: string,
 ) {
 	try {
@@ -383,7 +406,7 @@ async function emailAbout(
 				const send = sending.then(() =>
 					sendNotificationEmail({
 						to: recipient.email,
-						workspaceId: event.workspaceId,
+						workspaceId,
 						issueId: draft.issueId,
 						commentId: draft.commentId,
 						summary,

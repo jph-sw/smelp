@@ -1,6 +1,7 @@
 export type NotificationType =
 	| "assigned"
 	| "comment"
+	| "due_soon"
 	| "mention"
 	| "status_changed";
 

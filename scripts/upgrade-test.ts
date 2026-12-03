@@ -492,8 +492,9 @@ try {
 		} else {
 			check(
 				preferences.status === 200 &&
-					Object.values(preferences.data).every(
-						(channels) => channels.email === choseEmail,
+					// Kinds added since start with email off, like for anyone else.
+					["assigned", "comment", "mention", "status_changed"].every(
+						(kind) => preferences.data[kind]?.email === choseEmail,
 					),
 				"keeps the old account's email choice for every kind of notification",
 			);

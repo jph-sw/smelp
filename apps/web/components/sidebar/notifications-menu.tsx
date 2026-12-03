@@ -1,4 +1,4 @@
-import { Notification01Icon } from "@hugeicons/core-free-icons";
+import { Calendar03Icon, Notification01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	useInfiniteQuery,
@@ -36,6 +36,8 @@ function describe(item: InboxItem) {
 			return "commented on";
 		case "status_changed":
 			return "changed the state of";
+		case "due_soon":
+			return "is due soon";
 	}
 }
 
@@ -153,8 +155,8 @@ function InboxList({
 				) : items.length === 0 ? (
 					<p className="p-3 text-sm text-muted-foreground">
 						Nothing needs you right now. You'll hear here when you're assigned
-						or mentioned, and about comments and state changes on items you
-						watch.
+						or mentioned, when your items are due soon, and about comments and
+						state changes on items you watch.
 					</p>
 				) : (
 					<ol className="space-y-1">
@@ -193,21 +195,43 @@ function InboxList({
 											isUnread && "bg-secondary",
 										)}
 									>
-										<Avatar size="sm">
-											<AvatarImage src={item.actorImage ?? undefined} alt="" />
-											<AvatarFallback>
-												{initials(item.actorName)}
-											</AvatarFallback>
-										</Avatar>
+										{item.type === "due_soon" ? (
+											<Avatar size="sm">
+												<AvatarFallback>
+													<HugeiconsIcon icon={Calendar03Icon} size={14} />
+												</AvatarFallback>
+											</Avatar>
+										) : (
+											<Avatar size="sm">
+												<AvatarImage
+													src={item.actorImage ?? undefined}
+													alt=""
+												/>
+												<AvatarFallback>
+													{initials(item.actorName)}
+												</AvatarFallback>
+											</Avatar>
+										)}
 										<span className="min-w-0 flex-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-											<span className="font-medium text-foreground">
-												{item.actorName ?? "Someone"}
-											</span>{" "}
-											{describe(item)}{" "}
-											<span className="font-medium text-foreground">
-												{item.issueId}
-											</span>{" "}
-											{item.title}
+											{item.type === "due_soon" ? (
+												<>
+													<span className="font-medium text-foreground">
+														{item.issueId}
+													</span>{" "}
+													{item.title} {describe(item)}
+												</>
+											) : (
+												<>
+													<span className="font-medium text-foreground">
+														{item.actorName ?? "Someone"}
+													</span>{" "}
+													{describe(item)}{" "}
+													<span className="font-medium text-foreground">
+														{item.issueId}
+													</span>{" "}
+													{item.title}
+												</>
+											)}
 											<time
 												className="block text-xs"
 												dateTime={new Date(item.createdAt).toISOString()}

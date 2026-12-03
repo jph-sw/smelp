@@ -10,6 +10,7 @@ const TYPES: Record<NotificationType, true> = {
 	assigned: true,
 	comment: true,
 	status_changed: true,
+	due_soon: true,
 };
 export const NOTIFICATION_TYPES = Object.keys(TYPES) as NotificationType[];
 
