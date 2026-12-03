@@ -1,3 +1,4 @@
+import type { ForgeProvider } from "@smelp/db";
 import {
 	useMutation,
 	useQueryClient,
@@ -67,14 +68,14 @@ export const Route = createFileRoute(
 });
 
 function RouteComponent() {
-	usePageTitle("GitHub");
+	usePageTitle("Repositories");
 	const { projectId } = Route.useParams();
 	const { canManage, isArchived } = useProjectAccess(projectId);
 
 	if (!canManage) {
 		return (
 			<p className="text-sm text-muted-foreground">
-				Only project admins can connect GitHub.
+				Only project admins can connect repositories.
 			</p>
 		);
 	}
@@ -82,10 +83,10 @@ function RouteComponent() {
 	return (
 		<div className="flex flex-col gap-6">
 			<div className="space-y-1">
-				<h1 className="text-lg font-medium">GitHub</h1>
+				<h1 className="text-lg font-medium">Repositories</h1>
 				<p className="text-sm text-muted-foreground">
-					Branches, commits and pull requests that mention a work item, like{" "}
-					{projectId}-1, show on that item.
+					Branches, commits and pull requests on GitHub, Gitea or Forgejo that
+					mention a work item, like {projectId}-1, show on that item.
 				</p>
 			</div>
 			{isArchived && <ArchivedBanner />}
@@ -93,6 +94,16 @@ function RouteComponent() {
 		</div>
 	);
 }
+
+const FORGES: Record<ForgeProvider, { name: string }> = {
+	github: { name: "GitHub" },
+	gitea: { name: "Gitea or Forgejo" },
+};
+
+const FORGE_ITEMS = (Object.keys(FORGES) as ForgeProvider[]).map((value) => ({
+	label: FORGES[value].name,
+	value,
+}));
 
 function GithubConnections({
 	projectId,
@@ -110,7 +121,14 @@ function GithubConnections({
 		connectionId: string;
 		secret: string;
 	} | null>(null);
+	const [provider, setProvider] = useState<ForgeProvider>("github");
+	const [baseUrl, setBaseUrl] = useState("");
 	const [repo, setRepo] = useState("");
+	const canConnect =
+		repo.trim() !== "" && (provider === "github" || baseUrl.trim() !== "");
+	const providers = new Set(
+		connections.map((connection) => connection.provider),
+	);
 
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: options.queryKey });
@@ -154,19 +172,24 @@ function GithubConnections({
 					aria-label={connection.repo}
 					className="flex flex-col gap-4 rounded-lg border p-4"
 				>
-					<h2 className="text-sm font-medium">
+					<h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
 						<a
-							href={`https://github.com/${connection.repo}`}
+							href={connection.webUrl}
 							target="_blank"
 							rel="noopener noreferrer"
 							className="underline-offset-3 hover:underline"
 						>
 							{connection.repo}
 						</a>
+						<span className="text-xs font-normal text-muted-foreground">
+							{connection.baseUrl ?? FORGES[connection.provider].name}
+						</span>
 					</h2>
 					<CopyLink
-						title="Payload URL"
-						hint="GitHub sends the repository's events here."
+						title={
+							connection.provider === "github" ? "Payload URL" : "Target URL"
+						}
+						hint={`${FORGES[connection.provider].name} sends the repository's events here.`}
 						link={`${window.location.origin}${connection.webhookPath}`}
 						copiedMessage="Address copied."
 					/>
@@ -188,7 +211,7 @@ function GithubConnections({
 							<ConfirmButton
 								buttonLabel="Regenerate secret"
 								title={`Make a new secret for ${connection.repo}?`}
-								description="GitHub's deliveries are refused until you paste the new secret into the webhook."
+								description={`${FORGES[connection.provider].name}'s deliveries are refused until you paste the new secret into the webhook.`}
 								confirmLabel="Regenerate secret"
 								disabled={regenerate.isPending}
 								onConfirm={() =>
@@ -209,7 +232,7 @@ function GithubConnections({
 					)}
 				</section>
 			))}
-			{connections.length > 0 && (
+			{providers.has("github") && (
 				<div className="space-y-2 text-sm text-muted-foreground">
 					<p>To finish, add a webhook to each repository on GitHub:</p>
 					<ol className="list-decimal space-y-1 pl-5">
@@ -223,22 +246,76 @@ function GithubConnections({
 							creation, Pushes and Pull requests.
 						</li>
 					</ol>
-					{!readOnly && (
-						<p>
-							Lost a secret? Make a new one and paste it into that repository's
-							webhook on GitHub.
-						</p>
-					)}
 				</div>
+			)}
+			{providers.has("gitea") && (
+				<div className="space-y-2 text-sm text-muted-foreground">
+					<p>
+						To finish, add a webhook to each repository on Gitea or Forgejo:
+					</p>
+					<ol className="list-decimal space-y-1 pl-5">
+						<li>
+							Open Settings, then Webhooks, then Add webhook, and pick Gitea or
+							Forgejo.
+						</li>
+						<li>
+							Paste the repository's target URL and secret, and keep the content
+							type at application/json.
+						</li>
+						<li>
+							Choose custom events and tick Create, Push, Pull request and Pull
+							request synchronized.
+						</li>
+					</ol>
+				</div>
+			)}
+			{connections.length > 0 && !readOnly && (
+				<p className="text-sm text-muted-foreground">
+					Lost a secret? Make a new one and paste it into that repository's
+					webhook.
+				</p>
 			)}
 			{!readOnly && (
 				<form
 					className="flex flex-wrap items-center gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (repo.trim()) connect.mutate({ projectId, repo });
+						if (!canConnect) return;
+						connect.mutate(
+							provider === "github"
+								? { projectId, provider, repo }
+								: { projectId, provider, baseUrl, repo },
+						);
 					}}
 				>
+					<Select
+						items={FORGE_ITEMS}
+						value={provider}
+						onValueChange={(value) => value && setProvider(value)}
+					>
+						<SelectTrigger aria-label="Forge" className="sm:w-44">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{FORGE_ITEMS.map((item) => (
+								<SelectItem key={item.value} value={item.value}>
+									{item.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					{provider === "gitea" && (
+						<Input
+							aria-label="Forge address"
+							placeholder="https://git.example.com"
+							className="min-w-48 flex-1 sm:w-64 sm:flex-none"
+							maxLength={300}
+							autoComplete="off"
+							inputMode="url"
+							value={baseUrl}
+							onValueChange={(value) => setBaseUrl(value)}
+						/>
+					)}
 					<Input
 						aria-label="Repository"
 						placeholder="owner/name"
@@ -248,7 +325,7 @@ function GithubConnections({
 						value={repo}
 						onValueChange={(value) => setRepo(value)}
 					/>
-					<Button type="submit" disabled={!repo.trim() || connect.isPending}>
+					<Button type="submit" disabled={!canConnect || connect.isPending}>
 						Connect repository
 					</Button>
 				</form>
