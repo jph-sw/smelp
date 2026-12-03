@@ -54,8 +54,9 @@ function findUpload(editor: Editor, uploadId: string) {
 
 // Edits a Markdown string as rich text. Read-only text uses RichTextView.
 //
-// With `onCommit`, it edits in place: leaving it or Ctrl+Enter hands back the
-// Markdown when it changed, and Escape goes back to the last committed value.
+// With `onCommit`, it edits in place: leaving it, Ctrl+Enter or leaving the page
+// hands back the Markdown when it changed, and Escape goes back to the last
+// committed value.
 // Without, it reports every change through `onChange`, as in a form, and
 // Ctrl+Enter and Escape call `onSubmit` and `onCancel`.
 //
@@ -413,6 +414,22 @@ export function RichTextEditor({
 		known.current = value;
 		committed.current = toMarkdown(editor);
 	}, [editor, value]);
+
+	// Leaving the page, by reload or by going Back, gives no blur, so an edit in
+	// progress is committed then too.
+	const commitRef = useRef(commit);
+	commitRef.current = commit;
+	useEffect(() => {
+		if (!editor) return;
+		const commitPending = () => {
+			if (!editor.isDestroyed) commitRef.current(editor);
+		};
+		window.addEventListener("pagehide", commitPending);
+		return () => {
+			window.removeEventListener("pagehide", commitPending);
+			commitPending();
+		};
+	}, [editor]);
 
 	useEffect(() => {
 		if (!editor || editor.isDestroyed || keyLinksById.size === 0) return;
