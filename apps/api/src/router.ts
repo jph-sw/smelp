@@ -154,6 +154,7 @@ import {
 	setIssueLabels,
 	updateLabel,
 } from "./routes/label";
+import { applyLinearImport, previewLinearImport } from "./routes/linear-import";
 import { createLink, deleteLink, findLinks, updateLink } from "./routes/link";
 import {
 	createModule,
@@ -376,6 +377,10 @@ export const router = {
 	jiraImport: {
 		preview: previewJiraImport,
 		apply: applyJiraImport,
+	},
+	linearImport: {
+		preview: previewLinearImport,
+		apply: applyLinearImport,
 	},
 	links: {
 		find: findLinks,
