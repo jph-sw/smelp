@@ -11,6 +11,7 @@ import {
 } from "#/components/account/password-cards";
 import { ProfileCard } from "#/components/account/profile-card";
 import { SignInMethodsCard } from "#/components/account/sign-in-methods-card";
+import { TwoFactorCard } from "#/components/account/two-factor-card";
 import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { currentUserQueryOptions } from "#/lib/auth";
@@ -72,6 +73,8 @@ function RouteComponent() {
 			)}
 			{/* Someone who only signs in through a provider has no password to change. */}
 			{accounts.hasPassword ? <ChangePasswordCard /> : <SetPasswordCard />}
+			{/* Two-factor guards password sign-in, so it needs a password to guard. */}
+			{accounts.hasPassword && <TwoFactorCard />}
 			<ApiTokensCard />
 		</div>
 	);

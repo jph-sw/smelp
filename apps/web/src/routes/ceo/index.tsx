@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { ConfirmButton } from "#/components/confirm-button";
 import { CopyLink } from "#/components/copy-link";
 import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
@@ -19,6 +20,7 @@ import {
 	instanceUsersQueryOptions,
 	instanceVersionQueryOptions,
 	markEmailVerified,
+	resetTwoFactor,
 	sendTestEmail,
 	updateInstance,
 } from "#/lib/data/instance";
@@ -67,6 +69,18 @@ function RouteComponent() {
 			}),
 		onError: (e) => toastError(e),
 	});
+
+	const { mutate: resetUserTwoFactor, isPending: isResettingTwoFactor } =
+		useMutation({
+			mutationFn: resetTwoFactor,
+			onSuccess: () => {
+				toast({ type: "success", description: "Two-factor turned off." });
+				return queryClient.invalidateQueries({
+					queryKey: instanceUsersQueryOptions.queryKey,
+				});
+			},
+			onError: (e) => toastError(e),
+		});
 
 	const { mutate: sendTest, isPending: isSendingTest } = useMutation({
 		mutationFn: sendTestEmail,
@@ -228,6 +242,17 @@ function RouteComponent() {
 									Mark verified
 								</Button>
 							</>
+						)}
+						{user.twoFactorEnabled === 1 && (
+							<ConfirmButton
+								label={`Reset two-factor for ${user.displayName}`}
+								buttonLabel="Reset two-factor"
+								title={`Reset two-factor for ${user.displayName}?`}
+								description="Their authenticator app and recovery codes stop working, and their password alone signs them in until they turn two-factor on again. Do this only once you're sure it's them asking."
+								confirmLabel="Reset two-factor"
+								disabled={isResettingTwoFactor}
+								onConfirm={() => resetUserTwoFactor({ userId: user.id })}
+							/>
 						)}
 						<Button
 							variant="ghost"

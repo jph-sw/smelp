@@ -37,4 +37,7 @@ export const createPasswordReset = ({
 export const markEmailVerified = ({ userId }: { userId: string }) =>
 	orpc.instance.markEmailVerified({ userId });
 
+export const resetTwoFactor = ({ userId }: { userId: string }) =>
+	orpc.instance.resetTwoFactor({ userId });
+
 export const sendTestEmail = () => orpc.instance.sendTestEmail();
