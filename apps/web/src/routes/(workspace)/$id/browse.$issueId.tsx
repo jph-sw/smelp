@@ -416,6 +416,7 @@ function RouteComponent() {
 								issueId={issue.id}
 								value={issue.description}
 								canWrite={canWrite}
+								mentions={{ members, currentUserId: user?.id }}
 								onSave={(description) => update({ description })}
 							/>
 						</div>

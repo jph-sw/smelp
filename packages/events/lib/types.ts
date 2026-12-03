@@ -68,7 +68,8 @@ export type StateChange = "name" | "color" | "group" | "isDefault" | "wipLimit";
 export type LabelChange = "name" | "color";
 
 export type DomainEvent =
-	| Event<"issue.created", IssueRef>
+	// addedMentions: people the new item's description mentions.
+	| Event<"issue.created", IssueRef & { addedMentions: string[] }>
 	// A copy names the item it was duplicated from.
 	| Event<"issue.created", IssueRef & { field: "duplicate"; relatedId: string }>
 	| Event<
@@ -113,7 +114,6 @@ export type DomainEvent =
 				// For "estimate" they are story points, numbers written as strings.
 				field:
 					| "title"
-					| "description"
 					| "type"
 					| "priority"
 					| "parent"
@@ -122,6 +122,17 @@ export type DomainEvent =
 					| "estimate";
 				oldValue: string | null;
 				newValue: string | null;
+			}
+	  >
+	| Event<
+			"issue.updated",
+			// Descriptions can be long, so only the people the edit mentions who the
+			// description didn't mention before are kept.
+			IssueRef & {
+				field: "description";
+				oldValue: null;
+				newValue: null;
+				addedMentions: string[];
 			}
 	  >
 	| Event<"issue.updated", CycleChange>

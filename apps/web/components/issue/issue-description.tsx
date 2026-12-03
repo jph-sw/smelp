@@ -1,3 +1,4 @@
+import type { ProjectMember } from "@smelp/db";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { RichTextView } from "../rich-text/rich-text-view";
 
@@ -7,16 +8,22 @@ export function IssueDescription({
 	issueId,
 	value,
 	canWrite,
+	mentions,
 	onSave,
 }: {
 	issueId: string;
 	value: string;
 	canWrite: boolean;
+	mentions: { members: ProjectMember[]; currentUserId: string | undefined };
 	onSave: (value: string) => void;
 }) {
 	if (!canWrite) {
 		return value ? (
-			<RichTextView value={value} aria-label="Description" />
+			<RichTextView
+				value={value}
+				mentions={mentions}
+				aria-label="Description"
+			/>
 		) : (
 			<p className="text-sm text-muted-foreground">No description.</p>
 		);
@@ -27,6 +34,7 @@ export function IssueDescription({
 			<RichTextEditor
 				value={value}
 				issueId={issueId}
+				mentions={mentions}
 				aria-label="Description"
 				placeholder="Add a description"
 				className="rounded-sm px-1 py-0.5 hover:bg-accent/40 has-[:focus]:bg-transparent"

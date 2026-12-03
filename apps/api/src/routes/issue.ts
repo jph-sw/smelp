@@ -17,6 +17,7 @@ import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
 import { currentIssueId } from "../lib/issue-redirect";
 import { labelIdsOfIssue } from "../lib/labels";
+import { mentionedUserIds } from "../lib/mentions";
 import { displayNameOf } from "../lib/names";
 import {
 	moveRank,
@@ -480,6 +481,7 @@ export const updateIssue = base
 			});
 		}
 		if (descriptionChanged) {
+			const mentionedBefore = mentionedUserIds(oldIssue.description);
 			// Descriptions can be long, so the log only records that one changed.
 			eventBus.emit({
 				...event,
@@ -489,6 +491,9 @@ export const updateIssue = base
 					field: "description",
 					oldValue: null,
 					newValue: null,
+					addedMentions: mentionedUserIds(issue.description).filter(
+						(id) => !mentionedBefore.includes(id),
+					),
 				},
 			});
 		}
@@ -782,7 +787,11 @@ export const createIssue = base
 			entityId: issue.id,
 			actorId: caller.userId,
 			workspaceId: issue.workspaceId,
-			payload: { title: issue.title, projectId: issue.projectId },
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				addedMentions: mentionedUserIds(issue.description),
+			},
 		});
 		await logInitialFields(issue, caller.userId, {
 			cycle: newCycleName,
