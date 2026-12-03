@@ -99,7 +99,11 @@ export const removeAvatar = base.handler(async ({ context }) => {
 });
 
 const channels = v.optional(
-	v.object({ inbox: v.optional(v.boolean()), email: v.optional(v.boolean()) }),
+	v.object({
+		inbox: v.optional(v.boolean()),
+		email: v.optional(v.boolean()),
+		push: v.optional(v.boolean()),
+	}),
 );
 
 export const notificationPreferences = base.handler(async ({ context }) => {

@@ -208,7 +208,7 @@ describe("project settings", () => {
 
 describe("account notifications", () => {
 	test("email for one kind of notification turns on by itself", async () => {
-		const off = { inbox: true, email: false };
+		const off = { inbox: true, email: false, push: false };
 		serve(
 			{},
 			{
@@ -225,7 +225,7 @@ describe("account notifications", () => {
 					status_changed: off,
 				}),
 				"auth/updateNotificationPreferences": () => ({
-					mention: { inbox: true, email: true },
+					mention: { inbox: true, email: true, push: false },
 					assigned: off,
 					comment: off,
 					status_changed: off,
@@ -264,6 +264,39 @@ describe("account notifications", () => {
 				})
 				.getAttribute("aria-checked"),
 		).toBe("false");
+		expect(
+			screen
+				.getByRole("switch", { name: "Mentions by push" })
+				.getAttribute("aria-checked"),
+		).toBe("false");
+	});
+
+	test("says push needs HTTPS where the browser can't do it", async () => {
+		const on = { inbox: true, email: false, push: true };
+		serve(
+			{},
+			{
+				"auth/linkedAccounts": () => ({
+					providers: [],
+					linkable: false,
+					hasPassword: true,
+				}),
+				"apiTokens/find": () => [],
+				"auth/notificationPreferences": () => ({
+					mention: on,
+					assigned: on,
+					comment: on,
+					status_changed: on,
+				}),
+			},
+		);
+		await renderApp("/account");
+		expect(
+			await screen.findByText(
+				"Push notifications need this site on HTTPS and a browser that supports them.",
+			),
+		).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Turn on push" })).toBeNull();
 	});
 });
 

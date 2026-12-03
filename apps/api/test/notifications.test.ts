@@ -833,18 +833,14 @@ describe("read and unread", () => {
 });
 
 describe("preferences", () => {
-	test("start with the inbox on and email off for every kind", async () => {
+	test("start with the inbox on, email off, and push only for what needs you", async () => {
 		const user = await createUser("prefs");
-		const preferences = await user.client.auth.notificationPreferences();
-		expect(Object.keys(preferences).sort()).toEqual([
-			"assigned",
-			"comment",
-			"mention",
-			"status_changed",
-		]);
-		for (const channels of Object.values(preferences)) {
-			expect(channels).toEqual({ inbox: true, email: false });
-		}
+		expect(await user.client.auth.notificationPreferences()).toEqual({
+			mention: { inbox: true, email: false, push: true },
+			assigned: { inbox: true, email: false, push: true },
+			comment: { inbox: true, email: false, push: false },
+			status_changed: { inbox: true, email: false, push: false },
+		});
 	});
 
 	test("change only what is passed, and can go back to the default", async () => {
@@ -853,16 +849,29 @@ describe("preferences", () => {
 			mention: { email: true },
 			status_changed: { inbox: false },
 		});
-		expect(changed.mention).toEqual({ inbox: true, email: true });
-		expect(changed.status_changed).toEqual({ inbox: false, email: false });
-		expect(changed.comment).toEqual({ inbox: true, email: false });
+		expect(changed.mention).toEqual({ inbox: true, email: true, push: true });
+		expect(changed.status_changed).toEqual({
+			inbox: false,
+			email: false,
+			push: false,
+		});
+		expect(changed.comment).toEqual({ inbox: true, email: false, push: false });
 
 		await user.client.auth.updateNotificationPreferences({
 			status_changed: { inbox: true },
 		});
 		expect(
 			(await user.client.auth.notificationPreferences()).status_changed,
-		).toEqual({ inbox: true, email: false });
+		).toEqual({ inbox: true, email: false, push: false });
+
+		await user.client.auth.updateNotificationPreferences({
+			mention: { push: false },
+			comment: { push: true },
+		});
+		await user.client.auth.updateNotificationPreferences({
+			mention: { push: true },
+			comment: { push: false },
+		});
 		const [{ stored }] = (await sql`
 			SELECT COUNT(*) AS stored FROM notification_preference WHERE userId = ${user.id}
 		`) as [{ stored: number }];

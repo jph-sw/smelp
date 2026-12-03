@@ -13,13 +13,22 @@ const TYPES: Record<NotificationType, true> = {
 };
 export const NOTIFICATION_TYPES = Object.keys(TYPES) as NotificationType[];
 
-const DEFAULTS: Record<NotificationChannel, boolean> = {
+// Push is for what needs you now, so it starts on only for mentions and
+// assignments. It reaches only browsers someone has turned it on in.
+const CHANNEL_DEFAULTS: Record<NotificationChannel, boolean> = {
 	inbox: true,
 	email: false,
+	push: false,
 };
 export const NOTIFICATION_CHANNELS = Object.keys(
-	DEFAULTS,
+	CHANNEL_DEFAULTS,
 ) as NotificationChannel[];
+const PUSHED_BY_DEFAULT: NotificationType[] = ["mention", "assigned"];
+
+const isDefault = (type: NotificationType, channel: NotificationChannel) =>
+	channel === "push"
+		? PUSHED_BY_DEFAULT.includes(type)
+		: CHANNEL_DEFAULTS[channel];
 
 export type NotificationPreferences = Record<
 	NotificationType,
@@ -28,7 +37,15 @@ export type NotificationPreferences = Record<
 
 function defaults(): NotificationPreferences {
 	return Object.fromEntries(
-		NOTIFICATION_TYPES.map((type) => [type, { ...DEFAULTS }]),
+		NOTIFICATION_TYPES.map((type) => [
+			type,
+			Object.fromEntries(
+				NOTIFICATION_CHANNELS.map((channel) => [
+					channel,
+					isDefault(type, channel),
+				]),
+			),
+		]),
 	) as NotificationPreferences;
 }
 
@@ -70,7 +87,7 @@ export async function changePreferences(
 	);
 	await sql.begin(async (tx) => {
 		for (const { type, channel, enabled } of rows) {
-			if (enabled === DEFAULTS[channel]) {
+			if (enabled === isDefault(type, channel)) {
 				await tx`
 					DELETE FROM notification_preference
 					WHERE userId = ${userId} AND type = ${type} AND channel = ${channel}

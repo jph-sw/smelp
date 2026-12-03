@@ -2,6 +2,7 @@ import type { tables } from "@smelp/db";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { clearCreateIssueDrafts } from "./create-issue-draft";
 import { orpc } from "./orpc";
+import { disablePush } from "./push";
 
 export type AuthUser = tables["auth_user"] & {
 	/** Their address isn't confirmed yet and the server can email a link. */
@@ -33,6 +34,8 @@ export async function signUp(
 }
 
 export async function signOut() {
+	// Whoever uses this browser next mustn't see the signed-out person's notifications.
+	await disablePush().catch(() => {});
 	await orpc.auth.signOut();
 }
 

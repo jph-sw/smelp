@@ -48,6 +48,11 @@ import {
 	updateNotificationPreferences,
 	updateProfile,
 } from "./routes/auth/profile";
+import {
+	pushPublicKey,
+	subscribePush,
+	unsubscribePush,
+} from "./routes/auth/push";
 import { signIn } from "./routes/auth/signin";
 import { signOut } from "./routes/auth/signout";
 import { signUp } from "./routes/auth/signup";
@@ -246,6 +251,9 @@ export const router = {
 		updateNotificationPreferences,
 		emailDigest,
 		updateEmailDigest,
+		pushPublicKey,
+		subscribePush,
+		unsubscribePush,
 		verifyEmail,
 		resendEmailVerification,
 	},
