@@ -451,7 +451,10 @@
     opacity: 0;
   }
 }
-[data-instant] {
+/* A closing popup stays mounted until every transition inside it ends, so an
+   instant one also stops its children's, like the close button's press scale. */
+[data-instant],
+[data-instant][data-ending-style] * {
   transition: none !important;
 }
 
