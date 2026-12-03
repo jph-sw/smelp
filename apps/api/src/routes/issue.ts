@@ -632,7 +632,9 @@ export const createIssue = base
 			state: v.string(),
 			type: v.optional(IssueType, "task"),
 			priority: v.optional(IssuePriority, "none"),
-			assignee: v.optional(v.string()),
+			// Left out, the item goes to the project's default assignee. Null or an
+			// empty string leaves it unassigned.
+			assignee: v.optional(v.nullable(v.string())),
 			parentId: v.optional(v.string()),
 			cycleId: v.optional(NonEmpty),
 			moduleId: v.optional(NonEmpty),
@@ -679,6 +681,13 @@ export const createIssue = base
 				await requireStateInProject(input.state, project.id);
 				if (input.assignee) {
 					await requireAssigneeInProject(input.assignee, project);
+				} else if (input.assignee === undefined) {
+					// Read inside the lock: removing a member clears the default in the
+					// same kind of transaction, so this is always a current member.
+					const [current] = (await tx`
+						SELECT defaultAssigneeUserId FROM project WHERE id = ${project.id}
+					`) as Pick<tables["project"], "defaultAssigneeUserId">[];
+					draft.assignee = current?.defaultAssigneeUserId ?? null;
 				}
 				if (input.parentId) {
 					await requireValidParent(input.parentId, project.id);

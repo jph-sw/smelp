@@ -766,7 +766,7 @@ function createServer(api: Api, appUrl: string) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one, and in no cycle or module unless you name one.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),

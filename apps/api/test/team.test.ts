@@ -604,6 +604,120 @@ describe("opening the board on the current cycle", () => {
 	});
 });
 
+describe("project lead and default assignee", () => {
+	const people = async () => {
+		const project = await owner.client.project.find({ projectId });
+		return {
+			lead: project.leadUserId,
+			defaultAssignee: project.defaultAssigneeUserId,
+		};
+	};
+	const create = async (assignee?: string | null) => {
+		const state = (await owner.client.states.find({ projectId }))[0]?.id ?? "";
+		const issue = await owner.client.issue.create({
+			title: "New",
+			description: "",
+			state,
+			workspaceId,
+			projectId,
+			...(assignee === undefined ? {} : { assignee }),
+		});
+		return (await owner.client.issue.find({ issueId: issue.id })).assignee;
+	};
+
+	test("a project admin sets and clears them, and the projects list names the lead", async () => {
+		await addMember(projectId, member.id, "member");
+		expect(await people()).toEqual({ lead: null, defaultAssignee: null });
+
+		await owner.client.project.update({
+			projectId,
+			leadUserId: owner.id,
+			defaultAssigneeUserId: member.id,
+		});
+		expect(await people()).toEqual({
+			lead: owner.id,
+			defaultAssignee: member.id,
+		});
+		const listed = (await owner.client.projects.find({ workspaceId })).find(
+			(project) => project.id === projectId,
+		);
+		expect(listed?.leadName).toStartWith("team-owner-");
+
+		await owner.client.project.update({ projectId, name: "Renamed" });
+		expect(await people()).toEqual({
+			lead: owner.id,
+			defaultAssignee: member.id,
+		});
+
+		await owner.client.project.update({
+			projectId,
+			leadUserId: null,
+			defaultAssigneeUserId: null,
+		});
+		expect(await people()).toEqual({ lead: null, defaultAssignee: null });
+	});
+
+	test("only project members can be chosen, and only by a project admin", async () => {
+		await addMember(projectId, member.id, "member");
+		for (const field of ["leadUserId", "defaultAssigneeUserId"] as const) {
+			await expectCode(
+				owner.client.project.update({ projectId, [field]: admin2.id }),
+				"BAD_REQUEST",
+			);
+			await expectCode(
+				member.client.project.update({ projectId, [field]: member.id }),
+				"FORBIDDEN",
+			);
+		}
+		expect(await people()).toEqual({ lead: null, defaultAssignee: null });
+	});
+
+	test("a new item with no assignee goes to the default assignee", async () => {
+		await addMember(projectId, member.id, "member");
+		expect(await create()).toBeNull();
+
+		await owner.client.project.update({
+			projectId,
+			defaultAssigneeUserId: member.id,
+		});
+		expect(await create()).toBe(member.id);
+		expect(await create(owner.id)).toBe(owner.id);
+		expect(await create(null)).toBeNull();
+		expect(await create("")).toBeNull();
+	});
+
+	test("leaving the project clears both, and the next item is unassigned", async () => {
+		const memberId = await addMember(projectId, member.id, "member");
+		await owner.client.project.update({
+			projectId,
+			leadUserId: member.id,
+			defaultAssigneeUserId: member.id,
+		});
+
+		await owner.client.projectMembers.remove({ projectId, memberId });
+
+		expect(await people()).toEqual({ lead: null, defaultAssignee: null });
+		expect(await create()).toBeNull();
+	});
+
+	test("leaving the workspace clears both, and another person's stay", async () => {
+		await addMember(projectId, member.id, "member");
+		await addMember(projectId, admin2.id, "member");
+		await owner.client.project.update({
+			projectId,
+			leadUserId: admin2.id,
+			defaultAssigneeUserId: member.id,
+		});
+
+		await owner.client.workspaceMembers.remove({
+			workspaceId,
+			memberId: await idOf(member.id),
+		});
+
+		expect(await people()).toEqual({ lead: admin2.id, defaultAssignee: null });
+	});
+});
+
 describe("listing project members", () => {
 	// Names that sort differently by case, by insert order and by random id.
 	const names = ["zoe", "Mia", "bea", "Carl", "adam", "Yuri"];
