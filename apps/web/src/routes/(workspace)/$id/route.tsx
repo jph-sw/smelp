@@ -13,6 +13,7 @@ import {
 	workspacesQueryOptions,
 } from "#/lib/data/workspace";
 import { workspaceMembersQueryOptions } from "#/lib/data/workspace-members";
+import { useLiveUpdates } from "#/lib/live-updates";
 import { toWorkspaceViewer } from "#/lib/workspace-viewer";
 
 export const Route = createFileRoute("/(workspace)/$id")({
@@ -56,6 +57,7 @@ export const Route = createFileRoute("/(workspace)/$id")({
 function RouteComponent() {
 	const { id: workspaceId } = Route.useParams();
 	const { user } = Route.useRouteContext();
+	useLiveUpdates(user ? workspaceId : null);
 
 	const { data: workspace } = useSuspenseQuery(
 		workspaceQueryOptions({ workspaceId }),
