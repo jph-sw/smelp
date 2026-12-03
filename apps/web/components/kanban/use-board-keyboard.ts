@@ -1,24 +1,31 @@
 import { createMenuController, type MenuController } from "@ui-sdk/react/menu";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useItemShortcuts } from "#/hooks/use-item-shortcuts";
+import {
+	useItemFieldShortcuts,
+	useItemShortcuts,
+} from "#/hooks/use-item-shortcuts";
+import type { CardField, CardFieldMenus } from "./card-field-menus";
 
 const cardSelector = (id: string, state?: string) =>
 	`[data-card-id="${CSS.escape(id)}"]${
 		state ? `[data-card-state="${CSS.escape(state)}"]` : ""
 	}`;
 
-// The list's J, K, Enter and S on the board's cards. `order` is every card
-// shown, in board order. A card scrolled out of a long column isn't rendered,
+// The list's J, K, Enter, S, A, P, L and I on the board's cards. `order` is
+// every card shown, in board order. A card scrolled out of a long column isn't rendered,
 // so `pinnedCard` names the card J or K is moving to, for its column to render
 // it, and it takes focus once it is.
 export function useBoardKeyboard({
 	enabled = true,
 	order,
 	canMove,
+	onAssignToMe,
 }: {
 	enabled?: boolean;
 	order: readonly string[];
 	canMove: boolean;
+	/** Assigns the card to the signed-in user, as I does. */
+	onAssignToMe?: (id: string) => void;
 }) {
 	const [board, boardRef] = useState<HTMLElement | null>(null);
 	const lastFocused = useRef<string | null>(null);
@@ -99,8 +106,33 @@ export function useBoardKeyboard({
 			: undefined,
 	});
 
+	// The assignee, priority and labels menus, shared by every card. Opened by
+	// a key, one shows against the focused card and hands focus back to it.
+	const [fieldMenus] = useState<CardFieldMenus>(() => ({
+		assignee: createMenuController<string>(),
+		priority: createMenuController<string>(),
+		labels: createMenuController<string>(),
+	}));
+	const openField = (field: CardField) => (id: string) => {
+		fieldMenus[field].open({
+			payload: id,
+			anchor: cardLink(id) ?? undefined,
+			focus: "first",
+		});
+	};
+	useItemFieldShortcuts({
+		enabled: enabled && canMove,
+		target: focusedCard,
+		subject: "the focused item",
+		onAssignee: openField("assignee"),
+		onPriority: openField("priority"),
+		onLabels: openField("labels"),
+		onAssignToMe,
+	});
+
 	return {
 		boardRef,
+		fieldMenus,
 		pinnedCard: pending?.id ?? null,
 		moveMenu,
 		// A card S moved to another state lands in another column, which mounts

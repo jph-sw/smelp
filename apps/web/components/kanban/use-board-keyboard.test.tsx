@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import type { IssueCard, tables } from "@smelp/db";
+import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { act, cleanup, render, screen, userEvent, waitFor } from "#/test/dom";
+import { CardFieldMenus } from "./card-field-menus";
 import { IssueItem } from "./issue-item";
 import { StateColumn } from "./state-column";
 import { useBoardKeyboard } from "./use-board-keyboard";
@@ -34,6 +35,13 @@ const card = (id: string, state: string) =>
 		updatedAt: 0,
 	}) as unknown as IssueCard;
 
+const members = [
+	{ userId: "ada", displayName: "Ada", fullName: "Ada Lovelace" },
+	{ userId: "grace", displayName: "Grace", fullName: "Grace Hopper" },
+] as ProjectMember[];
+
+type Changes = { assignee?: string | null; priority?: string };
+
 const start = [
 	card("WEB-1", "todo"),
 	card("WEB-2", "todo"),
@@ -43,20 +51,41 @@ const start = [
 // The board's columns and cards, wired the way the project page wires them.
 function Board({
 	onMove,
+	onChange,
 	canMove,
 }: {
 	onMove: (id: string, state: string) => void;
+	onChange: (id: string, changes: Changes) => void;
 	canMove: boolean;
 }) {
 	const [issues, setIssues] = useState(start);
 	const columnOf = (state: string) =>
 		issues.filter((issue) => issue.state === state).map((issue) => issue.id);
+	const change = (id: string, changes: Changes) => {
+		onChange(id, changes);
+		setIssues((all) =>
+			all.map((each) =>
+				each.id === id ? ({ ...each, ...changes } as IssueCard) : each,
+			),
+		);
+	};
 	const keyboard = useBoardKeyboard({
 		order: states.flatMap((state) => columnOf(state.id)),
 		canMove,
+		onAssignToMe: (id) => change(id, { assignee: "grace" }),
 	});
 	return (
 		<div ref={keyboard.boardRef}>
+			{canMove && (
+				<CardFieldMenus
+					menus={keyboard.fieldMenus}
+					issue={(id) => issues.find((each) => each.id === id)}
+					members={members}
+					labels={[]}
+					currentUserId="grace"
+					onChange={change}
+				/>
+			)}
 			{states.map((state) => (
 				<StateColumn
 					key={state.id}
@@ -73,6 +102,9 @@ function Board({
 								index={index}
 								workspaceId="team"
 								draggable={canMove}
+								assignee={members.find(
+									(member) => member.userId === issue.assignee,
+								)}
 								states={states}
 								onMove={(next) => {
 									onMove(id, next);
@@ -95,8 +127,11 @@ function Board({
 
 async function renderBoard(canMove = true) {
 	const onMove = mock((_id: string, _state: string) => {});
+	const onChange = mock((_id: string, _changes: Changes) => {});
 	const root = createRootRoute({
-		component: () => <Board onMove={onMove} canMove={canMove} />,
+		component: () => (
+			<Board onMove={onMove} onChange={onChange} canMove={canMove} />
+		),
 	});
 	const router = createRouter({
 		routeTree: root,
@@ -105,7 +140,7 @@ async function renderBoard(canMove = true) {
 	await act(() => router.load());
 	render(<RouterProvider router={router} />);
 	await screen.findByText("Card WEB-1");
-	return { onMove, router, user: userEvent.setup() };
+	return { onMove, onChange, router, user: userEvent.setup() };
 }
 
 const focusedCard = () =>
@@ -181,5 +216,51 @@ describe("board keyboard", () => {
 		await guest.user.keyboard("js");
 		expect(focusedCard()).toBe("WEB-1");
 		expect(screen.queryByRole("menu")).toBeNull();
+	});
+
+	test("J then A opens the focused card's assignee menu, and a member picked by keyboard is assigned", async () => {
+		const { onChange, user } = await renderBoard();
+		await user.keyboard("jja");
+		await screen.findByRole("menuitemradio", { name: "Ada" });
+		expect(screen.getByRole("menu").textContent).toContain("Assign WEB-2 to");
+		// Unassigned, then you, then everyone else by name.
+		await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(onChange).toHaveBeenLastCalledWith("WEB-2", { assignee: "ada" });
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		expect(focusedCard()).toBe("WEB-2");
+		expect(screen.getByLabelText("Assigned to Ada")).toBeTruthy();
+	});
+
+	test("J then P changes the focused card's priority", async () => {
+		const { onChange, user } = await renderBoard();
+		await user.keyboard("jp");
+		await screen.findByRole("menuitemradio", { name: /Urgent/ });
+		await user.keyboard("{End}{Enter}");
+		expect(onChange).toHaveBeenLastCalledWith("WEB-1", { priority: "urgent" });
+		await waitFor(() => expect(focusedCard()).toBe("WEB-1"));
+	});
+
+	test("J then I assigns the focused card to me without a menu", async () => {
+		const { onChange, user } = await renderBoard();
+		await user.keyboard("ji");
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(onChange).toHaveBeenLastCalledWith("WEB-1", { assignee: "grace" });
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(screen.getByLabelText("Assigned to Grace")).toBeTruthy();
+	});
+
+	test("A, P, L and I do nothing without a focused card or for guests", async () => {
+		const { onChange, user } = await renderBoard();
+		await user.keyboard("apli");
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(onChange).not.toHaveBeenCalled();
+		cleanup();
+
+		const guest = await renderBoard(false);
+		await guest.user.keyboard("japli");
+		expect(focusedCard()).toBe("WEB-1");
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(guest.onChange).not.toHaveBeenCalled();
 	});
 });
