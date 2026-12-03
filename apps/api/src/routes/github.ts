@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { requireIssueRead, requireProjectPermission } from "../lib/access";
+import { webhookPath } from "../lib/github-webhook";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -23,16 +24,87 @@ const Repo = v.pipe(
 	),
 );
 
+// Valibot runs every check, so this one also meets text url refused.
+function isPlainAddress(value: string) {
+	if (!URL.canParse(value)) return false;
+	const url = new URL(value);
+	return !url.search && !url.hash && !url.username && !url.password;
+}
+
+// A self-hosted forge's address, like https://git.example.com or one under a
+// path, kept without a trailing slash.
+const BaseUrl = v.pipe(
+	v.string(),
+	v.trim(),
+	v.maxLength(300),
+	v.url("Enter the forge's address, like https://git.example.com"),
+	v.regex(/^https?:\/\//i, "Enter an http or https address"),
+	v.check(isPlainAddress, "Enter the forge's address without a query or login"),
+	v.transform((value) => value.replace(/\/+$/, "")),
+);
+
+// owner/name on Gitea or Forgejo, where names may hold dots and underscores. A
+// pasted repository address gives its last two path segments.
+const GiteaRepo = v.pipe(
+	v.string(),
+	v.trim(),
+	v.maxLength(300),
+	v.transform((value) => {
+		const path = /^https?:\/\//i.test(value)
+			? value.replace(/^https?:\/\/[^/]*/i, "")
+			: value;
+		const segments = path
+			.replace(/(\.git)?\/*$/, "")
+			.split("/")
+			.filter(Boolean);
+		return segments.length > 2
+			? segments.slice(-2).join("/")
+			: segments.join("/");
+	}),
+	v.regex(
+		/^[A-Za-z0-9._-]{1,40}\/[A-Za-z0-9._-]{1,100}$/,
+		"Enter the repository as owner/name",
+	),
+);
+
+// Without a provider, a connection is a GitHub one, as before forges.
+const ConnectInput = v.variant("provider", [
+	v.object({
+		projectId: v.string(),
+		provider: v.optional(v.literal("github"), "github"),
+		repo: Repo,
+	}),
+	v.object({
+		projectId: v.string(),
+		provider: v.literal("gitea"),
+		baseUrl: BaseUrl,
+		repo: GiteaRepo,
+	}),
+]);
+
 type Connection = Pick<
 	tables["project_github_repo"],
-	"id" | "repo" | "createdAt" | "openedStateId" | "mergedStateId"
+	| "id"
+	| "provider"
+	| "baseUrl"
+	| "repo"
+	| "createdAt"
+	| "openedStateId"
+	| "mergedStateId"
 >;
+
+const columns = () =>
+	sql`id, provider, baseUrl, repo, createdAt, openedStateId, mergedStateId`;
 
 // The secret is left out on purpose: it is only shown when it is made.
 const view = (connection: Connection) => ({
 	id: connection.id,
+	provider: connection.provider,
+	baseUrl: connection.baseUrl,
 	repo: connection.repo,
-	webhookPath: `/api/github/webhook/${connection.id}`,
+	/** The repository's page on its forge. */
+	webUrl: `${connection.baseUrl ?? "https://github.com"}/${connection.repo}`,
+	webhookPath: webhookPath(connection.provider, connection.id),
 	createdAt: connection.createdAt,
 	openedStateId: connection.openedStateId,
 	mergedStateId: connection.mergedStateId,
@@ -60,7 +132,7 @@ export const listGithubRepos = base
 			{ allowArchived: true },
 		);
 		const connections = (await sql`
-			SELECT id, repo, createdAt, openedStateId, mergedStateId FROM project_github_repo
+			SELECT ${columns()} FROM project_github_repo
 			WHERE projectId = ${input.projectId}
 			ORDER BY createdAt, rowid
 		`) as Connection[];
@@ -68,7 +140,7 @@ export const listGithubRepos = base
 	});
 
 export const connectGithubRepo = base
-	.input(v.object({ projectId: v.string(), repo: Repo }))
+	.input(ConnectInput)
 	.handler(async ({ input, context }) => {
 		const { caller } = await requireProjectPermission(
 			context.headers,
@@ -78,6 +150,8 @@ export const connectGithubRepo = base
 		const connection: tables["project_github_repo"] = {
 			id: crypto.randomUUID(),
 			projectId: input.projectId,
+			provider: input.provider,
+			baseUrl: input.provider === "gitea" ? input.baseUrl : null,
 			repo: input.repo,
 			secret: newSecret(),
 			createdBy: caller.userId,
@@ -107,7 +181,7 @@ export const regenerateGithubSecret = base
 			await sql`
 			UPDATE project_github_repo SET secret = ${secret}
 			WHERE id = ${input.connectionId}
-			RETURNING id, repo, createdAt, openedStateId, mergedStateId
+			RETURNING ${columns()}
 		`
 		)[0] as Connection | undefined;
 		if (!connection) throw new ORPCError("NOT_FOUND");
@@ -149,7 +223,7 @@ export const updateGithubStateRules = base
 				openedStateId = ${input.openedStateId},
 				mergedStateId = ${input.mergedStateId}
 			WHERE id = ${input.connectionId}
-			RETURNING id, repo, createdAt, openedStateId, mergedStateId
+			RETURNING ${columns()}
 		`
 		)[0] as Connection | undefined;
 		if (!connection) throw new ORPCError("NOT_FOUND");

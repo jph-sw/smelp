@@ -1,7 +1,13 @@
+/** The forge a connected repository lives on. Gitea covers Forgejo too. */
+export type ForgeProvider = "github" | "gitea";
+
 export type project_github_repo = {
 	id: string;
 	projectId: string;
-	/** owner/name, unique per project in any case. */
+	provider: ForgeProvider;
+	/** A self-hosted forge's address without a trailing slash, null for GitHub. */
+	baseUrl: string | null;
+	/** owner/name, unique per project in any case, whatever the forge. */
 	repo: string;
 	secret: string;
 	createdBy: string | null;

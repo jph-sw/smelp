@@ -237,7 +237,10 @@ describe("connecting a repository", () => {
 		expect(found).toEqual([
 			{
 				id: connectionId,
+				provider: "github",
+				baseUrl: null,
 				repo: REPO,
+				webUrl: REPO_URL,
 				webhookPath: `/api/github/webhook/${connectionId}`,
 				createdAt: expect.any(Number),
 				openedStateId: null,
