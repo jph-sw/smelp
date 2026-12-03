@@ -29,6 +29,7 @@ import {
 	BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb";
 import { Textarea } from "#/components/ui/textarea";
+import { useItemTrail } from "#/hooks/use-item-trail";
 import { useMediaQuery } from "#/hooks/use-media-query";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { recallBoardSearch } from "#/lib/board-filters";
@@ -194,6 +195,7 @@ function RouteComponent() {
 
 	const { data: issue } = useSuspenseQuery(issueQueryOptions({ issueId }));
 	usePageTitle(issue.title);
+	useItemTrail(workspaceId, issue.id);
 	const { data: states } = useSuspenseQuery(
 		statesQueryOptions({ projectId: issue.projectId }),
 	);

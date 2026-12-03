@@ -14,6 +14,7 @@ import {
 	useState,
 } from "react";
 import { useItemShortcuts } from "#/hooks/use-item-shortcuts";
+import { itemTrailState } from "#/hooks/use-item-trail";
 import {
 	longListParts,
 	useFocusedRow,
@@ -760,6 +761,7 @@ export function IssueList({
 						<Link
 							to="/$id/browse/$issueId"
 							params={{ id: workspaceId, issueId: issue.id }}
+							state={itemTrailState(rowIds)}
 							data-compact
 							className="truncate outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
 						>

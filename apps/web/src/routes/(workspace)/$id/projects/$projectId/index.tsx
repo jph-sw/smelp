@@ -266,6 +266,7 @@ function RouteComponent() {
 								issue.assignee ? memberById.get(issue.assignee) : undefined
 							}
 							labels={labelsOf(issue.labelIds)}
+							trail={boardOrder}
 						/>
 					);
 				}}

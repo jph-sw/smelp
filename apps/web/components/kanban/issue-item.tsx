@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { Link } from "@tanstack/react-router";
 import type { MenuController } from "@ui-sdk/react/menu";
+import { itemTrailState } from "#/hooks/use-item-trail";
 import type { Label } from "#/lib/data/label";
 import { formatShortDay } from "#/lib/day";
 import { formatPoints, formatShortPoints } from "#/lib/points";
@@ -66,6 +67,7 @@ export function IssueItem({
 	states,
 	onMove,
 	moveMenu,
+	trail,
 }: {
 	issue: IssueCard;
 	/** The state whose column shows it, which differs from its own while dragged. */
@@ -85,6 +87,8 @@ export function IssueItem({
 	onMove?: (stateId: string) => void;
 	/** Opens the move menu from outside, as S does. */
 	moveMenu?: MenuController;
+	/** Every card on the board in order, which J and K on the opened item step through. */
+	trail?: readonly string[];
 }) {
 	const { ref, isDragging } = useSortable({
 		id: issue.id,
@@ -107,6 +111,7 @@ export function IssueItem({
 			<Link
 				to="/$id/browse/$issueId"
 				params={{ id: workspaceId, issueId: issue.id }}
+				state={trail && itemTrailState(trail)}
 				id={issue.id}
 				ref={ref}
 				className="block w-full rounded-md border bg-card p-2.5 shadow-raised outline-none transition-colors duration-150 hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
