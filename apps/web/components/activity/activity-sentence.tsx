@@ -209,6 +209,12 @@ export function ActivitySentence({
 					{event.issue?.title && ` "${event.issue.title}"`}
 				</>
 			);
+		case "issue.moved":
+			return (
+				<>
+					moved <Strong>{d.from ?? "a work item"}</Strong> to {issue}
+				</>
+			);
 		case "issue.attachment_added":
 			return (
 				<>

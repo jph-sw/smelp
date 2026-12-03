@@ -45,6 +45,7 @@ import { IssueDevelopment } from "./issue-development";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
+import { MoveItemDialog } from "./move-item-dialog";
 import { type ParentOption, ParentSelect } from "./parent-select";
 import {
 	PropertyGroup,
@@ -520,6 +521,7 @@ export function IssueProperties({
 							<HugeiconsIcon icon={Copy01Icon} />
 							Duplicate<span className="sr-only"> work item</span>
 						</Button>
+						<MoveItemDialog workspaceId={workspaceId} issue={issue} />
 						<AlertDialog pendingAnnouncement="Deleting work item">
 							<AlertDialogTrigger
 								render={

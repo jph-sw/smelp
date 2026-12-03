@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { IssueAttachments } from "#/components/issue/attachments";
 import { CopyItemMenu } from "#/components/issue/copy-item-menu";
@@ -69,7 +69,10 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 				? search.comment
 				: undefined,
 	}),
-	loader: async ({ context: { queryClient }, params: { issueId } }) => {
+	loader: async ({
+		context: { queryClient },
+		params: { id: workspaceId, issueId },
+	}) => {
 		const ensureProject = (projectId: string) =>
 			Promise.all([
 				ensureProjectAccessData(queryClient, projectId),
@@ -82,8 +85,9 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 		// An item's key is its project's id and a number, so the project's data
 		// loads alongside the item instead of after it.
 		const keyProjectId = issueId.slice(0, issueId.lastIndexOf("-"));
-		const [issue] = await Promise.all([
-			queryClient.ensureQueryData(issueQueryOptions({ issueId })),
+		const found = queryClient.ensureQueryData(issueQueryOptions({ issueId }));
+		const loaded = Promise.all([
+			found,
 			queryClient.ensureQueryData(commentsQueryOptions({ issueId })),
 			queryClient.ensureQueryData(linksQueryOptions({ issueId })),
 			queryClient.ensureQueryData(githubRefsQueryOptions({ issueId })),
@@ -92,6 +96,21 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 			queryClient.ensureQueryData(issueRelationsQueryOptions({ issueId })),
 			ensureProject(keyProjectId),
 		]);
+		// Awaited below, unless the page redirects first.
+		loaded.catch(() => {});
+		// The old key of an item that moved to another project finds it, so the
+		// page goes to its key now.
+		const issue = await found;
+		if (issue.id !== issueId) {
+			queryClient.removeQueries({ queryKey: ["issue", issueId], exact: true });
+			throw redirect({
+				to: "/$id/browse/$issueId",
+				params: { id: workspaceId, issueId: issue.id },
+				search: true,
+				replace: true,
+			});
+		}
+		await loaded;
 		if (issue.projectId !== keyProjectId) await ensureProject(issue.projectId);
 	},
 });

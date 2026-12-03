@@ -207,6 +207,7 @@ test("lists the tools an agent works with", async () => {
 		"list_states",
 		"list_work_items",
 		"list_workspaces",
+		"move_work_item",
 		"search_work_items",
 		"update_work_item",
 		"whoami",
@@ -654,6 +655,53 @@ describe("working on an item", () => {
 			after: one,
 		});
 		expect(refused.isError).toBe(true);
+	});
+
+	test("moves an item to another project and still finds it by its old key", async () => {
+		const mover = await createUser("Mover");
+		const moverAgent = await connect(mover.token);
+		const workspace = await value(moverAgent, "create_workspace", {
+			name: "Moving workspace",
+		});
+		for (const key of ["MOVA", "MOVB"]) {
+			await value(moverAgent, "create_project", {
+				workspace: workspace.id,
+				key,
+				name: `Project ${key}`,
+			});
+		}
+		const created = await value(moverAgent, "create_work_item", {
+			project: "MOVA",
+			title: "Filed in the wrong place",
+		});
+		await value(moverAgent, "add_comment", {
+			key: created.key,
+			body: "Before the move",
+		});
+
+		const moved = await value(moverAgent, "move_work_item", {
+			key: created.key,
+			project: "MOVB",
+		});
+		expect(moved).toMatchObject({
+			key: "MOVB-1",
+			project: "MOVB",
+			title: "Filed in the wrong place",
+		});
+
+		const comment = await value(moverAgent, "add_comment", {
+			key: created.key,
+			body: "After the move",
+		});
+		expect(comment.key).toBe("MOVB-1");
+		const item = await value(moverAgent, "get_work_item", {
+			key: created.key,
+		});
+		expect(item.key).toBe("MOVB-1");
+		expect(item.comments.map((c: { body: string }) => c.body)).toEqual([
+			"Before the move",
+			"After the move",
+		]);
 	});
 
 	test("project search finds all matches even when another project has 60 newer ones", async () => {

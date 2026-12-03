@@ -80,6 +80,8 @@ export function describeActivity(
 			return entry.field === "title"
 				? `renamed this to "${entry.newValue}"`
 				: "edited the description";
+		case "issue.moved":
+			return `moved this from ${entry.oldValue} to ${entry.newValue}`;
 		case "issue.attachment_added":
 			return `attached ${entry.newValue ?? "a file"}`;
 		case "issue.attachment_removed":
