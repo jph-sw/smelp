@@ -15,6 +15,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { eventBus } = await import("@smelp/events");
 const { notificationsIdle } = await import("../src/lib/notifications");
 const { latestSendTime, sendDueDigests } = await import(
 	"../src/lib/email-digest"
@@ -510,7 +511,25 @@ describe("notification emails", () => {
 				id: issueId,
 				state: states[states.length - 1]?.id ?? "",
 			});
-		return { owner, person, workspaceId, create, assign, move };
+		// What a forge webhook's state rule emits: no smelp actor, only the login.
+		const moveFromForge = (issue: { id: string; title: string }) =>
+			eventBus.emit({
+				type: "issue.status_changed",
+				entityId: issue.id,
+				workspaceId,
+				actorId: null,
+				payload: {
+					projectId,
+					title: issue.title,
+					field: "status",
+					oldValue: state?.id ?? "",
+					newValue: states[states.length - 1]?.id ?? "",
+					oldName: state?.name ?? null,
+					newName: states[states.length - 1]?.name ?? null,
+					githubLogin: "octocat",
+				},
+			});
+		return { owner, person, workspaceId, create, assign, move, moveFromForge };
 	};
 
 	test("nothing is sent unless the person turned it on", async () => {
@@ -553,6 +572,23 @@ describe("notification emails", () => {
 		expect(received[0]?.text?.split(/\r?\n/)).toContain(
 			`https://smelp.example.test/${workspaceId}/browse/${issue.id}`,
 		);
+	});
+
+	test("a state rule's email names the forge user who moved the item", async () => {
+		const { person, workspaceId, assign, moveFromForge } = await setup(true);
+		const issue = await assign("Merged elsewhere");
+		await waitForMail(1);
+		await person.client.notifications.markReadForIssue({ issueId: issue.id });
+
+		moveFromForge(issue);
+		await waitForMail(2);
+		expect(received[1]?.text).toContain(
+			'octocat changed the state of "Merged elsewhere"',
+		);
+		expect(received[1]?.text).not.toContain("Someone");
+		const [moved] = (await person.client.notifications.find({ workspaceId }))
+			.notifications;
+		expect(moved).toMatchObject({ actorId: null, actorName: "octocat" });
 	});
 
 	test("a comment's email links to that comment", async () => {
@@ -710,6 +746,27 @@ describe("notification emails", () => {
 			// A day with nothing new sends nothing.
 			await sendDueDigests(at("2026-06-03T07:00:00Z"));
 			expect(received.length).toBe(2);
+		});
+
+		test("a state rule's move is listed under the forge user", async () => {
+			at("2026-06-01T05:00:00Z");
+			const { person, create, moveFromForge } = await setup(true);
+			await person.client.auth.updateEmailDigest(daily);
+			const issue = await create("Merged overnight");
+			await person.client.issue.setWatching({
+				issueId: issue.id,
+				watching: true,
+			});
+			at("2026-06-01T06:00:00Z");
+			moveFromForge(issue);
+			await notificationsIdle();
+			expect(received.length).toBe(0);
+
+			await sendDueDigests(at("2026-06-01T07:00:00Z"));
+			expect(received.length).toBe(1);
+			expect(received[0]?.text).toContain(
+				'octocat changed the state of "Merged overnight"',
+			);
 		});
 
 		test("a digest missed while the server was down goes out when it's back", async () => {

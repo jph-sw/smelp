@@ -10,6 +10,8 @@ export type notification = {
 	workspaceId: string;
 	type: NotificationType;
 	actorId: string | null;
+	/** The forge login behind it when nobody in smelp caused it. */
+	actorLogin: string | null;
 	issueId: string;
 	projectId: string;
 	commentId: string | null;
