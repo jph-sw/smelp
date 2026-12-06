@@ -10,6 +10,23 @@ export const releasesQueryOptions = ({ projectId }: { projectId: string }) =>
 		queryFn: () => orpc.releases.find({ projectId }),
 	});
 
+export type ReleaseWithProgress = Awaited<ReturnType<typeof orpc.releases.get>>;
+
+// A release with its fix items' progress. Its key starts with "release", so a
+// change to work items refreshes it with the project's other rollups.
+export const releaseQueryOptions = ({ id }: { id: string }) =>
+	queryOptions({
+		queryKey: ["release", id],
+		queryFn: () => orpc.releases.get({ id }),
+	});
+
+export const releaseNotesQueryOptions = ({ id }: { id: string }) =>
+	queryOptions({
+		queryKey: ["release", id, "notes"],
+		queryFn: () => orpc.releases.notes({ id }),
+		staleTime: 0,
+	});
+
 export const createRelease = (input: {
 	projectId: string;
 	name: string;
@@ -27,8 +44,11 @@ export const updateRelease = (input: {
 	status?: ReleaseStatus;
 }) => orpc.releases.update(input);
 
-export const markReleased = (input: { id: string; releaseDate?: string }) =>
-	orpc.releases.markReleased(input);
+export const markReleased = (input: {
+	id: string;
+	releaseDate?: string;
+	moveOpenTo?: string;
+}) => orpc.releases.markReleased(input);
 
 export const reorderReleases = (input: {
 	projectId: string;
@@ -41,7 +61,11 @@ export const deleteRelease = (input: { id: string }) =>
 export const invalidateReleases = (
 	queryClient: QueryClient,
 	projectId: string,
-) => queryClient.invalidateQueries({ queryKey: ["releases", projectId] });
+) =>
+	Promise.all([
+		queryClient.invalidateQueries({ queryKey: ["releases", projectId] }),
+		queryClient.invalidateQueries({ queryKey: ["release"] }),
+	]);
 
 // Days as YYYY-MM-DD compare correctly as strings. A release that has shipped or
 // been archived is never late.

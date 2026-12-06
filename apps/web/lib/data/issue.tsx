@@ -172,8 +172,8 @@ export const invalidateItemPages = (
 		),
 	);
 
-// What sums up many items at once: my items and the project's cycles and
-// modules. A batch of changes refreshes these once, after the last one.
+// What sums up many items at once: my items and the project's cycles,
+// modules and releases. A batch of changes refreshes these once, after the last one.
 export const invalidateProjectRollups = (
 	queryClient: QueryClient,
 	projectId: string,
@@ -187,6 +187,7 @@ export const invalidateProjectRollups = (
 			queryClient.invalidateQueries({ queryKey }),
 		),
 		invalidateCycles(queryClient, projectId),
+		queryClient.invalidateQueries({ queryKey: ["release"] }),
 	]);
 
 export const deleteIssue = ({ id }: { id: string }) =>
