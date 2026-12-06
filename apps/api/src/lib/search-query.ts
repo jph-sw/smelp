@@ -1,13 +1,43 @@
 import { DEFAULTS, type IssuePriority, type IssueType } from "@smelp/db";
 
-export const SEARCH_FLAGS = ["open", "overdue"] as const;
+export const SEARCH_FLAGS = ["open", "overdue", "blocked", "blocking"] as const;
 type SearchFlag = (typeof SEARCH_FLAGS)[number];
+
+export const SEARCH_HAS = ["attachment", "comment"] as const;
+type SearchHas = (typeof SEARCH_HAS)[number];
+
+export const STATE_GROUPS = [
+	"backlog",
+	"unstarted",
+	"started",
+	"completed",
+	"cancelled",
+] as const;
+type StateGroup = (typeof STATE_GROUPS)[number];
+
+export const SORT_FIELDS = [
+	"priority",
+	"due",
+	"created",
+	"updated",
+	"estimate",
+	"rank",
+] as const;
+export type SearchSort = {
+	field: (typeof SORT_FIELDS)[number];
+	descending: boolean;
+};
 
 /** A custom field's value, like field:Customer=Acme. */
 export type FieldMatch = { name: string; value: string };
 
 /** A bound on a whole UTC day, like created:>=2026-11-01. */
-export type DateBound = { op: "<" | "<=" | "=" | ">=" | ">"; day: string };
+export type DateBound = { op: Comparison; day: string };
+
+/** A bound on story points, like estimate:>=3, or "none" for no estimate. */
+export type EstimateBound = { op: Comparison; points: number } | "none";
+
+type Comparison = "<" | "<=" | "=" | ">=" | ">";
 
 export type SearchFilters = {
 	assignee: string[];
@@ -22,9 +52,20 @@ export type SearchFilters = {
 	release: string[];
 	/** Affects release names, or "none". */
 	affects: string[];
+	/** Names, emails or "me". */
+	reporter: string[];
+	/** Names, emails or "me". */
+	watcher: string[];
+	/** Item keys, or "none". */
+	parent: string[];
 	created: DateBound[];
 	updated: DateBound[];
+	due: DateBound[];
+	completed: DateBound[];
+	estimate: EstimateBound[];
 	is: SearchFlag[];
+	has: SearchHas[];
+	"state-group": StateGroup[];
 	field: FieldMatch[];
 };
 
@@ -53,6 +94,8 @@ export type ParsedSearch = {
 	filters: SearchFilters;
 	/** Every filter the search names with a minus, or inside a minus group. */
 	exclude: SearchFilters;
+	/** The order a sort: term asks for, or null for the default. */
+	sort: SearchSort | null;
 	errors: string[];
 };
 
@@ -67,9 +110,17 @@ const KEYS = [
 	"module",
 	"release",
 	"affects",
+	"reporter",
+	"watcher",
+	"parent",
 	"created",
 	"updated",
+	"due",
+	"completed",
+	"estimate",
 	"is",
+	"has",
+	"state-group",
 	"field",
 ] as const;
 type Key = (typeof KEYS)[number];
@@ -85,11 +136,24 @@ const EXAMPLES: Record<Key, string> = {
 	module: "module:Billing",
 	release: 'release:"2.4"',
 	affects: 'affects:"2.3"',
+	reporter: "reporter:me",
+	watcher: "watcher:me",
+	parent: "parent:WEB-12",
 	created: "created:>=2026-11-01",
-	updated: "updated:<2026-11-01",
+	updated: "updated:>=-7d",
+	due: "due:<=+1w",
+	completed: "completed:>=-2w",
+	estimate: "estimate:>=3",
 	is: "is:overdue",
+	has: "has:attachment",
+	"state-group": "state-group:started",
 	field: "field:Customer=Acme",
 };
+
+const SORT_EXAMPLE = "sort:-priority";
+const DATE_KEYS = ["created", "updated", "due", "completed"] as const;
+const isDateKey = (key: Key): key is (typeof DATE_KEYS)[number] =>
+	DATE_KEYS.includes(key as (typeof DATE_KEYS)[number]);
 
 const isKey = (value: string): value is Key => KEYS.includes(value as Key);
 
@@ -105,7 +169,12 @@ export function addFilter(into: SearchFilters, { key, value }: SearchFilter) {
 
 // A word runs to the next space outside quotes, so state:"In Progress" is one.
 const WORDS = /(?:[^\s"]+|"[^"]*"?)+/g;
-const DATE_BOUND = /^(<=|>=|<|>|=)?(\d{4}-\d{2}-\d{2})$/;
+const COMPARED = /^(<=|>=|<|>|=)?(.*)$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// today, or a count of days or weeks before (-) or after (+) it: -7d, +2w.
+const RELATIVE_DAY = /^(?:today|([+-])(\d{1,4})([dw]))$/i;
+const POINTS = /^\d+(?:\.\d+)?$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const unquote = (value: string) => value.replace(/^"|"$/g, "").trim();
 
@@ -121,15 +190,53 @@ function fieldMatch(raw: string): FieldMatch | null {
 	return match.name && match.value ? match : null;
 }
 
-function dateBound(value: string): DateBound | null {
-	const found = value.match(DATE_BOUND);
-	const day = found?.[2];
-	if (!day) return null;
+// A relative day counts whole days from `today`, so it names the same
+// YYYY-MM-DD as typing that day out would.
+function absoluteDay(written: string, today: string): string | null {
+	const relative = written.match(RELATIVE_DAY);
+	if (relative) {
+		const [, sign, count, unit] = relative;
+		const days =
+			sign === undefined
+				? 0
+				: Number(count) * (unit?.toLowerCase() === "w" ? 7 : 1);
+		const time =
+			Date.parse(`${today}T00:00:00Z`) + (sign === "-" ? -days : days) * DAY_MS;
+		return new Date(time).toISOString().slice(0, 10);
+	}
+	if (!DAY.test(written)) return null;
 	// Date.parse rolls 2026-02-30 over to March, so the day must read back.
-	const time = Date.parse(`${day}T00:00:00Z`);
-	if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day)
+	const time = Date.parse(`${written}T00:00:00Z`);
+	if (
+		Number.isNaN(time) ||
+		new Date(time).toISOString().slice(0, 10) !== written
+	)
 		return null;
-	return { op: (found[1] ?? "=") as DateBound["op"], day };
+	return written;
+}
+
+function dateBound(value: string, today: string): DateBound | null {
+	const [, op, written] = value.match(COMPARED) ?? [];
+	const day = absoluteDay(written ?? "", today);
+	return day ? { op: (op ?? "=") as Comparison, day } : null;
+}
+
+function estimateBound(value: string): EstimateBound | null {
+	if (value.toLowerCase() === "none") return "none";
+	const [, op, written] = value.match(COMPARED) ?? [];
+	if (!written || !POINTS.test(written)) return null;
+	return { op: (op ?? "=") as Comparison, points: Number(written) };
+}
+
+function readSort(raw: string): { sort: SearchSort } | { error: string } {
+	const value = unquote(raw).toLowerCase();
+	const descending = value.startsWith("-");
+	const field = oneOf(SORT_FIELDS, descending ? value.slice(1) : value);
+	return field
+		? { sort: { field, descending } }
+		: {
+				error: `sort:${unquote(raw)} isn't one of ${SORT_FIELDS.map((f) => `sort:${f}`).join(", ")}. Put a minus before the field to sort the other way, like ${SORT_EXAMPLE}.`,
+			};
 }
 
 const GROUP_EXAMPLE = "(type:bug priority:urgent) OR assignee:me";
@@ -137,12 +244,17 @@ const UNCLOSED = `Close every ( with a ), like ${GROUP_EXAMPLE}.`;
 const UNOPENED = `A ) has no ( before it. Group filters like ${GROUP_EXAMPLE}.`;
 const DANGLING_OR = `Put OR between two filters or groups, like ${GROUP_EXAMPLE}. Words to search for apply to the whole search, so they can't take an OR.`;
 
+const SORT_IN_GROUP = `Put sort: outside parentheses, like (type:bug OR type:story) ${SORT_EXAMPLE}. It orders the whole search.`;
+const SORT_TWICE = `Sort by one field, like ${SORT_EXAMPLE}.`;
+const SORT_NEGATED = `Put the minus after sort:, like ${SORT_EXAMPLE}, to sort the other way.`;
+
 const fieldError = `Write field: as a field's name, = and a value, like ${EXAMPLES.field}, quoting a name or value with spaces, like field:"Customer tier"=Gold.`;
 
 /** Reads one filter's value, or says what's wrong with it. */
 function readFilter(
 	key: Key,
 	raw: string,
+	today: string,
 ): { filter: SearchFilter } | { error: string } {
 	if (key === "field") {
 		const match = fieldMatch(raw.trim());
@@ -151,21 +263,39 @@ function readFilter(
 	const value = unquote(raw);
 	if (value === "")
 		return { error: `Give ${key}: a value, like ${EXAMPLES[key]}.` };
-	if (key === "created" || key === "updated") {
-		const bound = dateBound(value);
+	if (isDateKey(key)) {
+		const bound = dateBound(value, today);
 		return bound
 			? { filter: { key, value: bound } }
 			: {
-					error: `${key}:${value} isn't a day. Write it as YYYY-MM-DD, optionally after <, <=, > or >=, like ${EXAMPLES[key]}.`,
+					error: `${key}:${value} isn't a day. Write it as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like ${EXAMPLES[key]}.`,
 				};
 	}
-	if (key === "type" || key === "priority" || key === "is") {
+	if (key === "estimate") {
+		const bound = estimateBound(value);
+		return bound
+			? { filter: { key, value: bound } }
+			: {
+					error: `estimate:${value} isn't a number of points. Write a number, optionally after <, <=, > or >=, like ${EXAMPLES.estimate}, or estimate:none.`,
+				};
+	}
+	if (
+		key === "type" ||
+		key === "priority" ||
+		key === "is" ||
+		key === "has" ||
+		key === "state-group"
+	) {
 		const options =
 			key === "type"
 				? DEFAULTS.ISSUE_TYPES
 				: key === "priority"
 					? DEFAULTS.ISSUE_PRIORITIES
-					: SEARCH_FLAGS;
+					: key === "is"
+						? SEARCH_FLAGS
+						: key === "has"
+							? SEARCH_HAS
+							: STATE_GROUPS;
 		const option = oneOf<string>(options, value);
 		return option
 			? ({ filter: { key, value: option } } as { filter: SearchFilter })
@@ -202,12 +332,12 @@ function tokenize(query: string): Token[] {
 	return tokens;
 }
 
-// The filter key a word starts with, after an optional minus.
-function filterKey(word: string): Key | null {
+// The filter key a word starts with, after an optional minus, or "sort".
+function filterKey(word: string): Key | "sort" | null {
 	const token = word.startsWith("-") ? word.slice(1) : word;
 	const colon = token.indexOf(":");
 	const key = token.slice(0, colon).toLowerCase();
-	return colon > 0 && isKey(key) ? key : null;
+	return colon > 0 && (isKey(key) || key === "sort") ? key : null;
 }
 
 const allOf = (nodes: SearchNode[]): SearchNode | null =>
@@ -246,18 +376,45 @@ function collect(
  * right before a key, like -label:bug, or before a group, like -(a b), leaves
  * out what it matches. A minus before anything else, like -bug, stays text. A
  * search with no filters is all text, OR and parentheses included.
+ *
+ * A sort:<field> term, or sort:-<field> for descending, orders the whole
+ * result. It isn't a filter, so it can't go inside parentheses, take a minus
+ * or an OR, and a search has at most one. Days may be written relative to
+ * `today` (the caller's day as YYYY-MM-DD, by default today in UTC): today,
+ * -7d or +2w.
  */
-export function parseSearchQuery(query: string): ParsedSearch {
+export function parseSearchQuery(
+	query: string,
+	{ today = new Date().toISOString().slice(0, 10) }: { today?: string } = {},
+): ParsedSearch {
 	const tokens = tokenize(query);
 	const filters = emptyFilters();
 	const exclude = emptyFilters();
 	if (!tokens.some((t) => t.kind === "word" && filterKey(t.word))) {
-		return { text: query, where: null, filters, exclude, errors: [] };
+		return {
+			text: query,
+			where: null,
+			filters,
+			exclude,
+			sort: null,
+			errors: [],
+		};
 	}
 
 	const errors: string[] = [];
 	const text: string[] = [];
+	let sort: SearchSort | null = null;
+	let depth = 0;
 	let at = 0;
+
+	const readSortTerm = (word: string) => {
+		if (word.startsWith("-")) return errors.push(SORT_NEGATED);
+		if (depth > 0) return errors.push(SORT_IN_GROUP);
+		const read = readSort(word.slice(word.indexOf(":") + 1));
+		if ("error" in read) return errors.push(read.error);
+		if (sort) return errors.push(SORT_TWICE);
+		sort = read.sort;
+	};
 
 	// A run of filters and groups. `written` counts what was written, valid or
 	// not, so an OR next to a mistyped filter isn't called dangling too.
@@ -269,7 +426,9 @@ export function parseSearchQuery(query: string): ParsedSearch {
 			at += 1;
 			if (token.kind === "open") {
 				written += 1;
+				depth += 1;
 				const inner = parseAny();
+				depth -= 1;
 				if (tokens[at]?.kind === "close") at += 1;
 				else errors.push(UNCLOSED);
 				if (!inner) continue;
@@ -286,10 +445,15 @@ export function parseSearchQuery(query: string): ParsedSearch {
 				text.push(token.word);
 				continue;
 			}
+			// A sort isn't a filter, so it leaves an OR beside it dangling.
+			if (key === "sort") {
+				readSortTerm(token.word);
+				continue;
+			}
 			written += 1;
 			const negated = token.word.startsWith("-");
 			const body = negated ? token.word.slice(1) : token.word;
-			const read = readFilter(key, body.slice(body.indexOf(":") + 1));
+			const read = readFilter(key, body.slice(body.indexOf(":") + 1), today);
 			if ("error" in read) {
 				errors.push(read.error);
 				continue;
@@ -329,6 +493,7 @@ export function parseSearchQuery(query: string): ParsedSearch {
 		where,
 		filters,
 		exclude,
+		sort,
 		errors: [...new Set(errors)],
 	};
 }

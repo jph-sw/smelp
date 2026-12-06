@@ -21,10 +21,12 @@ import { toPage } from "../lib/pages";
 import {
 	addFilter,
 	type DateBound,
+	type EstimateBound,
 	emptyFilters,
 	parseSearchQuery,
 	type SearchFilters,
 	type SearchNode,
+	type SearchSort,
 } from "../lib/search-query";
 import { base } from "../orpc";
 
@@ -494,6 +496,99 @@ function onDay(column: SQL.Query<unknown>, { op, day }: DateBound) {
 	}
 }
 
+// due: compares the stored YYYY-MM-DD, so an item with no due day never matches.
+function onDueDay({ op, day }: DateBound) {
+	switch (op) {
+		case "<":
+			return sql`issue.dueDate < ${day}`;
+		case "<=":
+			return sql`issue.dueDate <= ${day}`;
+		case ">":
+			return sql`issue.dueDate > ${day}`;
+		case ">=":
+			return sql`issue.dueDate >= ${day}`;
+		default:
+			return sql`issue.dueDate = ${day}`;
+	}
+}
+
+function onEstimate(bound: EstimateBound) {
+	if (bound === "none") return sql`issue.estimate IS NULL`;
+	const { op, points } = bound;
+	switch (op) {
+		case "<":
+			return sql`issue.estimate < ${points}`;
+		case "<=":
+			return sql`issue.estimate <= ${points}`;
+		case ">":
+			return sql`issue.estimate > ${points}`;
+		case ">=":
+			return sql`issue.estimate >= ${points}`;
+		default:
+			return sql`issue.estimate = ${points}`;
+	}
+}
+
+// A state's group, including a deleted state's, as its deletion log recorded it.
+const groupOfState = (stateId: SQL.Query<unknown>) => sql`COALESCE(
+	(SELECT "group" FROM state WHERE state.id = ${stateId}),
+	(SELECT json_extract(metadata, '$.group') FROM activity_logs
+		WHERE entityType = 'state' AND action = 'state.deleted'
+			AND entityId = ${stateId})
+)`;
+
+// When an item sitting in a completed state now last entered one, read from its
+// status logs the way insights does: a move between two completed states
+// doesn't count, and an item created completed was completed when created.
+const COMPLETED_AT = sql`(CASE WHEN state."group" = 'completed' THEN COALESCE(
+	(SELECT MAX(log.createdAt) FROM activity_logs log
+		WHERE log.entityType = 'issue' AND log.field = 'status'
+			AND log.entityId = issue.id
+			AND ${groupOfState(sql`log.newValue`)} = 'completed'
+			AND ${groupOfState(sql`log.oldValue`)} IS NOT 'completed'),
+	issue.createdAt
+) END)`;
+
+// A block holds while both items are open and neither is in the trash.
+const openOther = sql`other.deletedAt IS NULL AND other.state IN (
+	SELECT id FROM state WHERE "group" NOT IN ('completed', 'cancelled')
+)`;
+const IS_BLOCKED = sql`(NOT ${FINISHED} AND EXISTS (
+	SELECT 1 FROM issue_relation relation
+	JOIN issue other ON other.id = relation.sourceId
+	WHERE relation.type = 'blocks' AND relation.targetId = issue.id
+		AND ${openOther}
+))`;
+const IS_BLOCKING = sql`(NOT ${FINISHED} AND EXISTS (
+	SELECT 1 FROM issue_relation relation
+	JOIN issue other ON other.id = relation.targetId
+	WHERE relation.type = 'blocks' AND relation.sourceId = issue.id
+		AND ${openOther}
+))`;
+
+const PRIORITY_ORDER = sql`CASE issue.priority
+	WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2
+	WHEN 'low' THEN 1 ELSE 0 END`;
+
+// Items with no due day or estimate go last either way. Ties go to the newest change.
+function sortOrder({ field, descending }: SearchSort): SQL.Query<unknown> {
+	const direction = descending ? sql`DESC` : sql`ASC`;
+	switch (field) {
+		case "priority":
+			return sql`${PRIORITY_ORDER} ${direction}, issue.updatedAt DESC, issue.id`;
+		case "due":
+			return sql`issue.dueDate IS NULL, issue.dueDate ${direction}, issue.updatedAt DESC, issue.id`;
+		case "estimate":
+			return sql`issue.estimate IS NULL, issue.estimate ${direction}, issue.updatedAt DESC, issue.id`;
+		case "created":
+			return sql`issue.createdAt ${direction}, issue.id ${direction}`;
+		case "updated":
+			return sql`issue.updatedAt ${direction}, issue.id ${direction}`;
+		case "rank":
+			return sql`issue.rank ${direction}, issue.id ${direction}`;
+	}
+}
+
 const anyOf = (
 	values: string[],
 	condition: (value: string) => SQL.Query<unknown>,
@@ -620,10 +715,80 @@ function filterConditions(
 	for (const bound of filters.updated) {
 		conditions.push(onDay(sql`issue.updatedAt`, bound));
 	}
+	for (const bound of filters.due) conditions.push(onDueDay(bound));
+	for (const bound of filters.completed) {
+		conditions.push(onDay(COMPLETED_AT, bound));
+	}
+	if (filters.estimate.length > 0) {
+		// Like dates, number bounds all apply so two make a range, but
+		// estimate:none matches either way, so estimate:none estimate:>5 works.
+		const bounds = filters.estimate.filter((bound) => bound !== "none");
+		const parts = bounds.map(onEstimate);
+		const range = parts.length > 0 ? joined(parts, "AND") : null;
+		const none = filters.estimate.includes("none") ? onEstimate("none") : null;
+		conditions.push(
+			range && none
+				? sql`(${none} OR ${range})`
+				: ((range ?? none) as SQL.Query<unknown>),
+		);
+	}
+	const people = (name: string) =>
+		name.toLowerCase() === "me"
+			? sql`${userId}`
+			: membersNamed(workspaceSpaceId, name);
+	if (filters.reporter.length > 0) {
+		conditions.push(
+			anyOf(
+				filters.reporter,
+				(name) => sql`issue.createdBy IN (${people(name)})`,
+			),
+		);
+	}
+	if (filters.watcher.length > 0) {
+		conditions.push(
+			anyOf(
+				filters.watcher,
+				(name) => sql`EXISTS (
+					SELECT 1 FROM issue_watcher
+					WHERE issue_watcher.issueId = issue.id
+						AND issue_watcher.userId IN (${people(name)})
+				)`,
+			),
+		);
+	}
+	if (filters.parent.length > 0) {
+		conditions.push(
+			anyOf(filters.parent, (key) =>
+				NO_VALUE.includes(key.toLowerCase())
+					? sql`issue.parentId IS NULL`
+					: sql`(lower(issue.parentId) = lower(${key})
+						OR issue.parentId IN (
+							SELECT issueId FROM issue_key_redirect WHERE lower(oldId) = lower(${key})
+						))`,
+			),
+		);
+	}
 	if (filters.is.includes("open")) conditions.push(sql`NOT ${FINISHED}`);
 	if (filters.is.includes("overdue")) {
 		conditions.push(
 			sql`issue.dueDate IS NOT NULL AND issue.dueDate < ${today} AND NOT ${FINISHED}`,
+		);
+	}
+	if (filters.is.includes("blocked")) conditions.push(IS_BLOCKED);
+	if (filters.is.includes("blocking")) conditions.push(IS_BLOCKING);
+	if (filters.has.includes("attachment")) {
+		conditions.push(
+			sql`EXISTS (SELECT 1 FROM attachment WHERE attachment.issueId = issue.id)`,
+		);
+	}
+	if (filters.has.includes("comment")) {
+		conditions.push(
+			sql`EXISTS (SELECT 1 FROM comment WHERE comment.issueId = issue.id)`,
+		);
+	}
+	if (filters["state-group"].length > 0) {
+		conditions.push(
+			anyOf(filters["state-group"], (group) => sql`state."group" = ${group}`),
 		);
 	}
 	conditions.push(
@@ -745,6 +910,27 @@ async function unknownNames(
 					? null
 					: `No project here has a release named “${name}”.`,
 			),
+		...[...filters.reporter, ...filters.watcher]
+			.filter((name) => name.toLowerCase() !== "me")
+			.map(async (name) =>
+				(await exists(membersNamed(workspaceSpaceId, name)))
+					? null
+					: `No member of this workspace is named “${name}”.`,
+			),
+		...filters.parent
+			.filter((key) => !NO_VALUE.includes(key.toLowerCase()))
+			.map(async (key) =>
+				(await exists(sql`
+					SELECT 1 FROM issue JOIN project ON project.id = issue.projectId
+					WHERE ${readable} AND issue.deletedAt IS NULL
+						AND (lower(issue.id) = lower(${key})
+							OR issue.id IN (
+								SELECT issueId FROM issue_key_redirect
+								WHERE lower(oldId) = lower(${key})
+							))`))
+					? null
+					: `No work item here has the key “${key}”.`,
+			),
 		...filters.project.map(async (key) =>
 			(await exists(sql`
 				SELECT 1 FROM project
@@ -787,14 +973,16 @@ export const searchIssues = base
 			"space:read",
 		);
 
+		const today = input.today ?? new Date().toISOString().slice(0, 10);
 		const {
 			text: query,
 			where,
 			filters,
 			exclude,
+			sort,
 			errors,
-		} = parseSearchQuery(input.query.trim());
-		const filtered = where !== null;
+		} = parseSearchQuery(input.query.trim(), { today });
+		const filtered = where !== null || sort !== null;
 		if (!filtered && query.length < 2 && errors.length === 0) return [];
 		if (filtered) {
 			const { readable } = await readableProject(
@@ -837,7 +1025,7 @@ export const searchIssues = base
 					treeCondition(where, {
 						workspaceSpaceId: workspace.spaceId,
 						userId: caller.userId,
-						today: input.today ?? new Date().toISOString().slice(0, 10),
+						today,
 					}),
 				]
 			: [];
@@ -851,9 +1039,13 @@ export const searchIssues = base
 		if (input.projectId) {
 			conditions.push(sql`issue.projectId = ${input.projectId}`);
 		}
-		const matches = conditions.reduce((all, one) => sql`${all} AND ${one}`);
-		const orderBy =
-			input.order === "rank"
+		const matches =
+			conditions.length === 0
+				? sql`1`
+				: conditions.reduce((all, one) => sql`${all} AND ${one}`);
+		const orderBy = sort
+			? sortOrder(sort)
+			: input.order === "rank"
 				? sql`issue.rank, issue.id`
 				: match
 					? sql`${isKey} DESC,

@@ -60,8 +60,8 @@ describe("parseSearchQuery", () => {
 		]);
 		expect(parsed.filters.updated).toEqual([{ op: ">", day: "2026-01-31" }]);
 		expect(parseSearchQuery("created:2026-02-30 updated:7d").errors).toEqual([
-			"created:2026-02-30 isn't a day. Write it as YYYY-MM-DD, optionally after <, <=, > or >=, like created:>=2026-11-01.",
-			"updated:7d isn't a day. Write it as YYYY-MM-DD, optionally after <, <=, > or >=, like updated:<2026-11-01.",
+			"created:2026-02-30 isn't a day. Write it as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01.",
+			"updated:7d isn't a day. Write it as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like updated:>=-7d.",
 		]);
 	});
 });
@@ -209,5 +209,165 @@ describe("parseSearchQuery OR and groups", () => {
 
 	test("a quoted value keeps its parenthesis", () => {
 		expect(parseSearchQuery('(label:"a)")').filters.label).toEqual(["a)"]);
+	});
+});
+
+describe("parseSearchQuery more filters", () => {
+	// Relative days count from the caller's day, passed in, never the clock.
+	const today = "2026-12-31";
+	const parse = (query: string) => parseSearchQuery(query, { today });
+
+	test("reporter: and watcher: take me or a name", () => {
+		const parsed = parse('reporter:me watcher:"Ada Lovelace" -watcher:me');
+		expect(parsed.filters.reporter).toEqual(["me"]);
+		expect(parsed.filters.watcher).toEqual(["Ada Lovelace"]);
+		expect(parsed.exclude.watcher).toEqual(["me"]);
+		expect(parsed.errors).toEqual([]);
+	});
+
+	test("parent: takes a key or none", () => {
+		const parsed = parse("parent:WEB-12 parent:none");
+		expect(parsed.filters.parent).toEqual(["WEB-12", "none"]);
+		expect(parse("parent:").errors).toEqual([
+			"Give parent: a value, like parent:WEB-12.",
+		]);
+	});
+
+	test("due: and completed: read days like created:", () => {
+		const parsed = parse("due:<=2026-12-24 completed:2026-11-01");
+		expect(parsed.filters.due).toEqual([{ op: "<=", day: "2026-12-24" }]);
+		expect(parsed.filters.completed).toEqual([{ op: "=", day: "2026-11-01" }]);
+		expect(parse("due:soon").errors).toEqual([
+			"due:soon isn't a day. Write it as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like due:<=+1w.",
+		]);
+	});
+
+	test("relative days count whole UTC days from today, across months and years", () => {
+		const parsed = parse(
+			"updated:>=-7d due:<=+1w created:today completed:>+2W due:>-0d",
+		);
+		expect(parsed.filters.updated).toEqual([{ op: ">=", day: "2026-12-24" }]);
+		expect(parsed.filters.due).toEqual([
+			{ op: "<=", day: "2027-01-07" },
+			{ op: ">", day: "2026-12-31" },
+		]);
+		expect(parsed.filters.created).toEqual([{ op: "=", day: "2026-12-31" }]);
+		expect(parsed.filters.completed).toEqual([{ op: ">", day: "2027-01-14" }]);
+		expect(
+			parseSearchQuery("due:-1d", { today: "2028-03-01" }).filters.due,
+		).toEqual([{ op: "=", day: "2028-02-29" }]);
+		for (const query of ["due:7d", "due:+1m", "due:-d", "due:yesterday"]) {
+			expect(parse(query).errors).toHaveLength(1);
+		}
+	});
+
+	test("estimate: takes a number bound or none", () => {
+		const parsed = parse("estimate:>=3 estimate:<8.5 estimate:2 estimate:None");
+		expect(parsed.filters.estimate).toEqual([
+			{ op: ">=", points: 3 },
+			{ op: "<", points: 8.5 },
+			{ op: "=", points: 2 },
+			"none",
+		]);
+		expect(parse("estimate:big estimate:>-1").errors).toEqual([
+			"estimate:big isn't a number of points. Write a number, optionally after <, <=, > or >=, like estimate:>=3, or estimate:none.",
+			"estimate:>-1 isn't a number of points. Write a number, optionally after <, <=, > or >=, like estimate:>=3, or estimate:none.",
+		]);
+	});
+
+	test("has: takes attachment or comment", () => {
+		expect(parse("has:attachment -has:Comment").filters.has).toEqual([
+			"attachment",
+		]);
+		expect(parse("has:attachment -has:Comment").exclude.has).toEqual([
+			"comment",
+		]);
+		expect(parse("has:link").errors).toEqual([
+			"has:link isn't one of has:attachment, has:comment.",
+		]);
+	});
+
+	test("is: takes blocked and blocking", () => {
+		expect(parse("is:blocked is:Blocking").filters.is).toEqual([
+			"blocked",
+			"blocking",
+		]);
+		expect(parse("is:done").errors).toEqual([
+			"is:done isn't one of is:open, is:overdue, is:blocked, is:blocking.",
+		]);
+	});
+
+	test("state-group: takes one of the five groups", () => {
+		expect(
+			parse("state-group:started State-Group:BACKLOG").filters["state-group"],
+		).toEqual(["started", "backlog"]);
+		expect(parse("state-group:done").errors).toEqual([
+			"state-group:done isn't one of state-group:backlog, state-group:unstarted, state-group:started, state-group:completed, state-group:cancelled.",
+		]);
+	});
+});
+
+describe("parseSearchQuery sort:", () => {
+	test("reads a field, a minus for descending, wherever it stands at the top", () => {
+		expect(parseSearchQuery("crash sort:-Priority type:bug").sort).toEqual({
+			field: "priority",
+			descending: true,
+		});
+		const parsed = parseSearchQuery("sort:due watcher:me");
+		expect(parsed.sort).toEqual({ field: "due", descending: false });
+		expect(parsed.where).toEqual({
+			kind: "filter",
+			filter: { key: "watcher", value: "me" },
+		});
+		expect(parseSearchQuery("type:bug").sort).toBeNull();
+	});
+
+	test("a sort alone has no filters and no text", () => {
+		const parsed = parseSearchQuery("sort:rank");
+		expect(parsed).toMatchObject({
+			text: "",
+			where: null,
+			sort: { field: "rank", descending: false },
+			errors: [],
+		});
+	});
+
+	test("the ticket's search", () => {
+		const parsed = parseSearchQuery("watcher:me due:<=+1w sort:-priority", {
+			today: "2026-12-06",
+		});
+		expect(parsed.where).toEqual({
+			kind: "and",
+			nodes: [
+				{ kind: "filter", filter: { key: "watcher", value: "me" } },
+				{
+					kind: "filter",
+					filter: { key: "due", value: { op: "<=", day: "2026-12-13" } },
+				},
+			],
+		});
+		expect(parsed.sort).toEqual({ field: "priority", descending: true });
+		expect(parsed.errors).toEqual([]);
+	});
+
+	test("reports an unknown field, two sorts, a sort in a group and a minus sort", () => {
+		expect(parseSearchQuery("sort:title").errors).toEqual([
+			"sort:title isn't one of sort:priority, sort:due, sort:created, sort:updated, sort:estimate, sort:rank. Put a minus before the field to sort the other way, like sort:-priority.",
+		]);
+		expect(parseSearchQuery("sort:due type:bug sort:-due").errors).toEqual([
+			"Sort by one field, like sort:-priority.",
+		]);
+		expect(parseSearchQuery("(type:bug sort:due)").errors).toEqual([
+			"Put sort: outside parentheses, like (type:bug OR type:story) sort:-priority. It orders the whole search.",
+		]);
+		expect(parseSearchQuery("-sort:due").errors).toEqual([
+			"Put the minus after sort:, like sort:-priority, to sort the other way.",
+		]);
+	});
+
+	test("a sort can't stand beside an OR", () => {
+		expect(parseSearchQuery("type:bug OR sort:due").errors).toEqual([
+			"Put OR between two filters or groups, like (type:bug priority:urgent) OR assignee:me. Words to search for apply to the whole search, so they can't take an OR.",
+		]);
 	});
 });
