@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseSearchQuery } from "../src/lib/search-query";
+import { parseSearchQuery, type SearchNode } from "../src/lib/search-query";
 
 describe("parseSearchQuery", () => {
 	test("splits filters from the text", () => {
@@ -106,5 +106,108 @@ describe("release filters", () => {
 		expect(parseSearchQuery("release:").errors).toEqual([
 			'Give release: a value, like release:"2.4".',
 		]);
+	});
+});
+
+describe("parseSearchQuery OR and groups", () => {
+	const bug: SearchNode = {
+		kind: "filter",
+		filter: { key: "type", value: "bug" },
+	};
+	const urgent: SearchNode = {
+		kind: "filter",
+		filter: { key: "priority", value: "urgent" },
+	};
+	const me: SearchNode = {
+		kind: "filter",
+		filter: { key: "assignee", value: "me" },
+	};
+
+	test("filters side by side are an and, a lone one is itself", () => {
+		expect(parseSearchQuery("type:bug").where).toEqual(bug);
+		expect(parseSearchQuery("type:bug priority:urgent").where).toEqual({
+			kind: "and",
+			nodes: [bug, urgent],
+		});
+		expect(parseSearchQuery("crash").where).toBeNull();
+	});
+
+	test("OR binds looser than side by side", () => {
+		const parsed = parseSearchQuery(
+			"crash type:bug priority:urgent OR assignee:me",
+		);
+		expect(parsed.where).toEqual({
+			kind: "or",
+			nodes: [{ kind: "and", nodes: [bug, urgent] }, me],
+		});
+		expect(parsed.text).toBe("crash");
+		expect(parsed.errors).toEqual([]);
+	});
+
+	test("parentheses group and nest, attached to words or standing alone", () => {
+		expect(
+			parseSearchQuery("type:bug (priority:urgent OR ( assignee:me ))").where,
+		).toEqual({
+			kind: "and",
+			nodes: [
+				bug,
+				{ kind: "or", nodes: [urgent, { kind: "and", nodes: [me] }] },
+			],
+		});
+	});
+
+	test("a minus before a group negates it, and its filters count as excluded", () => {
+		const parsed = parseSearchQuery(
+			"-(type:bug OR -assignee:me) priority:urgent",
+		);
+		expect(parsed.where).toEqual({
+			kind: "and",
+			nodes: [
+				{
+					kind: "not",
+					node: { kind: "or", nodes: [bug, { kind: "not", node: me }] },
+				},
+				urgent,
+			],
+		});
+		expect(parsed.exclude.type).toEqual(["bug"]);
+		expect(parsed.filters.assignee).toEqual(["me"]);
+		expect(parsed.filters.priority).toEqual(["urgent"]);
+	});
+
+	test("lowercase or and a search without filters stay text", () => {
+		expect(parseSearchQuery("type:bug or crash").text).toBe("or crash");
+		expect(parseSearchQuery("cats OR (dogs").text).toBe("cats OR (dogs");
+		expect(parseSearchQuery("cats OR (dogs").where).toBeNull();
+	});
+
+	test("reports unbalanced parentheses and a dangling OR, once each", () => {
+		expect(parseSearchQuery("(type:bug").errors).toEqual([
+			"Close every ( with a ), like (type:bug priority:urgent) OR assignee:me.",
+		]);
+		expect(parseSearchQuery("type:bug) priority:low)").errors).toEqual([
+			"A ) has no ( before it. Group filters like (type:bug priority:urgent) OR assignee:me.",
+		]);
+		for (const query of [
+			"type:bug OR",
+			"OR type:bug",
+			"type:bug OR OR assignee:me",
+			"crash OR type:bug",
+			"(OR type:bug)",
+		]) {
+			expect(parseSearchQuery(query).errors).toEqual([
+				"Put OR between two filters or groups, like (type:bug priority:urgent) OR assignee:me. Words to search for apply to the whole search, so they can't take an OR.",
+			]);
+		}
+	});
+
+	test("an OR next to a mistyped filter reports only the filter", () => {
+		expect(parseSearchQuery("type:x OR assignee:me").errors).toEqual([
+			"type:x isn't one of type:task, type:bug, type:story, type:epic.",
+		]);
+	});
+
+	test("a quoted value keeps its parenthesis", () => {
+		expect(parseSearchQuery('(label:"a)")').filters.label).toEqual(["a)"]);
 	});
 });
