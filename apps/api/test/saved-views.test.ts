@@ -90,6 +90,24 @@ beforeAll(async () => {
 });
 
 describe("saved views", () => {
+	test("a view keeps custom field filters, groupings, sorts and columns", async () => {
+		const search = {
+			view: "list",
+			sort: "-field:f-tier",
+			group: "field:f-owner",
+			fields: { "f-tier": ["o-gold", "none"], "f-signed": ["checked"] },
+			columns: ["f-tier", "f-owner"],
+		};
+		const saved = await member.client.savedViews.create({
+			projectId: PROJECT,
+			name: "Gold customers",
+			shared: false,
+			search,
+		});
+		expect(saved.search).toEqual(search);
+		await member.client.savedViews.delete({ id: saved.id });
+	});
+
 	test("a personal view keeps its search and shows only for its creator", async () => {
 		const search = {
 			view: "list",

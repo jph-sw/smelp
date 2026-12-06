@@ -28,6 +28,17 @@ const Search = v.object({
 	view: v.optional(Param),
 	sort: v.optional(Param),
 	group: v.optional(Param),
+	// Custom field filters, by field id, and the custom field columns shown.
+	fields: v.optional(
+		v.pipe(
+			v.record(Param, ParamList),
+			v.check(
+				(fields) => Object.keys(fields).length <= 100,
+				"Filter by at most 100 fields.",
+			),
+		),
+	),
+	columns: v.optional(ParamList),
 });
 type Search = v.InferOutput<typeof Search>;
 

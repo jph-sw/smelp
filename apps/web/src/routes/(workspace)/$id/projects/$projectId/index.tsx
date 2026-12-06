@@ -29,14 +29,17 @@ import {
 	matchesFilters,
 	parseBoardSearch,
 	rememberBoardSearch,
+	withKnownFields,
 } from "#/lib/board-filters";
 import {
 	groupChange,
+	groupedFieldId,
 	groupKeyOf,
 	type IssueGroup,
 	issueGroups,
 } from "#/lib/board-grouping";
 import { useCollapsedStates } from "#/lib/collapsed-states";
+import { customFieldsQueryOptions } from "#/lib/data/custom-field";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { issuesQueryOptions } from "#/lib/data/issue";
 import { labelsQueryOptions } from "#/lib/data/label";
@@ -49,6 +52,7 @@ import {
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
 import { isOverdue, localDay } from "#/lib/due-date";
+import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
 import { type Columns, columnsOf, moveCard, placementIn } from "#/lib/rank";
 
 export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
@@ -62,6 +66,7 @@ export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
 			queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
+			queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
 		]);
 	},
 });
@@ -73,7 +78,27 @@ function RouteComponent() {
 	);
 	usePageTitle(project.name);
 	const search = Route.useSearch();
-	const { view, sort, group: groupBy, ...urlFilters } = search;
+	const { data: fields } = useSuspenseQuery(
+		customFieldsQueryOptions({ projectId }),
+	);
+	const fieldIds = fields.map((field) => field.id);
+	// A deleted field's filter, grouping, sort or column is dropped, not applied.
+	const isKnownField = (id: string | null) =>
+		id === null || fieldIds.includes(id);
+	const {
+		view,
+		sort: urlSort,
+		group: urlGroup,
+		columns: urlColumns,
+		...urlFilters
+	} = search;
+	const groupBy =
+		urlGroup && isKnownField(groupedFieldId(urlGroup)) ? urlGroup : undefined;
+	const sort =
+		urlSort && isKnownField(sortedFieldId(parseListSort(urlSort).column))
+			? urlSort
+			: undefined;
+	const fieldColumns = urlColumns?.filter((id) => fieldIds.includes(id));
 	const navigate = Route.useNavigate();
 
 	useEffect(() => {
@@ -93,7 +118,7 @@ function RouteComponent() {
 	const currentCycleId =
 		cycles.find((cycle) => cycle.status === "current")?.id ?? null;
 	const filters = effectiveBoardFilters(
-		urlFilters,
+		withKnownFields(urlFilters, fieldIds),
 		project.boardOpensOnCurrentCycle === 1,
 		currentCycleId !== null,
 	);
@@ -130,7 +155,12 @@ function RouteComponent() {
 	// Grouped, each group is a swimlane of state columns, and each of its
 	// columns is a drop target of its own: a cell. Ungrouped, a cell is a state.
 	const groups: IssueGroup[] | null = groupBy
-		? issueGroups(visibleIssues, groupBy, { members, modules, issues })
+		? issueGroups(visibleIssues, groupBy, {
+				members,
+				modules,
+				issues,
+				fields,
+			})
 		: null;
 	const cellId = (group: IssueGroup | null, stateId: string) =>
 		group ? `${group.key}:${stateId}` : stateId;
@@ -306,7 +336,13 @@ function RouteComponent() {
 				filters={filters}
 				onChange={(next) =>
 					navigate({
-						search: { ...next, view, sort, group: groupBy },
+						search: {
+							...next,
+							view,
+							sort,
+							group: groupBy,
+							columns: fieldColumns,
+						},
 						replace: true,
 					})
 				}
@@ -323,6 +359,7 @@ function RouteComponent() {
 				modules={modules}
 				cycles={cycles}
 				labels={labels}
+				fields={fields}
 				shownCount={shownCount}
 				opensOnCurrentCycle={project.boardOpensOnCurrentCycle === 1}
 				totalCount={issues.length}
@@ -421,6 +458,18 @@ function RouteComponent() {
 						selection={
 							canWrite ? { selected: picked, onChange: setPicked } : undefined
 						}
+						customFields={{
+							fields,
+							shown: fieldColumns ?? [],
+							onShownChange: (next) =>
+								navigate({
+									search: {
+										...search,
+										columns: next.length > 0 ? next : undefined,
+									},
+									replace: true,
+								}),
+						}}
 					/>
 					{canWrite && selectedIds.length > 0 && (
 						<BulkActionBar

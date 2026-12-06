@@ -10,6 +10,7 @@ import {
 	recallBoardSearch,
 	rememberBoardSearch,
 	UNASSIGNED,
+	withKnownFields,
 } from "./board-filters";
 import type { IssuePriority } from "./issue-priorities";
 import type { IssueType } from "./issue-types";
@@ -412,5 +413,82 @@ describe("remembered board search", () => {
 		globalThis.sessionStorage = undefined as unknown as Storage;
 		expect(() => rememberBoardSearch("ABC", { type: "bug" })).not.toThrow();
 		expect(recalled("ABC")).toEqual({});
+	});
+});
+
+describe("custom field filters", () => {
+	const withValues = (
+		id: string,
+		customFields: Record<string, string | string[] | boolean>,
+	) => ({ ...issue(id), customFields });
+	const items = [
+		withValues("F-1", { tier: "gold", tags: ["web", "ios"], signed: true }),
+		withValues("F-2", { tier: "silver", tags: ["ios"], signed: false }),
+		withValues("F-3", { owner: "u-ana" }),
+	];
+
+	test("a select or person field matches any of the picked values, or none", () => {
+		expect(shown({ fields: { tier: ["gold"] } }, items)).toEqual(["F-1"]);
+		expect(shown({ fields: { tier: ["gold", "none"] } }, items)).toEqual([
+			"F-1",
+			"F-3",
+		]);
+		expect(shown({ fields: { owner: ["u-ana"] } }, items)).toEqual(["F-3"]);
+	});
+
+	test("a multi select matches an item holding any picked option", () => {
+		expect(shown({ fields: { tags: ["ios"] } }, items)).toEqual(["F-1", "F-2"]);
+		expect(shown({ fields: { tags: ["web"] } }, items)).toEqual(["F-1"]);
+	});
+
+	test("an unchecked box matches an item that never set it", () => {
+		expect(shown({ fields: { signed: ["checked"] } }, items)).toEqual(["F-1"]);
+		expect(shown({ fields: { signed: ["unchecked"] } }, items)).toEqual([
+			"F-2",
+			"F-3",
+		]);
+	});
+
+	test("different fields all apply, and count as filtered", () => {
+		expect(
+			shown({ fields: { tier: ["gold", "silver"], tags: ["web"] } }, items),
+		).toEqual(["F-1"]);
+		expect(isFiltered(parseBoardFilters({ fields: { tier: ["gold"] } }))).toBe(
+			true,
+		);
+	});
+
+	test("parsing drops empty or malformed field filters", () => {
+		expect(parseBoardFilters({ fields: { tier: [] } }).fields).toBeUndefined();
+		expect(parseBoardFilters({ fields: ["tier"] }).fields).toBeUndefined();
+		expect(parseBoardFilters({ fields: { tier: "gold" } }).fields).toEqual({
+			tier: ["gold"],
+		});
+	});
+
+	test("filters on fields the project no longer has are dropped", () => {
+		const filters = parseBoardFilters({
+			fields: { tier: ["gold"], gone: ["x"] },
+		});
+		expect(withKnownFields(filters, ["tier"]).fields).toEqual({
+			tier: ["gold"],
+		});
+		expect(withKnownFields(filters, []).fields).toBeUndefined();
+	});
+
+	test("the board's URL keeps field filters and list columns for saved views", () => {
+		expect(
+			parseBoardSearch({
+				fields: { tier: ["gold"] },
+				columns: ["tier", "owner"],
+				group: "field:tier",
+				sort: "-field:owner",
+			}),
+		).toMatchObject({
+			fields: { tier: ["gold"] },
+			columns: ["tier", "owner"],
+			group: "field:tier",
+			sort: "-field:owner",
+		});
 	});
 });

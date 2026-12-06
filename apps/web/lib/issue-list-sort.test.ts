@@ -210,3 +210,71 @@ describe("isListSort", () => {
 		}
 	});
 });
+
+describe("sorting by a custom field", () => {
+	const fields = [
+		{ id: "score", type: "number", options: [] },
+		{
+			id: "tier",
+			type: "select",
+			options: [{ id: "o-gold" }, { id: "o-silver" }],
+		},
+		{ id: "owner", type: "person", options: [] },
+		{ id: "launch", type: "date", options: [] },
+		{ id: "signed", type: "checkbox", options: [] },
+	];
+	const withValues = (
+		id: string,
+		customFields: Record<string, string | number | boolean>,
+		rank = "a0",
+	) => ({ ...issue(id, { rank }), customFields });
+	const items = [
+		withValues(
+			"WEB-1",
+			{
+				score: 10,
+				tier: "o-silver",
+				owner: "u-cleo",
+				launch: "2026-12-01",
+				signed: true,
+			},
+			"a1",
+		),
+		withValues("WEB-2", {}, "a2"),
+		withValues(
+			"WEB-3",
+			{
+				score: 2,
+				tier: "o-gold",
+				owner: "u-ana",
+				launch: "2026-01-15",
+				signed: false,
+			},
+			"a3",
+		),
+	];
+	const order = (sort: ListSort) =>
+		sortIssues(items, sort, { ...context, fields }).map((item) => item.id);
+
+	test("orders by the field's kind of value, unset last either way", () => {
+		expect(order("field:score")).toEqual(["WEB-3", "WEB-1", "WEB-2"]);
+		expect(order("-field:score")).toEqual(["WEB-1", "WEB-3", "WEB-2"]);
+		expect(order("field:tier")).toEqual(["WEB-3", "WEB-1", "WEB-2"]);
+		expect(order("field:owner")).toEqual(["WEB-3", "WEB-1", "WEB-2"]);
+		expect(order("field:launch")).toEqual(["WEB-3", "WEB-1", "WEB-2"]);
+		expect(order("field:signed")).toEqual(["WEB-3", "WEB-1", "WEB-2"]);
+	});
+
+	test("a field column sorts and parses like a built-in one", () => {
+		expect(isListSort("field:score")).toBe(true);
+		expect(isListSort("-field:score")).toBe(true);
+		expect(isListSort("field:")).toBe(false);
+		expect(nextListSort(undefined, "field:score")).toBe("field:score");
+		expect(nextListSort("field:score", "field:score")).toBe("-field:score");
+		expect(listSortAria("-field:score", "field:score")).toBe("descending");
+	});
+
+	test("a field the project no longer has keeps the backlog order", () => {
+		expect(order("field:gone")).toEqual(["WEB-1", "WEB-2", "WEB-3"]);
+	});
+});

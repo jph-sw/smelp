@@ -11,6 +11,8 @@ import {
 	resolveViewer,
 	type Viewer,
 } from "../lib/access";
+import { fieldConditions, fieldMatchError } from "../lib/custom-field-search";
+import { customFieldValuesOfIssues } from "../lib/custom-field-values";
 import { Day } from "../lib/day";
 import { movedIssueIds } from "../lib/issue-redirect";
 import { labelIdsByIssue } from "../lib/labels";
@@ -73,10 +75,11 @@ export const findIssues = base
 			id,
 		}));
 		const ids = page.items.map(({ id }) => id);
-		const [labelIds, blockers, subItems] = await Promise.all([
+		const [labelIds, blockers, subItems, customFields] = await Promise.all([
 			labelIdsByIssue(ids),
 			openBlockersByIssue(ids, viewer),
 			subItemProgressByIssue(ids),
+			customFieldValuesOfIssues(ids),
 		]);
 
 		return {
@@ -85,6 +88,7 @@ export const findIssues = base
 				labelIds: labelIds.get(issue.id) ?? [],
 				blockedBy: blockers.get(issue.id) ?? [],
 				subItems: subItems.get(issue.id) ?? null,
+				customFields: customFields.get(issue.id) ?? {},
 			})),
 			next: page.next,
 		};
@@ -590,6 +594,12 @@ function filterConditions(
 			sql`issue.dueDate IS NOT NULL AND issue.dueDate < ${today} AND NOT ${FINISHED}`,
 		);
 	}
+	conditions.push(
+		...fieldConditions(filters.field, {
+			userId,
+			personIds: (name) => membersNamed(workspaceSpaceId, name),
+		}),
+	);
 	return conditions;
 }
 
@@ -649,6 +659,12 @@ async function unknownNames(
 				WHERE ${readable} AND lower(project.id) = lower(${key})`))
 				? null
 				: `No project here has the key “${key}”.`,
+		),
+		...filters.field.map((match) =>
+			fieldMatchError(match, {
+				readable,
+				personExists: (name) => exists(membersNamed(workspaceSpaceId, name)),
+			}),
 		),
 	];
 	return (await Promise.all(checks)).filter(

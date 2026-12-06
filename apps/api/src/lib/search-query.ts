@@ -3,6 +3,9 @@ import { DEFAULTS, type IssuePriority, type IssueType } from "@smelp/db";
 export const SEARCH_FLAGS = ["open", "overdue"] as const;
 type SearchFlag = (typeof SEARCH_FLAGS)[number];
 
+/** A custom field's value, like field:Customer=Acme. */
+export type FieldMatch = { name: string; value: string };
+
 /** A bound on a whole UTC day, like created:>=2026-11-01. */
 export type DateBound = { op: "<" | "<=" | "=" | ">=" | ">"; day: string };
 
@@ -18,6 +21,7 @@ export type SearchFilters = {
 	created: DateBound[];
 	updated: DateBound[];
 	is: SearchFlag[];
+	field: FieldMatch[];
 };
 
 export type ParsedSearch = {
@@ -40,6 +44,7 @@ const KEYS = [
 	"created",
 	"updated",
 	"is",
+	"field",
 ] as const;
 type Key = (typeof KEYS)[number];
 
@@ -55,6 +60,7 @@ const EXAMPLES: Record<Key, string> = {
 	created: "created:>=2026-11-01",
 	updated: "updated:<2026-11-01",
 	is: "is:overdue",
+	field: "field:Customer=Acme",
 };
 
 const isKey = (value: string): value is Key => KEYS.includes(value as Key);
@@ -74,11 +80,26 @@ const emptyFilters = (): SearchFilters => ({
 	created: [],
 	updated: [],
 	is: [],
+	field: [],
 });
 
 // A word runs to the next space outside quotes, so state:"In Progress" is one.
 const WORDS = /(?:[^\s"]+|"[^"]*"?)+/g;
 const DATE_BOUND = /^(<=|>=|<|>|=)?(\d{4}-\d{2}-\d{2})$/;
+
+const unquote = (value: string) => value.replace(/^"|"$/g, "").trim();
+
+// The name runs to the first = outside quotes, so either side may be quoted:
+// field:"Customer tier"=Gold, field:Customer="Acme Corp".
+function fieldMatch(raw: string): FieldMatch | null {
+	const quotedName = raw.match(/^"([^"]*)"=(.*)$/);
+	const [name, value] = quotedName
+		? [quotedName[1] ?? "", quotedName[2] ?? ""]
+		: [raw.slice(0, raw.indexOf("=")), raw.slice(raw.indexOf("=") + 1)];
+	if (!quotedName && !raw.includes("=")) return null;
+	const match = { name: name.trim(), value: unquote(value) };
+	return match.name && match.value ? match : null;
+}
 
 function dateBound(value: string): DateBound | null {
 	const found = value.match(DATE_BOUND);
@@ -95,7 +116,9 @@ function dateBound(value: string): DateBound | null {
  * Splits `key:value` filters out of a search. Words with any other prefix stay
  * in the text. A value may be quoted to hold spaces. The same key twice
  * matches either value, like the board's filters, except dates, whose bounds
- * all apply so they can make a range; different keys all apply. A minus right
+ * all apply so they can make a range; different keys all apply. field: works
+ * per field: the same field twice matches either value, and different fields
+ * all apply. A minus right
  * before a key, like -label:bug, leaves out what the filter matches. A minus
  * before anything else, like -bug, stays text.
  */
@@ -117,10 +140,18 @@ export function parseSearchQuery(query: string): ParsedSearch {
 		}
 		tokens += 1;
 		const into = negated ? exclude : filters;
-		const value = token
-			.slice(colon + 1)
-			.replace(/^"|"$/g, "")
-			.trim();
+		if (key === "field") {
+			const match = fieldMatch(token.slice(colon + 1).trim());
+			if (match) {
+				into.field.push(match);
+			} else {
+				errors.push(
+					`Write field: as a field's name, = and a value, like ${EXAMPLES.field}, quoting a name or value with spaces, like field:"Customer tier"=Gold.`,
+				);
+			}
+			continue;
+		}
+		const value = unquote(token.slice(colon + 1));
 		if (value === "") {
 			errors.push(`Give ${key}: a value, like ${EXAMPLES[key]}.`);
 			continue;
