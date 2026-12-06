@@ -2,6 +2,7 @@ import {
 	Delete02Icon,
 	Edit02Icon,
 	LockIcon,
+	Mail01Icon,
 	MoreHorizontal,
 	Search01Icon,
 	Share01Icon,
@@ -20,6 +21,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from "#/components/ui/sidebar";
+import { instanceStatusQueryOptions } from "#/lib/data/instance";
 import {
 	type SavedSearch,
 	savedSearchesQueryOptions,
@@ -27,6 +29,7 @@ import {
 } from "#/lib/data/saved-search";
 import { useWorkspaceAccess } from "#/lib/workspace-viewer";
 import { RenameSavedSearchDialog } from "../saved-search/saved-search-dialog";
+import { SubscribeDialog } from "../saved-search/subscribe-dialog";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -48,13 +51,16 @@ function SavedSearchItem({
 	workspaceId,
 	search,
 	canShare,
+	canSubscribe,
 	isActive,
 }: {
 	workspaceId: string;
 	search: SavedSearch;
 	canShare: boolean;
+	canSubscribe: boolean;
 	isActive: boolean;
 }) {
+	const [subscribing, setSubscribing] = useState(false);
 	const [renaming, setRenaming] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	const { update, remove } = useSavedSearchMutations(workspaceId);
@@ -80,32 +86,52 @@ function SavedSearchItem({
 					{search.name}
 				</span>
 			</SidebarMenuButton>
+			{(search.canEdit || canSubscribe) && (
+				<DropdownMenu>
+					<DropdownMenuTrigger render={<SidebarMenuAction showOnHover />}>
+						<HugeiconsIcon icon={MoreHorizontal} />
+						<span className="sr-only">{`More for ${search.name}`}</span>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent>
+						{canSubscribe && (
+							<DropdownMenuItem onSelect={() => setSubscribing(true)}>
+								<HugeiconsIcon icon={Mail01Icon} />
+								{search.subscription ? "Subscription" : "Subscribe"}
+							</DropdownMenuItem>
+						)}
+						{search.canEdit && (
+							<>
+								<DropdownMenuItem onSelect={() => setRenaming(true)}>
+									<HugeiconsIcon icon={Edit02Icon} /> Rename
+								</DropdownMenuItem>
+								{(shared || canShare) && (
+									<DropdownMenuItem
+										onSelect={() =>
+											update.mutate({ id: search.id, shared: !shared })
+										}
+									>
+										<HugeiconsIcon icon={shared ? LockIcon : Share01Icon} />
+										{shared ? "Stop sharing" : "Share with workspace"}
+									</DropdownMenuItem>
+								)}
+								<DropdownMenuItem onSelect={() => setDeleting(true)}>
+									<HugeiconsIcon icon={Delete02Icon} /> Delete
+								</DropdownMenuItem>
+							</>
+						)}
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
+			{canSubscribe && (
+				<SubscribeDialog
+					workspaceId={workspaceId}
+					search={search}
+					open={subscribing}
+					onOpenChange={setSubscribing}
+				/>
+			)}
 			{search.canEdit && (
 				<>
-					<DropdownMenu>
-						<DropdownMenuTrigger render={<SidebarMenuAction showOnHover />}>
-							<HugeiconsIcon icon={MoreHorizontal} />
-							<span className="sr-only">{`More for ${search.name}`}</span>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent>
-							<DropdownMenuItem onSelect={() => setRenaming(true)}>
-								<HugeiconsIcon icon={Edit02Icon} /> Rename
-							</DropdownMenuItem>
-							{(shared || canShare) && (
-								<DropdownMenuItem
-									onSelect={() =>
-										update.mutate({ id: search.id, shared: !shared })
-									}
-								>
-									<HugeiconsIcon icon={shared ? LockIcon : Share01Icon} />
-									{shared ? "Stop sharing" : "Share with workspace"}
-								</DropdownMenuItem>
-							)}
-							<DropdownMenuItem onSelect={() => setDeleting(true)}>
-								<HugeiconsIcon icon={Delete02Icon} /> Delete
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
 					<RenameSavedSearchDialog
 						workspaceId={workspaceId}
 						search={search}
@@ -154,6 +180,7 @@ export function NavSavedSearches({ workspaceId }: { workspaceId: string }) {
 		...savedSearchesQueryOptions({ workspaceId }),
 		enabled: viewer.mode !== "public",
 	});
+	const { data: status } = useQuery(instanceStatusQueryOptions);
 	const location = useLocation();
 	if (searches.length === 0) return null;
 
@@ -176,6 +203,7 @@ export function NavSavedSearches({ workspaceId }: { workspaceId: string }) {
 							workspaceId={workspaceId}
 							search={search}
 							canShare={canWrite}
+							canSubscribe={status?.emailEnabled === true}
 							isActive={search.id === activeId}
 						/>
 					))}

@@ -24,7 +24,7 @@ const FREQUENCIES: { label: string; value: Frequency }[] = [
 	{ label: "Weekly digest", value: "weekly" },
 ];
 
-const WEEKDAYS = [
+export const WEEKDAYS = [
 	"Sunday",
 	"Monday",
 	"Tuesday",
@@ -34,15 +34,15 @@ const WEEKDAYS = [
 	"Saturday",
 ].map((label, day) => ({ label, value: String(day) }));
 
-const HOURS = Array.from({ length: 24 }, (_, hour) => ({
+export const HOURS = Array.from({ length: 24 }, (_, hour) => ({
 	label: `${String(hour).padStart(2, "0")}:00`,
 	value: String(hour),
 }));
 
-const browserTimeZone = () =>
+export const browserTimeZone = () =>
 	Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-function Choice({
+export function Choice({
 	label,
 	items,
 	value,

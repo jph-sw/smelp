@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { renderApp } from "#/test/app";
+import { type RpcHandler, renderApp } from "#/test/app";
 import { cleanup, screen, waitFor, within } from "#/test/dom";
 import { workspaceApi } from "./workspace-api";
 
@@ -37,9 +37,10 @@ type Saved = {
 	createdAt: number;
 	updatedAt: number;
 	canEdit: boolean;
+	subscription: Record<string, unknown> | null;
 };
 
-function serve(saved: Saved[] = []) {
+function serve(saved: Saved[] = [], extra: Record<string, RpcHandler> = {}) {
 	api = workspaceApi(
 		{ items: [] },
 		{
@@ -62,11 +63,13 @@ function serve(saved: Saved[] = []) {
 					createdAt: 0,
 					updatedAt: 0,
 					canEdit: true,
+					subscription: null,
 					...fields,
 				};
 				saved.push(created);
 				return created;
 			},
+			...extra,
 		},
 	);
 }
@@ -133,6 +136,7 @@ describe("workspace search page", () => {
 				createdAt: 0,
 				updatedAt: 0,
 				canEdit: false,
+				subscription: null,
 			},
 		]);
 		const { user, router } = await renderApp("/team/search");
@@ -148,5 +152,96 @@ describe("workspace search page", () => {
 			screen.getByRole<HTMLInputElement>("searchbox", { name: "Search query" })
 				.value,
 		).toBe("crash is:open");
+	});
+
+	describe("subscribing", () => {
+		const shared: Saved = {
+			id: "s-3",
+			workspaceId: "team",
+			userId: "someone-else",
+			name: "Team crashes",
+			query: "crash is:open",
+			shared: 1,
+			createdAt: 0,
+			updatedAt: 0,
+			canEdit: false,
+			subscription: null,
+		};
+		const emailOn = {
+			"instance/status": () => ({
+				needsSetup: false,
+				signupOpen: false,
+				publicAccess: false,
+				emailEnabled: true,
+				secureCookies: false,
+			}),
+		};
+
+		test("subscribes to someone else's shared search from its results page", async () => {
+			const saved = [{ ...shared }];
+			serve(saved, {
+				...emailOn,
+				"savedSearches/subscribe": (input) => {
+					const { id: _, ...subscription } = input as Record<string, unknown>;
+					saved[0] = { ...shared, subscription };
+					return subscription;
+				},
+			});
+			const { user } = await renderApp("/team/search?q=crash%20is%3Aopen");
+
+			await user.click(
+				await screen.findByRole("button", { name: "Subscribe" }),
+			);
+			const dialog = screen.getByRole("dialog", {
+				name: 'Subscribe to "Team crashes"',
+			});
+			await user.click(
+				within(dialog).getByRole("switch", {
+					name: "Only when there are results",
+				}),
+			);
+			await user.click(
+				within(dialog).getByRole("button", { name: "Subscribe" }),
+			);
+			await waitFor(() =>
+				expect(api.inputsTo("savedSearches/subscribe")).toEqual([
+					expect.objectContaining({
+						id: "s-3",
+						frequency: "weekly",
+						weekday: 1,
+						hour: 9,
+						onlyWithResults: true,
+						timeZone: expect.any(String),
+					}),
+				]),
+			);
+			expect(
+				await screen.findByRole("button", { name: "Subscribed" }),
+			).toBeTruthy();
+		});
+
+		test("the sidebar menu offers Subscribe on a search the viewer can't edit", async () => {
+			serve([{ ...shared }], emailOn);
+			const { user } = await renderApp("/team/search");
+			await user.click(
+				await screen.findByRole("button", { name: "More for Team crashes" }),
+			);
+			const menu = await screen.findByRole("menu");
+			expect(
+				within(menu)
+					.getAllByRole("menuitem")
+					.map((item) => item.textContent),
+			).toEqual(["Subscribe"]);
+		});
+
+		test("there's no Subscribe control when the install can't send email", async () => {
+			serve([{ ...shared }]);
+			await renderApp("/team/search?q=crash%20is%3Aopen");
+			await screen.findByText("2 work items");
+			expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
+			expect(
+				screen.queryByRole("button", { name: "More for Team crashes" }),
+			).toBeNull();
+		});
 	});
 });
