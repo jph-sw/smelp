@@ -26,6 +26,7 @@ import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password.
 import { Route as VerifyEmailTokenRouteImport } from './routes/verify-email.$token'
 import { Route as workspaceIdIndexRouteImport } from './routes/(workspace)/$id/index'
 import { Route as workspaceIdProjectsRouteRouteImport } from './routes/(workspace)/$id/projects/route'
+import { Route as workspaceIdSearchRouteImport } from './routes/(workspace)/$id/search'
 import { Route as workspaceIdBrowseIssueIdRouteImport } from './routes/(workspace)/$id/browse.$issueId'
 import { Route as workspaceIdProjectsIndexRouteImport } from './routes/(workspace)/$id/projects/index'
 import { Route as workspaceIdSettingsWorkspaceRouteRouteImport } from './routes/(workspace)/$id/settings/workspace/route'
@@ -140,6 +141,11 @@ const workspaceIdProjectsRouteRoute =
     path: '/projects',
     getParentRoute: () => workspaceIdRouteRoute,
   } as any)
+const workspaceIdSearchRoute = workspaceIdSearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => workspaceIdRouteRoute,
+} as any)
 const workspaceIdBrowseIssueIdRoute =
   workspaceIdBrowseIssueIdRouteImport.update({
     id: '/browse/$issueId',
@@ -319,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/verify-email/$token': typeof VerifyEmailTokenRoute
   '/ceo/': typeof CeoIndexRoute
   '/$id/projects': typeof workspaceIdProjectsRouteRouteWithChildren
+  '/$id/search': typeof workspaceIdSearchRoute
   '/$id/': typeof workspaceIdIndexRoute
   '/$id/settings/workspace': typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
@@ -361,6 +368,7 @@ export interface FileRoutesByTo {
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/verify-email/$token': typeof VerifyEmailTokenRoute
   '/ceo': typeof CeoIndexRoute
+  '/$id/search': typeof workspaceIdSearchRoute
   '/$id': typeof workspaceIdIndexRoute
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
   '/$id/projects': typeof workspaceIdProjectsIndexRoute
@@ -406,6 +414,7 @@ export interface FileRoutesById {
   '/verify-email/$token': typeof VerifyEmailTokenRoute
   '/ceo/': typeof CeoIndexRoute
   '/(workspace)/$id/projects': typeof workspaceIdProjectsRouteRouteWithChildren
+  '/(workspace)/$id/search': typeof workspaceIdSearchRoute
   '/(workspace)/$id/': typeof workspaceIdIndexRoute
   '/(workspace)/$id/settings/workspace': typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   '/(workspace)/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
@@ -453,6 +462,7 @@ export interface FileRouteTypes {
     | '/verify-email/$token'
     | '/ceo/'
     | '/$id/projects'
+    | '/$id/search'
     | '/$id/'
     | '/$id/settings/workspace'
     | '/$id/browse/$issueId'
@@ -495,6 +505,7 @@ export interface FileRouteTypes {
     | '/reset-password/$token'
     | '/verify-email/$token'
     | '/ceo'
+    | '/$id/search'
     | '/$id'
     | '/$id/browse/$issueId'
     | '/$id/projects'
@@ -539,6 +550,7 @@ export interface FileRouteTypes {
     | '/verify-email/$token'
     | '/ceo/'
     | '/(workspace)/$id/projects'
+    | '/(workspace)/$id/search'
     | '/(workspace)/$id/'
     | '/(workspace)/$id/settings/workspace'
     | '/(workspace)/$id/browse/$issueId'
@@ -702,6 +714,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/$id/projects'
       preLoaderRoute: typeof workspaceIdProjectsRouteRouteImport
+      parentRoute: typeof workspaceIdRouteRoute
+    }
+    '/(workspace)/$id/search': {
+      id: '/(workspace)/$id/search'
+      path: '/search'
+      fullPath: '/$id/search'
+      preLoaderRoute: typeof workspaceIdSearchRouteImport
       parentRoute: typeof workspaceIdRouteRoute
     }
     '/(workspace)/$id/browse/$issueId': {
@@ -1005,6 +1024,7 @@ const workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren =
 
 interface workspaceIdRouteRouteChildren {
   workspaceIdProjectsRouteRoute: typeof workspaceIdProjectsRouteRouteWithChildren
+  workspaceIdSearchRoute: typeof workspaceIdSearchRoute
   workspaceIdIndexRoute: typeof workspaceIdIndexRoute
   workspaceIdSettingsWorkspaceRouteRoute: typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   workspaceIdBrowseIssueIdRoute: typeof workspaceIdBrowseIssueIdRoute
@@ -1013,6 +1033,7 @@ interface workspaceIdRouteRouteChildren {
 
 const workspaceIdRouteRouteChildren: workspaceIdRouteRouteChildren = {
   workspaceIdProjectsRouteRoute: workspaceIdProjectsRouteRouteWithChildren,
+  workspaceIdSearchRoute: workspaceIdSearchRoute,
   workspaceIdIndexRoute: workspaceIdIndexRoute,
   workspaceIdSettingsWorkspaceRouteRoute:
     workspaceIdSettingsWorkspaceRouteRouteWithChildren,

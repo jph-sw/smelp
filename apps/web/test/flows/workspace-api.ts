@@ -66,6 +66,8 @@ const empty = [
 	"labels/find",
 	"customFields/find",
 	"releases/find",
+	"savedViews/find",
+	"savedSearches/find",
 ];
 
 // `issues` is read on every call, so a handler can replace its items.

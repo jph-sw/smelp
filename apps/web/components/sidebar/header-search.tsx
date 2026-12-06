@@ -2,7 +2,7 @@ import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ORPCError } from "@orpc/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	Autocomplete,
 	AutocompleteContent,
@@ -17,6 +17,7 @@ import {
 import { useShortcut, useShortcutHint } from "@ui-sdk/react/shortcuts";
 import { useRef, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
+import { Button } from "#/components/ui/button";
 import { useDebounce } from "#/hooks/use-debounce";
 import {
 	recentIssuesQueryOptions,
@@ -100,7 +101,16 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 	const [recentIds, setRecentIds] = useState<string[]>([]);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const highlighted = useRef<string | null>(null);
+	const navigate = useNavigate();
 	const focusSearch = () => inputRef.current?.focus();
+	// The full results page, which can also save the search.
+	const openResults = () => {
+		const q = text.trim();
+		setText("");
+		setOpen(false);
+		inputRef.current?.blur();
+		navigate({ to: "/$id/search", params: { id: workspaceId }, search: { q } });
+	};
 	useShortcut("/", focusSearch, { description: "Search work items" });
 	// On layouts like German QWERTZ "/" is Shift+7, and ui-sdk only matches "/"
 	// without Shift. US Shift+/ reports "?", so this doesn't fire there.
@@ -190,6 +200,17 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 					aria-keyshortcuts={hint.ariaKeyshortcuts}
 					placeholder="Search work items"
 					className="peer h-8 w-full ps-8 text-sm md:pe-8"
+					onKeyDown={(event) => {
+						// Enter with no result picked opens every result.
+						if (
+							event.key === "Enter" &&
+							highlighted.current === null &&
+							text.trim().length >= 2
+						) {
+							event.preventDefault();
+							openResults();
+						}
+					}}
 				/>
 				{text === "" && (
 					<kbd
@@ -272,6 +293,19 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 							/>
 						))}
 					</AutocompleteList>
+					{!tooShort && (
+						<div className="border-t p-1">
+							<Button
+								variant="ghost"
+								size="sm"
+								className="w-full justify-start text-xs"
+								onClick={openResults}
+							>
+								<HugeiconsIcon icon={Search01Icon} aria-hidden />
+								All results for “{query}”
+							</Button>
+						</div>
+					)}
 				</AutocompleteContent>
 			</Autocomplete>
 		</search>

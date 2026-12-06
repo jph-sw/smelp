@@ -16,6 +16,7 @@ import { useWorkspaceViewer } from "#/lib/workspace-viewer";
 import { openCreateIssueDialog } from "../issue/create-issue-dialog-store";
 import { Button } from "../ui/button";
 import { NavProjects } from "./nav-projects";
+import { NavSavedSearches } from "./nav-saved-searches";
 import { NavWorkspaces } from "./nav-workspaces";
 
 export function AppSidebar({
@@ -125,6 +126,7 @@ export function AppSidebar({
 					</SidebarGroupContent>
 				</SidebarGroup>
 				<NavWorkspaces workspace={workspace} />
+				<NavSavedSearches workspaceId={workspace.id} />
 				<NavProjects
 					workspace={workspace}
 					projects={myProjects}
