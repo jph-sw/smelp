@@ -400,3 +400,82 @@ export async function emitCustomFieldChanges(
 		});
 	}
 }
+
+/**
+ * A value as people read it: an option's name for a select, option names for
+ * a multi select, the person's display name, and the stored value otherwise.
+ */
+export type ReadableCustomFieldValue = string | number | boolean | string[];
+
+/** Every field of a project by name, null where an item has no value. */
+export type ReadableCustomFields = Record<
+	string,
+	ReadableCustomFieldValue | null
+>;
+
+function readableValue(
+	field: ParsedCustomField,
+	value: CustomFieldValue | undefined,
+	names: ReadonlyMap<string, string>,
+): ReadableCustomFieldValue | null {
+	if (value === undefined) return null;
+	const optionName = (id: string) =>
+		field.options.find((option) => option.id === id)?.name;
+	switch (field.type) {
+		case "select":
+			return optionName(value as string) ?? null;
+		case "multi_select": {
+			const picked = (value as string[]).flatMap((id) => optionName(id) ?? []);
+			return picked.length === 0 ? null : picked;
+		}
+		case "person":
+			return names.get(value as string) ?? null;
+		default:
+			return value;
+	}
+}
+
+/**
+ * Reads many items' values as words in one go: the people they name are looked
+ * up in one query. Returns a function giving one item's fields by name.
+ */
+export async function customFieldReader(
+	fields: ParsedCustomField[],
+	valueSets: Iterable<CustomFieldValues>,
+	db: Sql = sql,
+): Promise<(values: CustomFieldValues) => ReadableCustomFields> {
+	const people = fields.filter((field) => field.type === "person");
+	const ids = new Set<string>();
+	for (const values of valueSets) {
+		for (const field of people) {
+			const id = values[field.id];
+			if (typeof id === "string") ids.add(id);
+		}
+	}
+	const names = new Map<string, string>();
+	if (ids.size > 0) {
+		const rows = (await db`
+			SELECT id, displayName FROM auth_user WHERE id IN ${db([...ids])}
+		`) as Pick<tables["auth_user"], "id" | "displayName">[];
+		for (const row of rows) names.set(row.id, row.displayName);
+	}
+	return (values) =>
+		Object.fromEntries(
+			fields.map((field) => [
+				field.name,
+				readableValue(field, values[field.id], names),
+			]),
+		);
+}
+
+/** Each item's fields by name, read as words, for a page of items. */
+export async function readableCustomFieldsOfIssues(
+	fields: ParsedCustomField[],
+	issueIds: string[],
+	db: Sql = sql,
+): Promise<(issueId: string) => ReadableCustomFields> {
+	if (fields.length === 0) return () => ({});
+	const values = await customFieldValuesOfIssues(issueIds, db);
+	const read = await customFieldReader(fields, values.values(), db);
+	return (issueId) => read(values.get(issueId) ?? {});
+}

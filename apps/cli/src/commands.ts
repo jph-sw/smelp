@@ -32,7 +32,10 @@ Usage:
   smelp logout                  Forget the saved login
   smelp ls [PROJECT] [--all]    Your open items, or a project's (--all adds done and cancelled)
   smelp new PROJECT <title> [--description <text>] [--type task|bug|story|epic]
-  smelp show KEY                An item's details and description
+            [--field Name=value]...
+                                --field sets a custom field; repeat it for more.
+                                A multi select takes names separated by commas.
+  smelp show KEY                An item's details, custom fields and description
   smelp start KEY               Create or switch to the item's git branch and move it to In Progress
   smelp open KEY                Open the item in your browser
   smelp --version               Print the CLI's version
@@ -94,6 +97,7 @@ export async function run(argv: string[], deps: Deps) {
 			all: { type: "boolean" },
 			description: { type: "string", short: "d" },
 			type: { type: "string", short: "t" },
+			field: { type: "string", short: "f", multiple: true },
 			token: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 			version: { type: "boolean", short: "v" },
@@ -123,6 +127,7 @@ export async function run(argv: string[], deps: Deps) {
 			create(ctx, positionals[0], positionals.slice(1).join(" "), {
 				description: values.description,
 				type: values.type,
+				fields: values.field ?? [],
 			}),
 		show: (ctx) => show(ctx, itemKey(positionals[0])),
 		start: (ctx) => start(ctx, itemKey(positionals[0])),
@@ -216,11 +221,109 @@ async function list(ctx: Context, project: string | undefined, all: boolean) {
 	);
 }
 
+type Field = Awaited<ReturnType<Api["customFields"]["find"]>>[number];
+type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
+type FieldValue = string | number | boolean | string[];
+
+const same = (a: string, b: string) =>
+	a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function optionId(field: Field, name: string) {
+	const option = field.options.find((candidate) => same(candidate.name, name));
+	if (option) return option.id;
+	throw new CliError(
+		`${field.name} has no option "${name}". Options: ${field.options.map((o) => o.name).join(", ")}`,
+	);
+}
+
+// A --field value is always text, read by the field's type.
+function fieldValue(field: Field, text: string, members: Member[]): FieldValue {
+	switch (field.type) {
+		case "number": {
+			const number = Number(text);
+			if (text.trim() === "" || !Number.isFinite(number)) {
+				throw new CliError(`${field.name} takes a number, got "${text}"`);
+			}
+			return number;
+		}
+		case "checkbox": {
+			const word = text.trim().toLowerCase();
+			if (["yes", "true", "1"].includes(word)) return true;
+			if (["no", "false", "0"].includes(word)) return false;
+			throw new CliError(`${field.name} takes yes or no, got "${text}"`);
+		}
+		case "select":
+			return optionId(field, text);
+		case "multi_select":
+			return text
+				.split(",")
+				.filter((name) => name.trim() !== "")
+				.map((name) => optionId(field, name));
+		case "person": {
+			const matches = members.filter((member) =>
+				[member.displayName, member.fullName, member.email].some(
+					(value) => value !== undefined && same(value, text),
+				),
+			);
+			if (matches.length === 1) return (matches[0] as Member).userId;
+			throw new CliError(
+				matches.length === 0
+					? `No member "${text}" for ${field.name}. Members: ${members.map((m) => m.displayName).join(", ")}`
+					: `More than one member matches "${text}". Use their email instead.`,
+			);
+		}
+		default:
+			return text;
+	}
+}
+
+function fieldValues(flags: string[], fields: Field[], members: Member[]) {
+	const values: Record<string, FieldValue> = {};
+	for (const flag of flags) {
+		const at = flag.indexOf("=");
+		if (at <= 0) {
+			throw new CliError(`--field takes Name=value, got "${flag}"`);
+		}
+		const name = flag.slice(0, at);
+		const field = fields.find((candidate) => same(candidate.name, name));
+		if (!field) {
+			throw new CliError(
+				fields.length === 0
+					? "This project has no custom fields."
+					: `No field "${name.trim()}". Fields: ${fields.map((f) => f.name).join(", ")}`,
+			);
+		}
+		values[field.id] = fieldValue(field, flag.slice(at + 1), members);
+	}
+	return values;
+}
+
+function fieldText(field: Field, value: FieldValue, members: Member[]) {
+	const optionName = (id: string) =>
+		field.options.find((option) => option.id === id)?.name ??
+		"a removed option";
+	switch (field.type) {
+		case "select":
+			return optionName(value as string);
+		case "multi_select":
+			return (value as string[]).map(optionName).join(", ");
+		case "person":
+			return (
+				members.find((member) => member.userId === value)?.displayName ??
+				"a former member"
+			);
+		case "checkbox":
+			return value ? "Yes" : "No";
+		default:
+			return String(value);
+	}
+}
+
 async function create(
 	ctx: Context,
 	project: string | undefined,
 	title: string,
-	options: { description?: string; type?: string },
+	options: { description?: string; type?: string; fields: string[] },
 ) {
 	const { api, url, deps } = ctx;
 	if (!project || !title.trim()) {
@@ -237,6 +340,14 @@ async function create(
 	]);
 	const initial = states.find((state) => state.isDefault) ?? states[0];
 	if (!initial) throw new CliError(`${projectId} has no states`);
+	let customFields: Record<string, FieldValue> | undefined;
+	if (options.fields.length > 0) {
+		const [fields, members] = await Promise.all([
+			api.customFields.find({ projectId }),
+			api.projectMembers.find({ projectId }),
+		]);
+		customFields = fieldValues(options.fields, fields, members);
+	}
 	const created = await api.issue.create({
 		projectId: found.id,
 		workspaceId: found.workspaceId,
@@ -244,6 +355,7 @@ async function create(
 		description: options.description ?? "",
 		state: initial.id,
 		type: type as IssueType | undefined,
+		customFields,
 	});
 	deps.out(
 		`Created ${created.id} in ${initial.name}\n${itemUrl(url, found.workspaceId, created.id)}`,
@@ -253,9 +365,10 @@ async function create(
 async function show(ctx: Context, key: string) {
 	const { api, url, deps } = ctx;
 	const issue = await api.issue.find({ issueId: key });
-	const [states, members] = await Promise.all([
+	const [states, members, fields] = await Promise.all([
 		api.states.find({ projectId: issue.projectId }),
 		api.projectMembers.find({ projectId: issue.projectId }),
+		api.customFields.find({ projectId: issue.projectId }),
 	]);
 	const state = states.find((candidate) => candidate.id === issue.state);
 	const assignee = members.find((member) => member.userId === issue.assignee);
@@ -268,11 +381,18 @@ async function show(ctx: Context, key: string) {
 			: "unassigned",
 		issue.parentId ? `part of ${issue.parentId}` : undefined,
 	].filter(Boolean);
+	const setFields = fields.flatMap((field) => {
+		const value = issue.customFields[field.id];
+		return value === undefined
+			? []
+			: [[`${field.name}:`, fieldText(field, value, members)]];
+	});
 	deps.out(
 		[
 			`${issue.id}  ${issue.title}`,
 			facts.join(" · "),
 			itemUrl(url, issue.workspaceId, issue.id),
+			...(setFields.length > 0 ? ["", table(setFields)] : []),
 			...(issue.description.trim() ? ["", issue.description.trim()] : []),
 		].join("\n"),
 	);

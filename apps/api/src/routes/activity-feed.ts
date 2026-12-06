@@ -80,6 +80,9 @@ export type FeedDetails = {
 	count?: number | null;
 	/** The forge a pull request came from, "github" for older events. */
 	provider?: string | null;
+	/** A custom field's type, and "moved" when a move dropped its value. */
+	fieldType?: string | null;
+	reason?: string | null;
 };
 
 export type FeedEvent = {
@@ -151,6 +154,16 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 						? row.oldValue
 						: null,
 				to: row.field && FIELDS_WITH_VALUE.has(row.field) ? row.newValue : null,
+			};
+			break;
+		case "issue.custom_field_changed":
+			// The field's name when it changed, and its values as words.
+			details = {
+				name: text("fieldName"),
+				fieldType: text("fieldType"),
+				from: row.oldValue,
+				to: row.newValue,
+				reason: text("reason"),
 			};
 			break;
 		case "issue.moved":

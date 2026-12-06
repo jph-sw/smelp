@@ -1,3 +1,4 @@
+import type { CustomFieldValue } from "@smelp/db";
 import type { QueryClient } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
 import type { IssuePriority } from "../issue-priorities";
@@ -25,6 +26,7 @@ export const createIssueTemplate = (input: {
 	description?: string;
 	priority?: IssuePriority;
 	labelIds?: string[];
+	customFields?: Record<string, CustomFieldValue | null>;
 }) => orpc.issueTemplates.create(input);
 
 export const updateIssueTemplate = (input: {
@@ -34,6 +36,8 @@ export const updateIssueTemplate = (input: {
 	description?: string;
 	priority?: IssuePriority;
 	labelIds?: string[];
+	/** Replaces every preset value. */
+	customFields?: Record<string, CustomFieldValue | null>;
 }) => orpc.issueTemplates.update(input);
 
 export const deleteIssueTemplate = (input: { id: string }) =>

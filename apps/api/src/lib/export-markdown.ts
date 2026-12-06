@@ -70,7 +70,7 @@ async function memberNames(spaceId: string, texts: string[]) {
 }
 
 // A JSON string is also a valid YAML double-quoted string.
-const yaml = (value: string | number | null | string[]) =>
+const yaml = (value: string | number | boolean | null | string[]) =>
 	value === null ? "null" : JSON.stringify(value);
 
 // Escapes what would turn a title into a link, emphasis or HTML in a list line.
@@ -85,6 +85,16 @@ function fileSize(bytes: number) {
 
 const utc = (at: number) =>
 	`${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+// Custom fields sit under one key, so a field named like a built-in property can't clash.
+function fieldLines(fields: ExportedItem["fields"]) {
+	const entries = Object.entries(fields);
+	if (entries.length === 0) return [];
+	return [
+		"fields:",
+		...entries.map(([name, value]) => `  ${yaml(name)}: ${yaml(value)}`),
+	];
+}
 
 export function itemMarkdown(
 	item: ExportedItem,
@@ -116,6 +126,7 @@ export function itemMarkdown(
 		`updated: ${yaml(item.updatedAt)}`,
 		`created_by: ${yaml(item.createdBy)}`,
 		`url: ${yaml(item.url)}`,
+		...fieldLines(item.fields),
 		"---",
 		"",
 		`# ${inline(item.title)}`,

@@ -209,6 +209,7 @@ test("lists the tools an agent works with", async () => {
 		"list_attachments",
 		"list_cycle_work_items",
 		"list_cycles",
+		"list_fields",
 		"list_labels",
 		"list_links",
 		"list_members",

@@ -16,3 +16,10 @@ export type issue_template_label = {
 	templateId: string;
 	labelId: string;
 };
+
+/** A custom field value a template presets, as JSON like custom_field_value.value. */
+export type issue_template_field_value = {
+	templateId: string;
+	fieldId: string;
+	value: string;
+};

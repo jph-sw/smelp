@@ -57,6 +57,7 @@ import type { issue_link } from "../types/tables/issue_link";
 import type { issue_relation } from "../types/tables/issue_relation";
 import type {
 	issue_template,
+	issue_template_field_value,
 	issue_template_label,
 } from "../types/tables/issue_template";
 import type { issue_watcher } from "../types/tables/issue_watcher";
@@ -302,6 +303,7 @@ export type tables = {
 	saved_view: saved_view;
 	issue_template: issue_template;
 	issue_template_label: issue_template_label;
+	issue_template_field_value: issue_template_field_value;
 	intake_report: intake_report;
 	webhook: webhook;
 	webhook_delivery: webhook_delivery;

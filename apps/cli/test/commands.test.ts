@@ -8,6 +8,22 @@ const STATES = [
 	{ id: "s-done", name: "Done", group: "completed", isDefault: 0 },
 ];
 
+const FIELDS = [
+	{ id: "f-customer", name: "Customer", type: "text", options: [] },
+	{
+		id: "f-platforms",
+		name: "Platforms",
+		type: "multi_select",
+		options: [
+			{ id: "o-web", name: "Web" },
+			{ id: "o-ios", name: "iOS" },
+		],
+	},
+	{ id: "f-score", name: "Score", type: "number", options: [] },
+	{ id: "f-reviewer", name: "Reviewer", type: "person", options: [] },
+	{ id: "f-signed", name: "Signed off", type: "checkbox", options: [] },
+];
+
 function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 	const issue = {
 		id: "ABC-12",
@@ -20,6 +36,7 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 		description: "Some detail",
 		workspaceId: "team",
 		projectId: "ABC",
+		customFields: {} as Record<string, unknown>,
 	};
 	const calls: { update: unknown[]; create: unknown[]; git: string[][] } = {
 		update: [],
@@ -53,8 +70,11 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 		states: { find: async () => STATES },
 		project: { find: async () => ({ id: "ABC", workspaceId: "team" }) },
 		projectMembers: {
-			find: async () => [{ userId: "u1", displayName: "vera" }],
+			find: async () => [
+				{ userId: "u1", displayName: "vera", email: "vera@example.test" },
+			],
 		},
+		customFields: { find: async () => FIELDS },
 		issue: {
 			find: async ({ issueId }: { issueId: string }) => {
 				if (issueId !== issue.id) throw new Error(`unexpected ${issueId}`);
@@ -206,6 +226,78 @@ describe("smelp new, show and open", () => {
 				"Some detail",
 			].join("\n"),
 		);
+	});
+
+	test("show lists the item's custom fields that have a value", async () => {
+		const { deps, output, issue } = setup();
+		issue.customFields = {
+			"f-customer": "Acme",
+			"f-platforms": ["o-web", "o-ios"],
+			"f-reviewer": "u1",
+			"f-signed": false,
+		};
+		await run(["show", "ABC-12"], deps);
+		expect(output[0]).toBe(
+			[
+				"ABC-12  Copy item key",
+				"story · Backlog · assigned to vera",
+				"https://smelp.test/team/browse/ABC-12",
+				"",
+				"Customer:    Acme",
+				"Platforms:   Web, iOS",
+				"Reviewer:    vera",
+				"Signed off:  No",
+				"",
+				"Some detail",
+			].join("\n"),
+		);
+	});
+
+	test("new sets custom fields from --field", async () => {
+		const { deps, calls } = setup();
+		await run(
+			[
+				"new",
+				"ABC",
+				"Fielded",
+				"--field",
+				"customer=Acme Corp",
+				"-f",
+				"Platforms=web, iOS",
+				"--field",
+				"Score=3.5",
+				"--field",
+				"Reviewer=vera@example.test",
+				"--field",
+				"Signed off=yes",
+			],
+			deps,
+		);
+		expect(calls.create[0]).toMatchObject({
+			customFields: {
+				"f-customer": "Acme Corp",
+				"f-platforms": ["o-web", "o-ios"],
+				"f-score": 3.5,
+				"f-reviewer": "u1",
+				"f-signed": true,
+			},
+		});
+	});
+
+	test("new refuses a --field it can't read", async () => {
+		const { deps } = setup();
+		await expect(
+			run(["new", "ABC", "x", "--field", "Colour=red"], deps),
+		).rejects.toThrow('No field "Colour". Fields: Customer, Platforms');
+		await expect(
+			run(["new", "ABC", "x", "--field", "Platforms=Linux"], deps),
+		).rejects.toThrow('Platforms has no option "Linux"');
+		await expect(
+			run(["new", "ABC", "x", "--field", "Score=many"], deps),
+		).rejects.toThrow("Score takes a number");
+		await expect(
+			run(["new", "ABC", "x", "--field", "Customer"], deps),
+		).rejects.toThrow("--field takes Name=value");
 	});
 
 	test("open opens the item's page", async () => {

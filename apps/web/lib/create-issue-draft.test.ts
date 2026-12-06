@@ -10,6 +10,7 @@ import {
 	readCreateIssueDraft,
 	saveCreateIssueDraft,
 	switchDraftTemplate,
+	switchTemplateFieldValues,
 } from "./create-issue-draft";
 
 const project = { projectId: "project-1" };
@@ -159,5 +160,26 @@ describe("create issue templates", () => {
 		expect(isEmptyCreateIssueDraft(filled)).toBe(false);
 		saveCreateIssueDraft(project, filled, { ...bug, type: "task" });
 		expect(readCreateIssueDraft(project)).toEqual(EMPTY_CREATE_ISSUE_DRAFT);
+	});
+});
+
+describe("template field values", () => {
+	test("values the old template set, or none, follow the new template", () => {
+		const from = { severity: "high", customer: "Acme" };
+		const to = { severity: "low", score: 3 };
+		expect(switchTemplateFieldValues({}, {}, from)).toEqual(from);
+		expect(
+			switchTemplateFieldValues(
+				{ severity: "high", customer: "Globex", platforms: ["web"] },
+				from,
+				to,
+			),
+		).toEqual({
+			severity: "low",
+			customer: "Globex",
+			platforms: ["web"],
+			score: 3,
+		});
+		expect(switchTemplateFieldValues({ ...from }, from, {})).toEqual({});
 	});
 });

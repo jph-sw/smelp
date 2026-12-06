@@ -152,6 +152,21 @@ function describe(event: StoredEvent): Pick<ChatMessage, "action" | "detail"> {
 				action: `removed the label ${quoted(p.oldValue)} from`,
 				detail: "",
 			};
+		case "issue.custom_field_changed": {
+			const name = quoted(p.fieldName) || "a field";
+			if (p.reason === "moved") {
+				return { action: `dropped ${name} from`, detail: "in the move" };
+			}
+			const to = text(p.newValue);
+			if (to === null) return { action: `cleared ${name} on`, detail: "" };
+			if (p.fieldType === "checkbox") {
+				return {
+					action: `${p.newRaw === true ? "checked" : "unchecked"} ${name} on`,
+					detail: "",
+				};
+			}
+			return { action: `set ${name} on`, detail: `to ${to}` };
+		}
 		case "issue.relation_added":
 			return {
 				action: `added a ${quoted(p.newValue).replace(/_/g, " ")} relation to`,

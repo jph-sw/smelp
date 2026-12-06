@@ -14,6 +14,7 @@ import {
 	readCreateIssueDraft,
 	saveCreateIssueDraft,
 	switchDraftTemplate,
+	switchTemplateFieldValues,
 } from "#/lib/create-issue-draft";
 import {
 	customFieldsQueryOptions,
@@ -239,10 +240,14 @@ export function CreateIssueForm({
 
 	const applyTemplate = (next: IssueTemplate | null) => {
 		const values = form.state.values;
-		const change = switchDraftTemplate(
-			values,
-			templateOf(values.templateId),
-			next,
+		const previous = templateOf(values.templateId);
+		const change = switchDraftTemplate(values, previous, next);
+		setFieldValues((current) =>
+			switchTemplateFieldValues(
+				current,
+				previous?.customFields ?? {},
+				next?.customFields ?? {},
+			),
 		);
 		for (const [name, value] of Object.entries(change)) {
 			form.setFieldValue(name as keyof CreateIssueDraft, value as never, {
@@ -414,6 +419,8 @@ export function CreateIssueForm({
 							}
 						>
 							More fields
+							{Object.keys(fieldValues).length > 0 &&
+								` (${Object.keys(fieldValues).length} set)`}
 							<HugeiconsIcon
 								icon={ArrowDown01Icon}
 								className="transition-transform duration-200 ease-out motion-reduce:transition-none group-data-open/more:rotate-180"
