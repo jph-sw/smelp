@@ -9,12 +9,13 @@ import {
 import { SQL, type TransactionSQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import {
+	insertCustomField,
+	MAX_OPTIONS_PER_FIELD,
+} from "../lib/custom-field-define";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
-
-const MAX_FIELDS_PER_PROJECT = 50;
-const MAX_OPTIONS_PER_FIELD = 100;
 
 const Name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64));
 const OptionName = v.pipe(
@@ -221,35 +222,18 @@ export const createCustomField = base
 		}));
 		checkOptions(input.type, options);
 
-		// Under the write lock, so a field another process adds at the same time
-		// can't take the same position or pass the limit.
 		try {
-			return await sql.begin("IMMEDIATE", async (tx) => {
-				const { count, next } = (
-					await tx`
-						SELECT COUNT(*) AS count, COALESCE(MAX(position), -1) + 1 AS next
-						FROM custom_field WHERE projectId = ${project.id}
-					`
-				)[0] as { count: number; next: number };
-				if (count >= MAX_FIELDS_PER_PROJECT) {
-					throw new ORPCError("BAD_REQUEST", {
-						message: `A project can have up to ${MAX_FIELDS_PER_PROJECT} fields`,
-					});
-				}
-				const now = Date.now();
-				const field: tables["custom_field"] = {
-					id: crypto.randomUUID(),
-					projectId: project.id,
-					name: input.name,
-					type: input.type,
-					options: JSON.stringify(options),
-					position: next,
-					createdAt: now,
-					updatedAt: now,
-				};
-				await tx`INSERT INTO custom_field ${tx(field)}`;
-				return toApi(field, noCounts());
-			});
+			return await sql.begin("IMMEDIATE", async (tx) =>
+				toApi(
+					await insertCustomField(tx, {
+						projectId: project.id,
+						name: input.name,
+						type: input.type,
+						options,
+					}),
+					noCounts(),
+				),
+			);
 		} catch (error) {
 			if (isDuplicateName(error)) throw duplicateName();
 			throw error;
