@@ -1,4 +1,8 @@
-import { HomeIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import {
+	DashboardSquare01Icon,
+	HomeIcon,
+	PlusSignIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { tables } from "@smelp/db";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
@@ -122,6 +126,29 @@ export function AppSidebar({
 									Home
 								</SidebarMenuButton>
 							</SidebarMenuItem>
+							{/* Gadgets search as a member, so outside readers have none. */}
+							{!isPublic && (
+								<SidebarMenuItem>
+									<SidebarMenuButton
+										render={
+											<Link
+												to="/$id/dashboards"
+												params={{ id: workspace.id }}
+											/>
+										}
+										isActive={
+											!!matchRoute({
+												to: "/$id/dashboards",
+												params: { id: workspace.id },
+												fuzzy: true,
+											})
+										}
+									>
+										<HugeiconsIcon icon={DashboardSquare01Icon} />
+										Dashboards
+									</SidebarMenuButton>
+								</SidebarMenuItem>
+							)}
 						</SidebarMenu>
 					</SidebarGroupContent>
 				</SidebarGroup>

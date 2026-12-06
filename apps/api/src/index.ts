@@ -84,8 +84,19 @@ function bunRequestHandler<T extends Context>(
 	};
 }
 
+export type {
+	GadgetConfig,
+	GadgetData,
+	GadgetResult,
+	GadgetTypeName,
+} from "./lib/gadgets";
 export type { LiveEvent } from "./lib/live";
 export type { AppRouter } from "./router";
+export type {
+	Dashboard,
+	DashboardGadget,
+	DashboardWithGadgets,
+} from "./routes/dashboard";
 export type { Blocker, SubItemProgress } from "./routes/issues";
 
 const clientIp = (request: Request): string =>

@@ -28,6 +28,8 @@ import { Route as workspaceIdIndexRouteImport } from './routes/(workspace)/$id/i
 import { Route as workspaceIdProjectsRouteRouteImport } from './routes/(workspace)/$id/projects/route'
 import { Route as workspaceIdSearchRouteImport } from './routes/(workspace)/$id/search'
 import { Route as workspaceIdBrowseIssueIdRouteImport } from './routes/(workspace)/$id/browse.$issueId'
+import { Route as workspaceIdDashboardsIndexRouteImport } from './routes/(workspace)/$id/dashboards/index'
+import { Route as workspaceIdDashboardsDashboardIdRouteImport } from './routes/(workspace)/$id/dashboards/$dashboardId'
 import { Route as workspaceIdProjectsIndexRouteImport } from './routes/(workspace)/$id/projects/index'
 import { Route as workspaceIdSettingsWorkspaceRouteRouteImport } from './routes/(workspace)/$id/settings/workspace/route'
 import { Route as workspaceIdProjectsProjectIdIndexRouteImport } from './routes/(workspace)/$id/projects/$projectId/index'
@@ -150,6 +152,18 @@ const workspaceIdBrowseIssueIdRoute =
   workspaceIdBrowseIssueIdRouteImport.update({
     id: '/browse/$issueId',
     path: '/browse/$issueId',
+    getParentRoute: () => workspaceIdRouteRoute,
+  } as any)
+const workspaceIdDashboardsIndexRoute =
+  workspaceIdDashboardsIndexRouteImport.update({
+    id: '/dashboards/',
+    path: '/dashboards/',
+    getParentRoute: () => workspaceIdRouteRoute,
+  } as any)
+const workspaceIdDashboardsDashboardIdRoute =
+  workspaceIdDashboardsDashboardIdRouteImport.update({
+    id: '/dashboards/$dashboardId',
+    path: '/dashboards/$dashboardId',
     getParentRoute: () => workspaceIdRouteRoute,
   } as any)
 const workspaceIdProjectsIndexRoute =
@@ -329,6 +343,8 @@ export interface FileRoutesByFullPath {
   '/$id/': typeof workspaceIdIndexRoute
   '/$id/settings/workspace': typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
+  '/$id/dashboards/$dashboardId': typeof workspaceIdDashboardsDashboardIdRoute
+  '/$id/dashboards/': typeof workspaceIdDashboardsIndexRoute
   '/$id/projects/': typeof workspaceIdProjectsIndexRoute
   '/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren
   '/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
@@ -371,6 +387,8 @@ export interface FileRoutesByTo {
   '/$id/search': typeof workspaceIdSearchRoute
   '/$id': typeof workspaceIdIndexRoute
   '/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
+  '/$id/dashboards/$dashboardId': typeof workspaceIdDashboardsDashboardIdRoute
+  '/$id/dashboards': typeof workspaceIdDashboardsIndexRoute
   '/$id/projects': typeof workspaceIdProjectsIndexRoute
   '/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
   '/$id/projects/$projectId/timeline': typeof workspaceIdProjectsProjectIdTimelineRoute
@@ -418,6 +436,8 @@ export interface FileRoutesById {
   '/(workspace)/$id/': typeof workspaceIdIndexRoute
   '/(workspace)/$id/settings/workspace': typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   '/(workspace)/$id/browse/$issueId': typeof workspaceIdBrowseIssueIdRoute
+  '/(workspace)/$id/dashboards/$dashboardId': typeof workspaceIdDashboardsDashboardIdRoute
+  '/(workspace)/$id/dashboards/': typeof workspaceIdDashboardsIndexRoute
   '/(workspace)/$id/projects/': typeof workspaceIdProjectsIndexRoute
   '/(workspace)/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren
   '/(workspace)/$id/projects/$projectId/insights': typeof workspaceIdProjectsProjectIdInsightsRoute
@@ -466,6 +486,8 @@ export interface FileRouteTypes {
     | '/$id/'
     | '/$id/settings/workspace'
     | '/$id/browse/$issueId'
+    | '/$id/dashboards/$dashboardId'
+    | '/$id/dashboards/'
     | '/$id/projects/'
     | '/$id/settings/projects/$projectId'
     | '/$id/projects/$projectId/insights'
@@ -508,6 +530,8 @@ export interface FileRouteTypes {
     | '/$id/search'
     | '/$id'
     | '/$id/browse/$issueId'
+    | '/$id/dashboards/$dashboardId'
+    | '/$id/dashboards'
     | '/$id/projects'
     | '/$id/projects/$projectId/insights'
     | '/$id/projects/$projectId/timeline'
@@ -554,6 +578,8 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/'
     | '/(workspace)/$id/settings/workspace'
     | '/(workspace)/$id/browse/$issueId'
+    | '/(workspace)/$id/dashboards/$dashboardId'
+    | '/(workspace)/$id/dashboards/'
     | '/(workspace)/$id/projects/'
     | '/(workspace)/$id/settings/projects/$projectId'
     | '/(workspace)/$id/projects/$projectId/insights'
@@ -728,6 +754,20 @@ declare module '@tanstack/react-router' {
       path: '/browse/$issueId'
       fullPath: '/$id/browse/$issueId'
       preLoaderRoute: typeof workspaceIdBrowseIssueIdRouteImport
+      parentRoute: typeof workspaceIdRouteRoute
+    }
+    '/(workspace)/$id/dashboards/': {
+      id: '/(workspace)/$id/dashboards/'
+      path: '/dashboards'
+      fullPath: '/$id/dashboards/'
+      preLoaderRoute: typeof workspaceIdDashboardsIndexRouteImport
+      parentRoute: typeof workspaceIdRouteRoute
+    }
+    '/(workspace)/$id/dashboards/$dashboardId': {
+      id: '/(workspace)/$id/dashboards/$dashboardId'
+      path: '/dashboards/$dashboardId'
+      fullPath: '/$id/dashboards/$dashboardId'
+      preLoaderRoute: typeof workspaceIdDashboardsDashboardIdRouteImport
       parentRoute: typeof workspaceIdRouteRoute
     }
     '/(workspace)/$id/projects/': {
@@ -1028,6 +1068,8 @@ interface workspaceIdRouteRouteChildren {
   workspaceIdIndexRoute: typeof workspaceIdIndexRoute
   workspaceIdSettingsWorkspaceRouteRoute: typeof workspaceIdSettingsWorkspaceRouteRouteWithChildren
   workspaceIdBrowseIssueIdRoute: typeof workspaceIdBrowseIssueIdRoute
+  workspaceIdDashboardsDashboardIdRoute: typeof workspaceIdDashboardsDashboardIdRoute
+  workspaceIdDashboardsIndexRoute: typeof workspaceIdDashboardsIndexRoute
   workspaceIdSettingsProjectsProjectIdRouteRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren
 }
 
@@ -1038,6 +1080,8 @@ const workspaceIdRouteRouteChildren: workspaceIdRouteRouteChildren = {
   workspaceIdSettingsWorkspaceRouteRoute:
     workspaceIdSettingsWorkspaceRouteRouteWithChildren,
   workspaceIdBrowseIssueIdRoute: workspaceIdBrowseIssueIdRoute,
+  workspaceIdDashboardsDashboardIdRoute: workspaceIdDashboardsDashboardIdRoute,
+  workspaceIdDashboardsIndexRoute: workspaceIdDashboardsIndexRoute,
   workspaceIdSettingsProjectsProjectIdRouteRoute:
     workspaceIdSettingsProjectsProjectIdRouteRouteWithChildren,
 }
