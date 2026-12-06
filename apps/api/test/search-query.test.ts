@@ -65,3 +65,31 @@ describe("parseSearchQuery", () => {
 		]);
 	});
 });
+
+describe("parseSearchQuery field:", () => {
+	test("splits a field's name from its value, either side quoted", () => {
+		const parsed = parseSearchQuery(
+			'login field:Customer=Acme field:"Customer tier"=Gold -field:Owner="Ana Lee" field:"A b"="c d"',
+		);
+		expect(parsed.text).toBe("login");
+		expect(parsed.filters.field).toEqual([
+			{ name: "Customer", value: "Acme" },
+			{ name: "Customer tier", value: "Gold" },
+			{ name: "A b", value: "c d" },
+		]);
+		expect(parsed.exclude.field).toEqual([{ name: "Owner", value: "Ana Lee" }]);
+		expect(parsed.errors).toEqual([]);
+	});
+
+	test("keeps an = inside the value", () => {
+		expect(parseSearchQuery("field:Formula=a=b").filters.field).toEqual([
+			{ name: "Formula", value: "a=b" },
+		]);
+	});
+
+	test("reports a field without a name or value", () => {
+		for (const query of ["field:Customer", "field:=Acme", "field:Customer="]) {
+			expect(parseSearchQuery(query).errors).toHaveLength(1);
+		}
+	});
+});
