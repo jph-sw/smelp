@@ -338,7 +338,7 @@ describe("guards", () => {
 		expect(stopped[0]?.error).toContain("at most 5");
 	});
 
-	test("an action that fails is logged, the other actions still apply and the change stands", async () => {
+	test("a rule naming a deleted state or a person who left shows as broken and doesn't run", async () => {
 		await clearRules();
 		const doomed = await stateNamed("Doomed");
 		const leaver = await createUser("leaver");
@@ -350,9 +350,12 @@ describe("guards", () => {
 			actions: [
 				{ type: "set_state", stateId: doomed },
 				{ type: "set_assignee", userId: leaver.id },
-				{ type: "add_comment", body: "Still here." },
+				{ type: "add_comment", body: "Never posted." },
 			],
 		});
+		expect(
+			await admin.client.automationRules.find({ projectId: PROJECT }),
+		).toMatchObject([{ id: rule.id, problems: [], lastRun: null }]);
 		await admin.client.state.delete({
 			id: doomed,
 			moveToStateId: states.Todo as string,
@@ -370,13 +373,18 @@ describe("guards", () => {
 		});
 		const runs = await runsOf(rule.id);
 		expect(runs).toHaveLength(1);
-		expect(runs[0]?.outcome).toBe("error");
-		expect(runs[0]?.error).toContain(
-			"state this rule moves items to was deleted",
-		);
-		expect(runs[0]?.error).toContain(`${leaver.displayName} isn't a member`);
+		expect(runs[0]?.outcome).toBe("skipped");
+		expect(runs[0]?.error).toContain("the rule is broken");
 		const { items } = await member.client.comments.find({ issueId: id });
-		expect(items.map((c) => c.body)).toEqual(["Still here."]);
+		expect(items).toEqual([]);
+		const [found] = await admin.client.automationRules.find({
+			projectId: PROJECT,
+		});
+		expect(found?.problems).toEqual([
+			"The state it moves items to was deleted.",
+			`${leaver.displayName} isn't a project member any more.`,
+		]);
+		expect(found?.lastRun).toMatchObject({ issueId: id, outcome: "skipped" });
 	});
 });
 

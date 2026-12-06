@@ -9,7 +9,7 @@ import {
 } from "@smelp/db";
 import * as v from "valibot";
 import { requireProjectPermission } from "../lib/access";
-import { readRule } from "../lib/automation";
+import { readRule, ruleProblems } from "../lib/automation";
 import { Day } from "../lib/day";
 import { base } from "../orpc";
 import { prepareIssueSearch } from "./issues";
@@ -179,12 +179,30 @@ async function requireValidRule(
 export const findAutomationRules = base
 	.input(v.object({ projectId: NonEmpty }))
 	.handler(async ({ input, context }) => {
-		await requireAdmin(context.headers, input.projectId);
+		const { project } = await requireAdmin(context.headers, input.projectId);
 		const rows = (await sql`
 			SELECT * FROM automation_rule WHERE projectId = ${input.projectId}
 			ORDER BY createdAt, id
 		`) as tables["automation_rule"][];
-		return rows.map(readRule);
+		const lastRuns = (await sql`
+			SELECT run.* FROM automation_rule r
+			JOIN automation_run run ON run.id = (
+				SELECT id FROM automation_run WHERE ruleId = r.id
+				ORDER BY createdAt DESC, rowid DESC LIMIT 1
+			)
+			WHERE r.projectId = ${input.projectId}
+		`) as tables["automation_run"][];
+		const lastRunOf = new Map(lastRuns.map((run) => [run.ruleId, run]));
+		return Promise.all(
+			rows.map(async (row) => {
+				const rule = readRule(row);
+				return {
+					...rule,
+					problems: await ruleProblems(rule, project.spaceId),
+					lastRun: lastRunOf.get(rule.id) ?? null,
+				};
+			}),
+		);
 	});
 
 export const createAutomationRule = base

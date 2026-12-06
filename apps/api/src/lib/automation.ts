@@ -41,6 +41,115 @@ export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
 	actions: JSON.parse(row.actions),
 });
 
+type Ref = {
+	table: "state" | "label" | "cycle" | "module" | "member";
+	id: string | null | undefined;
+	/** What the rule lost, in words, when the row is gone. */
+	missing: string;
+};
+
+/** The states, labels, cycles, modules and people a rule names. */
+function refsOf(rule: AutomationRule): Ref[] {
+	const refs: Ref[] = [];
+	const { trigger } = rule;
+	switch (trigger.type) {
+		case "state_changed":
+			refs.push(
+				{
+					table: "state",
+					id: trigger.fromStateId,
+					missing: "The state it waits for items to leave was deleted.",
+				},
+				{
+					table: "state",
+					id: trigger.toStateId,
+					missing: "The state it waits for items to enter was deleted.",
+				},
+			);
+			break;
+		case "label_added":
+		case "label_removed":
+			refs.push({
+				table: "label",
+				id: trigger.labelId,
+				missing: "The label it waits for was deleted.",
+			});
+			break;
+	}
+	for (const action of rule.actions) {
+		switch (action.type) {
+			case "set_state":
+				refs.push({
+					table: "state",
+					id: action.stateId,
+					missing: "The state it moves items to was deleted.",
+				});
+				break;
+			case "set_cycle":
+				refs.push({
+					table: "cycle",
+					id: action.cycleId,
+					missing: "The cycle it puts items in was deleted.",
+				});
+				break;
+			case "set_module":
+				refs.push({
+					table: "module",
+					id: action.moduleId,
+					missing: "The module it puts items in was deleted.",
+				});
+				break;
+			case "add_label":
+			case "remove_label":
+				refs.push({
+					table: "label",
+					id: action.labelId,
+					missing: `The label it ${action.type === "add_label" ? "adds" : "removes"} was deleted.`,
+				});
+				break;
+			case "set_assignee":
+				refs.push({
+					table: "member",
+					id: action.userId,
+					missing: "isn't a project member any more.",
+				});
+				break;
+		}
+	}
+	return refs;
+}
+
+/**
+ * What a rule names that is gone: a deleted state, label, cycle or module, or a
+ * person who left the project. A rule with any of these doesn't run.
+ */
+export async function ruleProblems(
+	rule: AutomationRule,
+	spaceId: string,
+): Promise<string[]> {
+	const problems = new Set<string>();
+	for (const ref of refsOf(rule)) {
+		if (!ref.id) continue;
+		if (ref.table === "member") {
+			const [member] = await sql`
+				SELECT 1 FROM auth_space_member
+				WHERE spaceId = ${spaceId} AND userId = ${ref.id}
+			`;
+			if (!member) {
+				const name =
+					(await displayNameOf(ref.id)) ?? "The person it assigns items to";
+				problems.add(`${name} ${ref.missing}`);
+			}
+			continue;
+		}
+		const [row] = await sql`
+			SELECT 1 FROM ${sql(ref.table)} WHERE id = ${ref.id} AND projectId = ${rule.projectId}
+		`;
+		if (!row) problems.add(ref.missing);
+	}
+	return [...problems];
+}
+
 /** An action that couldn't be done, in words for the run log. */
 class ActionFailed extends Error {}
 
@@ -195,6 +304,17 @@ async function runRule(rule: AutomationRule, start: Fired, depth: number) {
 	if (holds === false) return;
 	if (typeof holds === "string") {
 		await recordRun(rule.id, item.id, depth, "error", holds);
+		return;
+	}
+	const problems = await ruleProblems(rule, item.spaceId);
+	if (problems.length > 0) {
+		await recordRun(
+			rule.id,
+			item.id,
+			depth,
+			"skipped",
+			`Not run, the rule is broken: ${problems.join(" ")}`,
+		);
 		return;
 	}
 
