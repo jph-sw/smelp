@@ -10,10 +10,10 @@ import { searchTokenSuggestions, searchTokens } from "#/lib/search-tokens";
 import { cn } from "#/lib/utils";
 
 const TOKEN_CLASS = {
-	filter: "bg-primary/10 text-primary",
+	filter: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
 	unknown: "bg-destructive/10 text-destructive",
 	operator: "text-muted-foreground",
-	text: "bg-muted text-foreground",
+	text: "border text-foreground",
 } as const;
 
 export function QueryInput({

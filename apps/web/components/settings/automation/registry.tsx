@@ -67,6 +67,15 @@ export type ConditionEntry = {
 
 const ANY = "__any__";
 
+const named = (
+	list: { id: string; name: string }[],
+	id: string | null | undefined,
+	what: string,
+) => {
+	const name = list.find((item) => item.id === id)?.name;
+	return name === undefined ? `a deleted ${what}` : `${what} ${name}`;
+};
+
 const nameIn = (
 	list: { id: string; name: string }[],
 	id: string | null | undefined,
@@ -96,12 +105,18 @@ export function Choice({
 	const items = anyLabel
 		? [{ value: ANY, label: anyLabel }, ...options]
 		: options;
-	const current = value ? value : anyLabel ? ANY : null;
+	const gone =
+		Boolean(value) && !options.some((option) => option.value === value);
+	const current = gone ? null : value ? value : anyLabel ? ANY : null;
 	return (
 		<Select
 			items={items}
 			value={current}
-			placeholder={placeholder ?? `Pick a ${label.toLowerCase()}`}
+			placeholder={
+				gone
+					? "Deleted, pick another"
+					: (placeholder ?? `Pick a ${label.toLowerCase()}`)
+			}
 			onValueChange={(next) => {
 				if (next === null) return;
 				onChange(next === ANY ? null : (next as string));
@@ -166,7 +181,7 @@ const labelTrigger = <K extends "label_added" | "label_removed">(
 	label: type === "label_added" ? "A label is added" : "A label is removed",
 	create: () => ({ type, labelId: null }) as TriggerOf<K>,
 	describe: (value, context) =>
-		`${value.labelId ? `label ${nameIn(context.labels, value.labelId, "label")}` : "a label"} is ${type === "label_added" ? "added to" : "removed from"} an item`,
+		`${value.labelId ? named(context.labels, value.labelId, "label") : "a label"} is ${type === "label_added" ? "added to" : "removed from"} an item`,
 	complete: (value, context) => has(context.labels, value.labelId),
 	Form: LabelTriggerForm<K>,
 });
@@ -281,7 +296,7 @@ const labelAction = <K extends "add_label" | "remove_label">(
 	create: (context) =>
 		({ type, labelId: context.labels[0]?.id ?? "" }) as ActionOf<K>,
 	describe: (value, context) =>
-		`${type === "add_label" ? "add" : "remove"} label ${nameIn(context.labels, value.labelId, "label")}`,
+		`${type === "add_label" ? "add" : "remove"} ${named(context.labels, value.labelId, "label")}`,
 	complete: (value, context) =>
 		value.labelId !== "" && has(context.labels, value.labelId),
 	Form: LabelActionForm<K>,
@@ -430,7 +445,7 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 		describe: (value, context) =>
 			value.cycleId === null
 				? "take it out of its cycle"
-				: `put it in cycle ${nameIn(context.cycles, value.cycleId, "cycle")}`,
+				: `put it in ${named(context.cycles, value.cycleId, "cycle")}`,
 		complete: (value, context) => has(context.cycles, value.cycleId),
 		Form: ({ value, onChange, context }) => (
 			<Choice
@@ -454,7 +469,7 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 		describe: (value, context) =>
 			value.moduleId === null
 				? "take it out of its module"
-				: `put it in module ${nameIn(context.modules, value.moduleId, "module")}`,
+				: `put it in ${named(context.modules, value.moduleId, "module")}`,
 		complete: (value, context) => has(context.modules, value.moduleId),
 		Form: ({ value, onChange, context }) => (
 			<Choice

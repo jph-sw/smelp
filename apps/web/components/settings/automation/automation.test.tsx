@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "#/test/dom";
 import { describeRule, STARTING_POINTS } from "./automation";
 import { ACTIONS, type RuleContext } from "./registry";
-import { RuleEditor } from "./rule-editor";
+import { type RuleDraft, RuleEditor } from "./rule-editor";
 
 const context: RuleContext = {
 	states: [
@@ -80,7 +80,7 @@ describe("RuleEditor", () => {
 	afterEach(cleanup);
 
 	test("highlights the search's filters and submits the draft", () => {
-		const onSubmit = mock(() => {});
+		const onSubmit = mock((_draft: RuleDraft) => {});
 		render(
 			<RuleEditor
 				initial={STARTING_POINTS[1]?.build(context, "u-ada") as never}
