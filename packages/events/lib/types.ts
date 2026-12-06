@@ -1,4 +1,4 @@
-import type { ForgeProvider } from "@smelp/db";
+import type { CustomFieldType, ForgeProvider } from "@smelp/db";
 
 // Every event is saved to activity_logs and shown in the workspace feed, so a
 // payload carries the names the feed needs to read well after the subject is
@@ -181,6 +181,24 @@ export type DomainEvent =
 				// The label's name, kept so the log reads well after a rename or delete.
 				oldValue: string | null;
 				newValue: string | null;
+			}
+	  >
+	// A custom field's value was set, changed or cleared. oldValue and newValue are
+	// the values as words (option names, a person's name, "Yes"/"No"), kept so the
+	// log reads well after a rename. oldRaw and newRaw are the stored values.
+	// reason "moved": a move to another project dropped the value.
+	| Event<
+			"issue.custom_field_changed",
+			IssueRef & {
+				field: "custom_field";
+				fieldId: string;
+				fieldName: string;
+				fieldType: CustomFieldType;
+				oldValue: string | null;
+				newValue: string | null;
+				oldRaw: string | number | boolean | string[] | null;
+				newRaw: string | number | boolean | string[] | null;
+				reason?: "moved";
 			}
 	  >
 	| Event<"issue.link_added", LinkChange>

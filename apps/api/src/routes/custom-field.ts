@@ -27,10 +27,20 @@ const FieldType = v.picklist(DEFAULTS.CUSTOM_FIELD_TYPES);
 // An empty id would be stored as-is and skip the checks that guard real ones.
 const NonEmpty = v.pipe(v.string(), v.minLength(1));
 
-/** A field as the API gives it: its options parsed, and how many live items have a value for it. */
+/**
+ * A field as the API gives it: its options parsed, how many live items have a
+ * value for it, and for selects how many live items picked each option.
+ */
 export type CustomField = Omit<tables["custom_field"], "options"> & {
 	options: CustomFieldOption[];
 	valueCount: number;
+	/** Option id to the number of live items that picked it; {} unless a select. */
+	optionCounts: Record<string, number>;
+};
+
+type Counts = {
+	values: Map<string, number>;
+	options: Map<string, Record<string, number>>;
 };
 
 const isSelect = (type: CustomFieldType) =>
@@ -94,7 +104,7 @@ const parseOptions = (field: tables["custom_field"]) =>
 
 // Items in the trash don't count: deleting a field from settings shouldn't warn
 // about values nobody can see.
-async function valueCounts(projectId: string) {
+async function valueCounts(projectId: string): Promise<Counts> {
 	const rows = (await sql`
 		SELECT custom_field_value.fieldId, COUNT(*) AS count
 		FROM custom_field_value
@@ -103,16 +113,38 @@ async function valueCounts(projectId: string) {
 		WHERE custom_field.projectId = ${projectId} AND issue.deletedAt IS NULL
 		GROUP BY custom_field_value.fieldId
 	`) as { fieldId: string; count: number }[];
-	return new Map(rows.map((row) => [row.fieldId, row.count]));
+	// json_each gives a select's single id as one row and a multi select's ids
+	// as one row each.
+	const picks = (await sql`
+		SELECT custom_field_value.fieldId, picked.value AS optionId, COUNT(*) AS count
+		FROM custom_field_value
+		JOIN custom_field ON custom_field.id = custom_field_value.fieldId
+		JOIN issue ON issue.id = custom_field_value.issueId
+		JOIN json_each(custom_field_value.value) AS picked
+		WHERE custom_field.projectId = ${projectId}
+			AND custom_field.type IN ('select', 'multi_select')
+			AND issue.deletedAt IS NULL
+		GROUP BY custom_field_value.fieldId, picked.value
+	`) as { fieldId: string; optionId: string; count: number }[];
+	const options = new Map<string, Record<string, number>>();
+	for (const pick of picks) {
+		const counts = options.get(pick.fieldId) ?? {};
+		counts[pick.optionId] = pick.count;
+		options.set(pick.fieldId, counts);
+	}
+	return {
+		values: new Map(rows.map((row) => [row.fieldId, row.count])),
+		options,
+	};
 }
 
-const toApi = (
-	field: tables["custom_field"],
-	counts: Map<string, number>,
-): CustomField => ({
+const noCounts = (): Counts => ({ values: new Map(), options: new Map() });
+
+const toApi = (field: tables["custom_field"], counts: Counts): CustomField => ({
 	...field,
 	options: parseOptions(field),
-	valueCount: counts.get(field.id) ?? 0,
+	valueCount: counts.values.get(field.id) ?? 0,
+	optionCounts: counts.options.get(field.id) ?? {},
 });
 
 // Takes the removed options out of the field's values, so no value points at a
@@ -216,7 +248,7 @@ export const createCustomField = base
 					updatedAt: now,
 				};
 				await tx`INSERT INTO custom_field ${tx(field)}`;
-				return toApi(field, new Map());
+				return toApi(field, noCounts());
 			});
 		} catch (error) {
 			if (isDuplicateName(error)) throw duplicateName();

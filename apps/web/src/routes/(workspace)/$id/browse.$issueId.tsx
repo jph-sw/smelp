@@ -36,6 +36,10 @@ import { useItemTrail } from "#/hooks/use-item-trail";
 import { useMediaQuery } from "#/hooks/use-media-query";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { recallBoardSearch } from "#/lib/board-filters";
+import {
+	customFieldsQueryOptions,
+	mergeCustomFieldValues,
+} from "#/lib/data/custom-field";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { githubRefsQueryOptions } from "#/lib/data/github";
 import {
@@ -85,6 +89,7 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 				queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
+				queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
 			]);
 		// An item's key is its project's id and a number, so the project's data
 		// loads alongside the item instead of after it.
@@ -214,6 +219,9 @@ function RouteComponent() {
 	const { data: labels } = useSuspenseQuery(
 		labelsQueryOptions({ projectId: issue.projectId }),
 	);
+	const { data: customFields } = useSuspenseQuery(
+		customFieldsQueryOptions({ projectId: issue.projectId }),
+	);
 	const {
 		user,
 		members,
@@ -270,7 +278,19 @@ function RouteComponent() {
 			let patch: Patch | undefined;
 			queryClient.setQueryData(queryKey, (current) => {
 				if (!current) return current;
-				const patched = applyPatch(current, changes);
+				// A value change names only its own fields; the rest stay.
+				const patched = applyPatch(
+					current,
+					changes.customFields
+						? {
+								...changes,
+								customFields: mergeCustomFieldValues(
+									current.customFields,
+									changes.customFields,
+								),
+							}
+						: changes,
+				);
 				patch = patched.patch;
 				return patched.item;
 			});
@@ -332,6 +352,7 @@ function RouteComponent() {
 			modules={modules}
 			cycles={cycles}
 			labels={labels}
+			customFields={customFields}
 			onUpdate={update}
 		/>
 	);

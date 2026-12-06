@@ -18,7 +18,25 @@ type Activity = {
 	oldName?: string | null;
 	newName?: string | null;
 	provider?: string | null;
+	fieldName?: string | null;
+	fieldType?: string | null;
+	reason?: string | null;
 };
+
+// A custom field change, from the names and words the log kept.
+function describeFieldChange(entry: Activity) {
+	const name = entry.fieldName ?? "a field";
+	const words = (value: string | null) =>
+		value !== null && entry.fieldType === "date" ? formatDay(value) : value;
+	if (entry.reason === "moved") {
+		return `dropped ${name} (${words(entry.oldValue)}) in the move: the new project has no matching field`;
+	}
+	if (entry.newValue === null) return `cleared ${name}`;
+	if (entry.fieldType === "checkbox") {
+		return `${entry.newValue === "Yes" ? "checked" : "unchecked"} ${name}`;
+	}
+	return `set ${name} to ${words(entry.newValue)}`;
+}
 
 export function describeActivity(
 	entry: Activity,
@@ -82,6 +100,8 @@ export function describeActivity(
 			return entry.field === "title"
 				? `renamed this to "${entry.newValue}"`
 				: "edited the description";
+		case "issue.custom_field_changed":
+			return describeFieldChange(entry);
 		case "issue.moved":
 			return `moved this from ${entry.oldValue} to ${entry.newValue}`;
 		case "issue.attachment_added":

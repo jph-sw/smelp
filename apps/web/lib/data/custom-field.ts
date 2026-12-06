@@ -1,4 +1,4 @@
-import type { CustomFieldType } from "@smelp/db";
+import type { CustomFieldType, CustomFieldValue } from "@smelp/db";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { orpc } from "../orpc";
 
@@ -25,6 +25,22 @@ export const customFieldTypeLabel = (type: CustomFieldType) =>
 
 export const hasOptions = (type: CustomFieldType) =>
 	type === "select" || type === "multi_select";
+
+/**
+ * An item's values after a partial change: the change's fields replace theirs,
+ * and null removes one. For showing a change before the server confirms it.
+ */
+export function mergeCustomFieldValues(
+	current: Record<string, CustomFieldValue>,
+	change: Record<string, CustomFieldValue | null>,
+): Record<string, CustomFieldValue> {
+	const next = { ...current };
+	for (const [id, value] of Object.entries(change)) {
+		if (value === null) delete next[id];
+		else next[id] = value;
+	}
+	return next;
+}
 
 export const customFieldsQueryOptions = ({
 	projectId,

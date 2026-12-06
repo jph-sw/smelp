@@ -3,6 +3,11 @@ import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import {
+	customFieldValuesOf,
+	emitCustomFieldChanges,
+	remapCustomFieldValues,
+} from "../lib/custom-field-values";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
@@ -14,7 +19,8 @@ const sql = new DB().sqlite;
 // The item takes a new key from the target project's counter and keeps its
 // comments, activity, links, attachments, relations and watchers. What belongs
 // to the old project can't come along: its cycle, module and parent are cleared,
-// labels carry over only where the target has one with the same name, and its
+// labels carry over only where the target has one with the same name, custom
+// field values only where it has a field with the same name and type, and its
 // sub-items stay behind as top-level items. Watchers and the assignee who aren't
 // members of the target project are dropped, since they couldn't open it there.
 export const moveIssue = base
@@ -157,6 +163,14 @@ export const moveIssue = base
 				WHERE issue_label.issueId = ${old.id}
 			`;
 
+			const fields = await remapCustomFieldValues(
+				tx,
+				old.id,
+				newId,
+				old.projectId,
+				target,
+			);
+
 			// The history follows the item, and so does who may see it in the feed.
 			await tx`
 				UPDATE activity_logs SET
@@ -188,10 +202,10 @@ export const moveIssue = base
 			// digest rows that couldn't come along) goes with it.
 			await tx`DELETE FROM issue WHERE id = ${old.id}`;
 
-			return { old, issue: row, children };
+			return { old, issue: row, children, dropped: fields.dropped };
 		});
 
-		const { old, issue, children } = moved;
+		const { old, issue, children, dropped } = moved;
 		const event = {
 			entityId: issue.id,
 			workspaceId: issue.workspaceId,
@@ -224,6 +238,8 @@ export const moveIssue = base
 				},
 			});
 		}
+		// A note in the timeline for each value the target project had no field for.
+		await emitCustomFieldChanges(issue, caller.userId, dropped, "moved");
 		for (const child of children) {
 			eventBus.emit({
 				type: "issue.updated",
@@ -240,5 +256,9 @@ export const moveIssue = base
 			});
 		}
 
-		return { ...issue, labelIds: await labelIdsOfIssue(issue.id) };
+		return {
+			...issue,
+			labelIds: await labelIdsOfIssue(issue.id),
+			customFields: await customFieldValuesOf(issue.id),
+		};
 	});

@@ -321,6 +321,7 @@ export type IssueCard = Omit<tables["issue"], "description">;
 export type {
 	CustomFieldOption,
 	CustomFieldType,
+	CustomFieldValue,
 } from "../types/tables/custom_field";
 export type {
 	ForgeProvider,

@@ -108,6 +108,50 @@ function DeleteFieldButton({
 	);
 }
 
+function RemoveOptionButton({
+	field,
+	option,
+	disabled,
+	onRemove,
+}: {
+	field: CustomField;
+	option: Options[number];
+	disabled: boolean;
+	onRemove: () => void;
+}) {
+	const count = field.optionCounts[option.id] ?? 0;
+	const items = `${count} work ${count === 1 ? "item uses" : "items use"} it`;
+	return (
+		<AlertDialog>
+			<AlertDialogTrigger
+				aria-label={`Remove option ${option.name} from ${field.name}`}
+				disabled={disabled}
+				render={<Button variant="ghost" size="icon" />}
+			>
+				<HugeiconsIcon icon={Cancel01Icon} />
+			</AlertDialogTrigger>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						Remove "{option.name}" from {field.name}?
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{count === 0
+							? "No work item uses it."
+							: `${items}, and ${count === 1 ? "it loses" : "they lose"} this choice.`}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel>Cancel</AlertDialogCancel>
+					<AlertDialogAction variant="destructive" action={onRemove}>
+						Remove option
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+}
+
 // Every change sends the whole list back with the ids it keeps, so a renamed
 // option stays the same choice for the items that picked it.
 function OptionsEditor({
@@ -147,17 +191,14 @@ function OptionsEditor({
 									}
 								}}
 							/>
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={`Remove option ${option.name} from ${field.name}`}
+							<RemoveOptionButton
+								field={field}
+								option={option}
 								disabled={disabled}
-								onClick={() =>
+								onRemove={() =>
 									onSave(options.filter((o) => o.id !== option.id))
 								}
-							>
-								<HugeiconsIcon icon={Cancel01Icon} />
-							</Button>
+							/>
 						</li>
 					))}
 				</ul>
