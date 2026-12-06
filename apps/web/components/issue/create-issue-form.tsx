@@ -1,3 +1,6 @@
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import type { CustomFieldValue } from "@smelp/db";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
@@ -12,6 +15,10 @@ import {
 	saveCreateIssueDraft,
 	switchDraftTemplate,
 } from "#/lib/create-issue-draft";
+import {
+	customFieldsQueryOptions,
+	mergeCustomFieldValues,
+} from "#/lib/data/custom-field";
 import { invalidateCycles } from "#/lib/data/cycle";
 import {
 	type IssueTemplate,
@@ -28,6 +35,11 @@ import { ISSUE_TYPES, type IssueType } from "#/lib/issue-types";
 import { orpc } from "#/lib/orpc";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { Button } from "../ui/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "../ui/collapsible";
 import { Field, FieldGroup, FieldLabel } from "../ui/field";
 import {
 	Select,
@@ -43,6 +55,7 @@ import {
 	type CreateIssueDialogParams,
 	closeCreateIssueDialog,
 } from "./create-issue-dialog-store";
+import { CustomFieldControl } from "./custom-field-control";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
@@ -89,6 +102,14 @@ export function CreateIssueForm({
 	const { data: labels } = useQuery(
 		labelsQueryOptions({ projectId: params.projectId }),
 	);
+	const { data: customFields } = useQuery(
+		customFieldsQueryOptions({ projectId: params.projectId }),
+	);
+	// Kept beside the form rather than in the draft: they're left as they are
+	// for the next item when "Create another" is on.
+	const [fieldValues, setFieldValues] = useState<
+		Record<string, CustomFieldValue>
+	>({});
 	const templateOf = (id: string | null | undefined): IssueTemplate | null =>
 		templates?.find((template) => template.id === id) ?? null;
 	const defaultAssignee = members?.some(
@@ -163,6 +184,7 @@ export function CreateIssueForm({
 					parentId: params.parentId,
 					cycleId: destination?.kind === "cycle" ? destination.id : undefined,
 					moduleId: destination?.kind === "module" ? destination.id : undefined,
+					customFields: fieldValues,
 					workspaceId: params.workspaceId,
 					projectId: params.projectId,
 				});
@@ -379,6 +401,51 @@ export function CreateIssueForm({
 						</Field>
 					)}
 				/>
+				{customFields && customFields.length > 0 && (
+					<Collapsible className="group/more">
+						<CollapsibleTrigger
+							render={
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="-ml-2 w-fit text-muted-foreground"
+								/>
+							}
+						>
+							More fields
+							<HugeiconsIcon
+								icon={ArrowDown01Icon}
+								className="transition-transform duration-200 ease-out motion-reduce:transition-none group-data-open/more:rotate-180"
+							/>
+						</CollapsibleTrigger>
+						<CollapsibleContent>
+							<FieldGroup className="pt-2">
+								{customFields.map((field) => (
+									<Field key={field.id}>
+										{/* A FieldLabel would name a picker's search input. */}
+										<div className="text-xs font-medium text-foreground">
+											{field.name}
+										</div>
+										<CustomFieldControl
+											field={field}
+											value={fieldValues[field.id] ?? null}
+											members={members ?? []}
+											variant="form"
+											onChange={(value) =>
+												setFieldValues((current) =>
+													mergeCustomFieldValues(current, {
+														[field.id]: value,
+													}),
+												)
+											}
+										/>
+									</Field>
+								))}
+							</FieldGroup>
+						</CollapsibleContent>
+					</Collapsible>
+				)}
 			</FieldGroup>
 			<div className="mt-4 flex items-center gap-2">
 				<form.AppForm>

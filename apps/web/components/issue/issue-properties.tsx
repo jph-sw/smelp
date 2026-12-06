@@ -4,7 +4,7 @@ import {
 	Delete02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { ProjectMember, tables } from "@smelp/db";
+import type { CustomFieldValue, ProjectMember, tables } from "@smelp/db";
 import {
 	useMutation,
 	useQueryClient,
@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useDebouncedSave } from "#/hooks/use-debounced-save";
 import { useItemFieldShortcuts } from "#/hooks/use-item-shortcuts";
 import { currentUserQueryOptions } from "#/lib/auth";
+import type { CustomField } from "#/lib/data/custom-field";
 import { invalidateCycles } from "#/lib/data/cycle";
 import {
 	deleteIssue,
@@ -56,6 +57,7 @@ import {
 } from "../ui/select";
 import { toast } from "../ui/toast";
 import { AssigneeSelect } from "./assignee-select";
+import { CustomFieldsGroup } from "./custom-field-control";
 import { IssueDevelopment } from "./issue-development";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
@@ -79,6 +81,7 @@ const QUIET_INPUT =
 
 type IssueDetail = tables["issue"] & {
 	labelIds: string[];
+	customFields: Record<string, CustomFieldValue>;
 	createdByName: string | null;
 	updatedByName: string | null;
 };
@@ -292,6 +295,7 @@ export function IssueProperties({
 	modules,
 	cycles,
 	labels,
+	customFields,
 	onUpdate,
 }: {
 	issue: IssueDetail;
@@ -306,6 +310,8 @@ export function IssueProperties({
 	/** The project's cycles, for the Cycle selector. */
 	cycles: { id: string; name: string }[];
 	labels: Label[];
+	/** The project's custom fields, in their list order. */
+	customFields: CustomField[];
 	onUpdate: (changes: {
 		type?: IssueType;
 		priority?: IssuePriority;
@@ -316,6 +322,7 @@ export function IssueProperties({
 		cycleId?: string | null;
 		dueDate?: string | null;
 		estimate?: number | null;
+		customFields?: Record<string, CustomFieldValue | null>;
 	}) => void;
 }) {
 	const navigate = useNavigate();
@@ -567,6 +574,16 @@ export function IssueProperties({
 					)}
 				</PropertyRow>
 			</PropertyGroup>
+
+			<CustomFieldsGroup
+				fields={customFields}
+				values={issue.customFields}
+				members={members}
+				disabled={!canWrite}
+				onChange={(fieldId, value) =>
+					onUpdate({ customFields: { [fieldId]: value } })
+				}
+			/>
 
 			<IssueDevelopment issueId={issue.id} />
 

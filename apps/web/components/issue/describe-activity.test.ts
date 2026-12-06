@@ -21,7 +21,37 @@ const estimateChange = (oldValue: string | null, newValue: string | null) =>
 		[],
 	);
 
+const fieldChange = (
+	fieldType: string,
+	oldValue: string | null,
+	newValue: string | null,
+	reason: string | null = null,
+) =>
+	describeActivity(
+		{
+			action: "issue.custom_field_changed",
+			field: "custom_field",
+			fieldName: "Customer",
+			fieldType,
+			oldValue,
+			newValue,
+			reason,
+		},
+		[],
+		[],
+	);
+
 describe("describeActivity", () => {
+	test("describes setting, clearing and dropping a custom field value", () => {
+		expect(fieldChange("text", null, "Acme")).toBe("set Customer to Acme");
+		expect(fieldChange("text", "Acme", null)).toBe("cleared Customer");
+		expect(fieldChange("checkbox", null, "Yes")).toBe("checked Customer");
+		expect(fieldChange("checkbox", "Yes", "No")).toBe("unchecked Customer");
+		expect(fieldChange("text", "Acme", null, "moved")).toBe(
+			"dropped Customer (Acme) in the move: the new project has no matching field",
+		);
+	});
+
 	test("names the item a copy was duplicated from", () => {
 		const created = (field: string | null, relatedId: string | null) =>
 			describeActivity(

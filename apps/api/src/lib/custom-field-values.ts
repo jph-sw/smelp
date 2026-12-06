@@ -1,21 +1,20 @@
 import { ORPCError } from "@orpc/server";
-import { type CustomFieldOption, DB, type tables } from "@smelp/db";
+import {
+	type CustomFieldOption,
+	type CustomFieldValue,
+	DB,
+	type tables,
+} from "@smelp/db";
 import { eventBus } from "@smelp/events";
 import type { TransactionSQL } from "bun";
 import * as v from "valibot";
 import { Day } from "./day";
 import { displayNameOf } from "./names";
 
+export type { CustomFieldValue };
+
 const sql = new DB().sqlite;
 type Sql = typeof sql | TransactionSQL;
-
-/**
- * A work item's value for one custom field, as stored (JSON) and as the API
- * gives it: a string for text, url and date (YYYY-MM-DD), a number, an option
- * id for select, option ids for multi select, a user id for person, a boolean
- * for checkbox.
- */
-export type CustomFieldValue = string | number | boolean | string[];
 
 /** Values by field id. A field with no value is left out. */
 export type CustomFieldValues = Record<string, CustomFieldValue>;

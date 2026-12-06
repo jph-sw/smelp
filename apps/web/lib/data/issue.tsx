@@ -1,4 +1,9 @@
-import type { IssuePriority, IssueType, tables } from "@smelp/db";
+import type {
+	CustomFieldValue,
+	IssuePriority,
+	IssueType,
+	tables,
+} from "@smelp/db";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { localDay } from "../due-date";
 import { orpc } from "../orpc";
@@ -130,6 +135,8 @@ export const updateIssue = (input: {
 	cycleId?: string | null;
 	dueDate?: string | null;
 	estimate?: number | null;
+	/** Values by field id; null clears one. */
+	customFields?: Record<string, CustomFieldValue | null>;
 	before?: string;
 	after?: string;
 }) => orpc.issue.update(input);

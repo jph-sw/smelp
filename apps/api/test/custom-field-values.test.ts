@@ -55,7 +55,7 @@ async function addMember(spaceId: string, userId: string, role: string) {
 }
 
 type Field = Awaited<ReturnType<User["client"]["customFields"]["create"]>>;
-let fields: Record<string, Field>;
+let fields: Awaited<ReturnType<typeof defineFields>>;
 
 async function defineFields(projectId: string) {
 	const make = (name: string, type: Field["type"], options: string[] = []) =>
