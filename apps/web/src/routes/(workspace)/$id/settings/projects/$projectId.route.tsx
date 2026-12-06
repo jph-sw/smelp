@@ -1,5 +1,6 @@
 import {
 	Delete02Icon,
+	FlashIcon,
 	GitBranchIcon,
 	InputTextIcon,
 	LayerIcon,
@@ -105,6 +106,15 @@ function RouteComponent() {
 					>
 						<HugeiconsIcon icon={WebhookIcon} className="size-3.5" />
 						Webhooks
+					</Link>
+					<Link
+						to="/$id/settings/projects/$projectId/automation"
+						params={params}
+						activeOptions={{ exact: true }}
+						className={settingsNavLinkClassName}
+					>
+						<HugeiconsIcon icon={FlashIcon} className="size-3.5" />
+						Automation
 					</Link>
 					<Link
 						to="/$id/settings/projects/$projectId/trash"
