@@ -9,6 +9,11 @@ import {
 	remapCustomFieldValues,
 } from "../lib/custom-field-values";
 import { freezeCompleted } from "../lib/cycle-snapshot";
+import {
+	emitReleaseChanges,
+	releaseIdsOfIssue,
+	remapIssueReleases,
+} from "../lib/issue-releases";
 import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
 import { rankAtEnd } from "../lib/rank";
@@ -20,7 +25,8 @@ const sql = new DB().sqlite;
 // comments, activity, links, attachments, relations and watchers. What belongs
 // to the old project can't come along: its cycle, module and parent are cleared,
 // labels carry over only where the target has one with the same name, custom
-// field values only where it has a field with the same name and type, and its
+// field values only where it has a field with the same name and type, releases
+// only where it has one with the same name, and its
 // sub-items stay behind as top-level items. Watchers and the assignee who aren't
 // members of the target project are dropped, since they couldn't open it there.
 export const moveIssue = base
@@ -170,6 +176,12 @@ export const moveIssue = base
 				old.projectId,
 				target,
 			);
+			const droppedReleases = await remapIssueReleases(
+				tx,
+				old.id,
+				newId,
+				target.id,
+			);
 
 			// The history follows the item, and so does who may see it in the feed.
 			await tx`
@@ -202,10 +214,16 @@ export const moveIssue = base
 			// digest rows that couldn't come along) goes with it.
 			await tx`DELETE FROM issue WHERE id = ${old.id}`;
 
-			return { old, issue: row, children, dropped: fields.dropped };
+			return {
+				old,
+				issue: row,
+				children,
+				dropped: fields.dropped,
+				droppedReleases,
+			};
 		});
 
-		const { old, issue, children, dropped } = moved;
+		const { old, issue, children, dropped, droppedReleases } = moved;
 		const event = {
 			entityId: issue.id,
 			workspaceId: issue.workspaceId,
@@ -240,6 +258,7 @@ export const moveIssue = base
 		}
 		// A note in the timeline for each value the target project had no field for.
 		await emitCustomFieldChanges(issue, caller.userId, dropped, "moved");
+		emitReleaseChanges(issue, caller.userId, droppedReleases, "moved");
 		for (const child of children) {
 			eventBus.emit({
 				type: "issue.updated",
@@ -260,5 +279,6 @@ export const moveIssue = base
 			...issue,
 			labelIds: await labelIdsOfIssue(issue.id),
 			customFields: await customFieldValuesOf(issue.id),
+			...(await releaseIdsOfIssue(issue.id)),
 		};
 	});

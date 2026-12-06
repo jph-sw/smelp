@@ -201,6 +201,21 @@ export type DomainEvent =
 				reason?: "moved";
 			}
 	  >
+	// A release was added to an item or taken off it. field says which list,
+	// "fixRelease" or "affectsRelease". The values are the release's name, kept so
+	// the log reads well after a rename or delete. reason "moved": a move to
+	// another project dropped it, because the target has no release of that name;
+	// "deleted": the release itself was deleted.
+	| Event<
+			"issue.release_added" | "issue.release_removed",
+			IssueRef & {
+				field: "fixRelease" | "affectsRelease";
+				oldValue: string | null;
+				newValue: string | null;
+				releaseId: string;
+				reason?: "moved" | "deleted";
+			}
+	  >
 	| Event<"issue.link_added", LinkChange>
 	| Event<"issue.link_updated", LinkChange>
 	| Event<"issue.link_removed", LinkChange>

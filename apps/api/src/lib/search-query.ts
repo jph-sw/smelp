@@ -18,6 +18,10 @@ export type SearchFilters = {
 	project: string[];
 	cycle: string[];
 	module: string[];
+	/** Fix release names, or "none". */
+	release: string[];
+	/** Affects release names, or "none". */
+	affects: string[];
 	created: DateBound[];
 	updated: DateBound[];
 	is: SearchFlag[];
@@ -41,6 +45,8 @@ const KEYS = [
 	"project",
 	"cycle",
 	"module",
+	"release",
+	"affects",
 	"created",
 	"updated",
 	"is",
@@ -57,6 +63,8 @@ const EXAMPLES: Record<Key, string> = {
 	project: "project:WEB",
 	cycle: "cycle:current",
 	module: "module:Billing",
+	release: 'release:"2.4"',
+	affects: 'affects:"2.3"',
 	created: "created:>=2026-11-01",
 	updated: "updated:<2026-11-01",
 	is: "is:overdue",
@@ -77,6 +85,8 @@ const emptyFilters = (): SearchFilters => ({
 	project: [],
 	cycle: [],
 	module: [],
+	release: [],
+	affects: [],
 	created: [],
 	updated: [],
 	is: [],

@@ -21,6 +21,14 @@ import { freezeCompleted } from "../lib/cycle-snapshot";
 import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
 import { currentIssueId } from "../lib/issue-redirect";
+import {
+	copyIssueReleases,
+	emitReleaseChanges,
+	type ReleaseChange,
+	ReleaseIdsInput,
+	releaseIdsOfIssue,
+	writeIssueReleases,
+} from "../lib/issue-releases";
 import { labelIdsOfIssue } from "../lib/labels";
 import { mentionedUserIds } from "../lib/mentions";
 import { displayNameOf } from "../lib/names";
@@ -285,6 +293,7 @@ export const findIssue = base
 			...issue,
 			labelIds: await labelIdsOfIssue(issue.id),
 			customFields: await customFieldValuesOf(issue.id),
+			...(await releaseIdsOfIssue(issue.id)),
 		};
 	});
 
@@ -308,6 +317,10 @@ export const updateIssue = base
 			estimate: v.optional(v.nullable(Estimate)),
 			// Values by field id; null clears one. Fields left out keep their value.
 			customFields: v.optional(CustomFieldValuesInput),
+			// Release ids of the item's project. A list replaces the item's list of
+			// that kind; one left out keeps its releases.
+			fixReleaseIds: v.optional(ReleaseIdsInput),
+			affectsReleaseIds: v.optional(ReleaseIdsInput),
 			before: v.optional(NonEmpty),
 			after: v.optional(NonEmpty),
 		}),
@@ -405,12 +418,16 @@ export const updateIssue = base
 						input.customFields,
 					)
 				: [];
+			const releaseChanges = await writeIssueReleases(tx, oldIssue, {
+				fixReleaseIds: input.fixReleaseIds,
+				affectsReleaseIds: input.affectsReleaseIds,
+			});
 
 			if (!Object.values(changed).some(Boolean)) {
 				// Reordering the backlog isn't an edit of the item: nothing is logged,
 				// and the item keeps its last change time.
 				if (placement) await moveRank(tx, oldIssue, placement);
-				if (customChanges.length > 0) {
+				if (customChanges.length > 0 || releaseChanges.length > 0) {
 					await tx`
 						UPDATE issue SET updatedAt = ${Date.now()}, updatedBy = ${caller.userId}
 						WHERE id = ${input.id}
@@ -421,6 +438,7 @@ export const updateIssue = base
 					issue: await reread(),
 					changed: null,
 					customChanges,
+					releaseChanges,
 				};
 			}
 
@@ -475,6 +493,7 @@ export const updateIssue = base
 				oldCycleName,
 				newCycleName,
 				customChanges,
+				releaseChanges,
 			};
 		});
 
@@ -483,9 +502,11 @@ export const updateIssue = base
 			caller.userId,
 			result.customChanges,
 		);
+		emitReleaseChanges(result.issue, caller.userId, result.releaseChanges);
 		const withValues = async (issue: tables["issue"]) => ({
 			...issue,
 			customFields: await customFieldValuesOf(issue.id),
+			...(await releaseIdsOfIssue(issue.id)),
 		});
 		if (!result.changed) return withValues(result.issue);
 		const { oldIssue, issue, oldCycleName, newCycleName } = result;
@@ -754,6 +775,9 @@ export const createIssue = base
 			estimate: v.optional(Estimate),
 			// Values by field id. Null or an empty value leaves a field unset.
 			customFields: v.optional(CustomFieldValuesInput),
+			// Release ids of the project.
+			fixReleaseIds: v.optional(ReleaseIdsInput),
+			affectsReleaseIds: v.optional(ReleaseIdsInput),
 			workspaceId: v.string(),
 			projectId: v.string(),
 		}),
@@ -790,6 +814,7 @@ export const createIssue = base
 		let newCycleName: string | null = null;
 		let newModuleName: string | null = null;
 		let customChanges: CustomFieldChange[] = [];
+		let releaseChanges: ReleaseChange[] = [];
 		try {
 			// In one transaction, so two items created at once don't share a number or
 			// a rank. It takes the write lock before reading, so another process's write
@@ -842,6 +867,10 @@ export const createIssue = base
 						input.customFields,
 					);
 				}
+				releaseChanges = await writeIssueReleases(tx, row, {
+					fixReleaseIds: input.fixReleaseIds,
+					affectsReleaseIds: input.affectsReleaseIds,
+				});
 				return row;
 			});
 		} catch (e) {
@@ -873,8 +902,13 @@ export const createIssue = base
 			module: newModuleName,
 		});
 		await emitCustomFieldChanges(issue, caller.userId, customChanges);
+		emitReleaseChanges(issue, caller.userId, releaseChanges);
 
-		return { ...issue, customFields: await customFieldValuesOf(issue.id) };
+		return {
+			...issue,
+			customFields: await customFieldValuesOf(issue.id),
+			...(await releaseIdsOfIssue(issue.id)),
+		};
 	});
 
 // A copy starts over: it goes to the project's default state, unassigned, outside
@@ -892,7 +926,7 @@ export const duplicateIssue = base
 			"content:write",
 		);
 
-		const { issue, labelNames, newModuleName } = await sql.begin(
+		const { issue, labelNames, newModuleName, releases } = await sql.begin(
 			"IMMEDIATE",
 			async (tx) => {
 				// Read again inside the lock, so the copy matches the item as it is now.
@@ -951,6 +985,7 @@ export const duplicateIssue = base
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
 				await copyCustomFieldValues(tx, original.id, row.id);
+				const releases = await copyIssueReleases(tx, original.id, row.id);
 				if (labels.length > 0) {
 					const links: tables["issue_label"][] = labels.map((label) => ({
 						issueId: row.id,
@@ -962,6 +997,7 @@ export const duplicateIssue = base
 					issue: row,
 					labelNames: labels.map((label) => label.name),
 					newModuleName: await moduleName(row.moduleId),
+					releases,
 				};
 			},
 		);
@@ -1010,6 +1046,7 @@ export const duplicateIssue = base
 				},
 			});
 		}
+		emitReleaseChanges(issue, caller.userId, releases);
 
 		return issue;
 	});

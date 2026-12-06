@@ -19,3 +19,14 @@ export type release = {
 	createdBy: string | null;
 	updatedAt: number;
 };
+
+export const ISSUE_RELEASE_KINDS = ["fix", "affects"] as const;
+/** "fix": the release ships the work. "affects": a bug was found in it. */
+export type IssueReleaseKind = (typeof ISSUE_RELEASE_KINDS)[number];
+
+/** A work item's link to a release of its project. */
+export type issue_release = {
+	issueId: string;
+	releaseId: string;
+	kind: IssueReleaseKind;
+};

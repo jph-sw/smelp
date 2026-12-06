@@ -3,6 +3,7 @@ import { DB, DEFAULTS, type tables } from "@smelp/db";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
+import { detachRelease, emitReleaseChanges } from "../lib/issue-releases";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -230,8 +231,17 @@ export const deleteRelease = base
 	.input(v.object({ id: NonEmpty }))
 	.handler(async ({ input, context }) => {
 		const found = await requireManageableRelease(context.headers, input.id);
-		const deleted =
-			await sql`DELETE FROM release WHERE id = ${found.id} RETURNING id`;
-		if (deleted.length === 0) throw new ORPCError("NOT_FOUND");
+		const caller = await requireUser(context.headers);
+		// The work items stay, without the release, and each gets a timeline entry.
+		const result = await sql.begin("IMMEDIATE", async (tx) => {
+			const detached = await detachRelease(tx, found, caller.userId);
+			const deleted =
+				await tx`DELETE FROM release WHERE id = ${found.id} RETURNING id`;
+			return { detached, deleted: deleted.length > 0 };
+		});
+		if (!result.deleted) throw new ORPCError("NOT_FOUND");
+		for (const { issue, change } of result.detached) {
+			emitReleaseChanges(issue, caller.userId, [change], "deleted");
+		}
 		return { id: found.id };
 	});
