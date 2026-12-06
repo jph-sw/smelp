@@ -48,6 +48,7 @@ import { Route as workspaceIdProjectsProjectIdModulesModuleIdRouteImport } from 
 import { Route as workspaceIdProjectsProjectIdReleasesIndexRouteImport } from './routes/(workspace)/$id/projects/$projectId/releases/index'
 import { Route as workspaceIdProjectsProjectIdReleasesReleaseIdRouteImport } from './routes/(workspace)/$id/projects/$projectId/releases/$releaseId'
 import { Route as workspaceIdSettingsProjectsProjectIdIndexRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.index'
+import { Route as workspaceIdSettingsProjectsProjectIdAutomationRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.automation'
 import { Route as workspaceIdSettingsProjectsProjectIdFieldsRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.fields'
 import { Route as workspaceIdSettingsProjectsProjectIdGithubRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.github'
 import { Route as workspaceIdSettingsProjectsProjectIdLabelsRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.labels'
@@ -274,6 +275,12 @@ const workspaceIdSettingsProjectsProjectIdIndexRoute =
     path: '/',
     getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
   } as any)
+const workspaceIdSettingsProjectsProjectIdAutomationRoute =
+  workspaceIdSettingsProjectsProjectIdAutomationRouteImport.update({
+    id: '/automation',
+    path: '/automation',
+    getParentRoute: () => workspaceIdSettingsProjectsProjectIdRouteRoute,
+  } as any)
 const workspaceIdSettingsProjectsProjectIdFieldsRoute =
   workspaceIdSettingsProjectsProjectIdFieldsRouteImport.update({
     id: '/fields',
@@ -358,6 +365,7 @@ export interface FileRoutesByFullPath {
   '/$id/projects/$projectId/cycles/$cycleId': typeof workspaceIdProjectsProjectIdCyclesCycleIdRoute
   '/$id/projects/$projectId/modules/$moduleId': typeof workspaceIdProjectsProjectIdModulesModuleIdRoute
   '/$id/projects/$projectId/releases/$releaseId': typeof workspaceIdProjectsProjectIdReleasesReleaseIdRoute
+  '/$id/settings/projects/$projectId/automation': typeof workspaceIdSettingsProjectsProjectIdAutomationRoute
   '/$id/settings/projects/$projectId/fields': typeof workspaceIdSettingsProjectsProjectIdFieldsRoute
   '/$id/settings/projects/$projectId/github': typeof workspaceIdSettingsProjectsProjectIdGithubRoute
   '/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
@@ -401,6 +409,7 @@ export interface FileRoutesByTo {
   '/$id/projects/$projectId/cycles/$cycleId': typeof workspaceIdProjectsProjectIdCyclesCycleIdRoute
   '/$id/projects/$projectId/modules/$moduleId': typeof workspaceIdProjectsProjectIdModulesModuleIdRoute
   '/$id/projects/$projectId/releases/$releaseId': typeof workspaceIdProjectsProjectIdReleasesReleaseIdRoute
+  '/$id/settings/projects/$projectId/automation': typeof workspaceIdSettingsProjectsProjectIdAutomationRoute
   '/$id/settings/projects/$projectId/fields': typeof workspaceIdSettingsProjectsProjectIdFieldsRoute
   '/$id/settings/projects/$projectId/github': typeof workspaceIdSettingsProjectsProjectIdGithubRoute
   '/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
@@ -451,6 +460,7 @@ export interface FileRoutesById {
   '/(workspace)/$id/projects/$projectId/cycles/$cycleId': typeof workspaceIdProjectsProjectIdCyclesCycleIdRoute
   '/(workspace)/$id/projects/$projectId/modules/$moduleId': typeof workspaceIdProjectsProjectIdModulesModuleIdRoute
   '/(workspace)/$id/projects/$projectId/releases/$releaseId': typeof workspaceIdProjectsProjectIdReleasesReleaseIdRoute
+  '/(workspace)/$id/settings/projects/$projectId/automation': typeof workspaceIdSettingsProjectsProjectIdAutomationRoute
   '/(workspace)/$id/settings/projects/$projectId/fields': typeof workspaceIdSettingsProjectsProjectIdFieldsRoute
   '/(workspace)/$id/settings/projects/$projectId/github': typeof workspaceIdSettingsProjectsProjectIdGithubRoute
   '/(workspace)/$id/settings/projects/$projectId/labels': typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
@@ -501,6 +511,7 @@ export interface FileRouteTypes {
     | '/$id/projects/$projectId/cycles/$cycleId'
     | '/$id/projects/$projectId/modules/$moduleId'
     | '/$id/projects/$projectId/releases/$releaseId'
+    | '/$id/settings/projects/$projectId/automation'
     | '/$id/settings/projects/$projectId/fields'
     | '/$id/settings/projects/$projectId/github'
     | '/$id/settings/projects/$projectId/labels'
@@ -544,6 +555,7 @@ export interface FileRouteTypes {
     | '/$id/projects/$projectId/cycles/$cycleId'
     | '/$id/projects/$projectId/modules/$moduleId'
     | '/$id/projects/$projectId/releases/$releaseId'
+    | '/$id/settings/projects/$projectId/automation'
     | '/$id/settings/projects/$projectId/fields'
     | '/$id/settings/projects/$projectId/github'
     | '/$id/settings/projects/$projectId/labels'
@@ -593,6 +605,7 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/projects/$projectId/cycles/$cycleId'
     | '/(workspace)/$id/projects/$projectId/modules/$moduleId'
     | '/(workspace)/$id/projects/$projectId/releases/$releaseId'
+    | '/(workspace)/$id/settings/projects/$projectId/automation'
     | '/(workspace)/$id/settings/projects/$projectId/fields'
     | '/(workspace)/$id/settings/projects/$projectId/github'
     | '/(workspace)/$id/settings/projects/$projectId/labels'
@@ -896,6 +909,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdIndexRouteImport
       parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
     }
+    '/(workspace)/$id/settings/projects/$projectId/automation': {
+      id: '/(workspace)/$id/settings/projects/$projectId/automation'
+      path: '/automation'
+      fullPath: '/$id/settings/projects/$projectId/automation'
+      preLoaderRoute: typeof workspaceIdSettingsProjectsProjectIdAutomationRouteImport
+      parentRoute: typeof workspaceIdSettingsProjectsProjectIdRouteRoute
+    }
     '/(workspace)/$id/settings/projects/$projectId/fields': {
       id: '/(workspace)/$id/settings/projects/$projectId/fields'
       path: '/fields'
@@ -1024,6 +1044,7 @@ const workspaceIdSettingsWorkspaceRouteRouteWithChildren =
   )
 
 interface workspaceIdSettingsProjectsProjectIdRouteRouteChildren {
+  workspaceIdSettingsProjectsProjectIdAutomationRoute: typeof workspaceIdSettingsProjectsProjectIdAutomationRoute
   workspaceIdSettingsProjectsProjectIdFieldsRoute: typeof workspaceIdSettingsProjectsProjectIdFieldsRoute
   workspaceIdSettingsProjectsProjectIdGithubRoute: typeof workspaceIdSettingsProjectsProjectIdGithubRoute
   workspaceIdSettingsProjectsProjectIdLabelsRoute: typeof workspaceIdSettingsProjectsProjectIdLabelsRoute
@@ -1037,6 +1058,8 @@ interface workspaceIdSettingsProjectsProjectIdRouteRouteChildren {
 
 const workspaceIdSettingsProjectsProjectIdRouteRouteChildren: workspaceIdSettingsProjectsProjectIdRouteRouteChildren =
   {
+    workspaceIdSettingsProjectsProjectIdAutomationRoute:
+      workspaceIdSettingsProjectsProjectIdAutomationRoute,
     workspaceIdSettingsProjectsProjectIdFieldsRoute:
       workspaceIdSettingsProjectsProjectIdFieldsRoute,
     workspaceIdSettingsProjectsProjectIdGithubRoute:

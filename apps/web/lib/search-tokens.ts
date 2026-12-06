@@ -130,3 +130,24 @@ export function searchTokenSuggestions(
 			return { token, text: `${before}${token} ` };
 		});
 }
+
+export type SearchToken = {
+	text: string;
+	/** A filter the search knows, one it doesn't, OR, or words to look for. */
+	kind: "filter" | "unknown" | "operator" | "text";
+};
+
+const WORD = /(?:[^\s"]+|"[^"]*"?)+/g;
+
+/** Splits a search into its words, marking which are filters, for highlighting. */
+export function searchTokens(text: string): SearchToken[] {
+	return [...text.matchAll(WORD)].map(([word]) => {
+		if (word === "OR") return { text: word, kind: "operator" };
+		const bare = word.replace(/^(?:-?\()*-?/, "");
+		const colon = bare.indexOf(":");
+		if (colon <= 0) return { text: word, kind: "text" };
+		const key = bare.slice(0, colon).toLowerCase();
+		const known = (SEARCH_KEYS as readonly string[]).includes(key);
+		return { text: word, kind: known ? "filter" : "unknown" };
+	});
+}

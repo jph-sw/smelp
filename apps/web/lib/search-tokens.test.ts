@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { searchTokenSuggestions } from "./search-tokens";
+import { searchTokenSuggestions, searchTokens } from "./search-tokens";
 
 const sources = {
 	members: ["Ada Lovelace", "grace"],
@@ -112,5 +112,20 @@ describe("searchTokenSuggestions field:", () => {
 		]);
 		expect(tokens("((-pri")).toEqual(["((-priority:"]);
 		expect(tokens("type:bug OR")).toEqual([]);
+	});
+});
+
+describe("searchTokens", () => {
+	test("marks known filters, unknown ones, OR and plain words", () => {
+		expect(
+			searchTokens('type:bug -label:"needs info" OR (colour:red login'),
+		).toEqual([
+			{ text: "type:bug", kind: "filter" },
+			{ text: '-label:"needs info"', kind: "filter" },
+			{ text: "OR", kind: "operator" },
+			{ text: "(colour:red", kind: "unknown" },
+			{ text: "login", kind: "text" },
+		]);
+		expect(searchTokens("  ")).toEqual([]);
 	});
 });
