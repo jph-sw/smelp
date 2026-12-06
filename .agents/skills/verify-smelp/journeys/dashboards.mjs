@@ -1,13 +1,17 @@
 // Feature: features/dashboards.md (`dash-create`, `dash-gadget-add`,
-// `dash-arrange`, `dash-persist`, `dash-phone`).
+// `dash-arrange`, `dash-persist`, `dash-phone`, `dash-share`, `dash-duplicate`,
+// `dash-home`, `dash-workspace-home`, `dash-public`).
 // Creates a dashboard from the sidebar, adds two Work items gadgets with
 // different queries, moves and resizes them, reloads to see the same layout
-// with current results, and checks the single column at phone width.
+// with current results, and checks the single column at phone width. Then
+// shares it; a second member opens it read-only, duplicates it and makes the
+// copy their home; an admin sets the workspace's default home; and a signed-out
+// visitor to the public workspace sees only the public project's items.
 const stamp = Date.now();
 const alpha = `Alpha${stamp}`;
 const beta = `Beta${stamp}`;
 
-export default async ({ page, seed, step, shot, aria, expect }) => {
+export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => {
 	const rpc = async (procedure, json) => {
 		const res = await page.request.post(`/rpc/${procedure}`, { data: { json } });
 		if (res.status() !== 200) throw new Error(`${procedure}: ${res.status()} ${await res.text()}`);
@@ -132,4 +136,172 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 	expect(phone.lefts.every((x) => x === 16) && phone.rights.every((x) => x === 16), `16px gutters (left ${phone.lefts}, right ${phone.rights})`);
 	await shot("phone");
 	await aria("phone", page.getByRole("main"));
+
+	await page.setViewportSize({ width: 1280, height: 900 });
+
+	step("Share the dashboard from its menu");
+	await page.reload();
+	await page.getByText("Private", { exact: true }).waitFor();
+	await page.getByRole("button", { name: "More for this dashboard" }).click();
+	await page.getByRole("menuitem", { name: "Share with workspace" }).click();
+	await page.getByText("Shared with the workspace", { exact: true }).waitFor();
+	expect((await rpc("dashboards/get", { id: found.id })).shared === 1, "dashboards/get says it's shared");
+	await shot("shared");
+
+	step("Setup: a second member, from an invite, in project VER");
+	const invite = await rpc("workspaceInvites/create", { workspaceId: seed.workspaceId, role: "member" });
+	const browser = page.context().browser();
+	const origin = new URL(page.url()).origin;
+	const memberContext = await browser.newContext({
+		baseURL: origin,
+		extraHTTPHeaders: { "x-csrf-token": "orpc" },
+		viewport: { width: 1280, height: 900 },
+	});
+	const member = await memberContext.newPage();
+	const signUp = await member.request.post("/rpc/auth/signUp", {
+		data: {
+			json: {
+				email: `dash-member-${stamp}@example.test`,
+				fullName: "Dash Member",
+				displayName: `dashmember${stamp % 100000}`,
+				password: "correct-horse-battery",
+				inviteToken: invite.token,
+			},
+		},
+	});
+	expect(signUp.ok(), `member signed up (${signUp.status()})`);
+	const me = (await (await member.request.post("/rpc/auth/me", { data: { json: {} } })).json()).json;
+	await rpc("projectMembers/add", { projectId: seed.projectId, userId: me.user.id, role: "member" });
+	const memberRpc = async (procedure, json) => {
+		const res = await member.request.post(`/rpc/${procedure}`, { data: { json } });
+		if (res.status() !== 200) throw new Error(`${procedure}: ${res.status()} ${await res.text()}`);
+		return (await res.json()).json;
+	};
+	const memberShot = (label) => member.screenshot({ path: `${evidenceDir}/member-${label}.png`, fullPage: true });
+
+	step("The member opens the shared dashboard from the sidebar: read-only");
+	await member.goto(`/${seed.workspaceId}`);
+	const sharedNav = member.getByRole("list", { name: "Shared dashboards" });
+	await sharedNav.getByRole("link", { name: `Week ${stamp}` }).click();
+	await member.getByRole("heading", { name: `Week ${stamp}` }).waitFor();
+	const memberGadgets = member.getByRole("list", { name: "Gadgets" });
+	await memberGadgets.getByRole("link", { name: `${alpha} second` }).waitFor();
+	expect((await member.getByRole("button", { name: "Edit", exact: true }).count()) === 0, "no Edit button for the member");
+	expect((await member.getByRole("button", { name: "Add gadget" }).count()) === 0, "no Add gadget for the member");
+	await member.getByRole("button", { name: "More for this dashboard" }).click();
+	await member.getByRole("menuitem", { name: "Duplicate" }).waitFor();
+	expect((await member.getByRole("menuitem", { name: "Rename" }).count()) === 0, "no Rename in the member's menu");
+	expect((await member.getByRole("menuitem", { name: "Delete" }).count()) === 0, "no Delete in the member's menu");
+	await memberShot("shared-read-only");
+	const renameRefused = await member.request.post("/rpc/dashboards/update", {
+		data: { json: { id: found.id, name: "Taken over" } },
+	});
+	expect(renameRefused.status() === 403, `the API refuses the member's rename (${renameRefused.status()})`);
+
+	step("The member duplicates it");
+	await member.getByRole("menuitem", { name: "Duplicate" }).click();
+	await member.getByRole("heading", { name: `Week ${stamp} (copy)` }).waitFor();
+	await member.getByText("Private", { exact: true }).waitFor();
+	await memberGadgets.getByRole("link", { name: `${alpha} second` }).waitFor();
+	const copyId = new URL(member.url()).pathname.split("/").pop();
+	const copy = await memberRpc("dashboards/get", { id: copyId });
+	expect(
+		copy.userId === me.user.id && copy.shared === 0 && copy.canEdit &&
+			JSON.stringify(copy.gadgets.map((g) => [g.title, g.width, g.height])) === '[["Betas",2,2],["Alphas",3,3]]',
+		"the copy is the member's, private, editable, with the same gadgets and sizes",
+	);
+	await memberShot("copy");
+
+	step("The member opens the copy as their home");
+	await member.getByRole("button", { name: "More for this dashboard" }).click();
+	await member.getByRole("menuitem", { name: "Open as my home" }).click();
+	await member.getByText("· Your home page").waitFor();
+	await member.getByRole("link", { name: "Home", exact: true }).click();
+	await member.getByRole("heading", { name: `Week ${stamp} (copy)` }).waitFor();
+	expect(new URL(member.url()).pathname === `/${seed.workspaceId}`, "Home is the workspace URL and shows the copy");
+	await member.reload();
+	await member.getByRole("heading", { name: `Week ${stamp} (copy)` }).waitFor();
+	const memberHome = await memberRpc("dashboards/home", { workspaceId: seed.workspaceId });
+	expect(memberHome.source === "personal" && memberHome.dashboard.id === copyId, "dashboards/home: the member's own choice, the copy");
+	await memberShot("home-is-copy");
+
+	step("There's a way back to the regular workspace page");
+	await member.getByRole("link", { name: "Go to the workspace overview" }).click();
+	await member.getByRole("heading", { name: "Verify Team" }).waitFor();
+	await member.getByRole("note").filter({ hasText: "Home opens" }).waitFor();
+	await memberShot("overview");
+
+	step("An admin makes the shared dashboard the workspace's default home");
+	await page.goto(`/${seed.workspaceId}/settings/workspace`);
+	await page.getByRole("combobox", { name: "Home page" }).click();
+	await page.getByRole("option", { name: `Week ${stamp}` }).click();
+	await page.getByText("Home page saved.").first().waitFor();
+	await shot("workspace-home-setting");
+	await page.goto(`/${seed.workspaceId}`);
+	await page.getByRole("heading", { name: `Week ${stamp}` }).waitFor();
+	const adminHome = await rpc("dashboards/home", { workspaceId: seed.workspaceId });
+	expect(adminHome.source === "workspace" && adminHome.dashboard.id === found.id, "the admin, with no choice of their own, opens the workspace default");
+	await member.goto(`/${seed.workspaceId}`);
+	await member.getByRole("heading", { name: `Week ${stamp} (copy)` }).waitFor();
+	expect(true, "the member's own choice still wins over the default");
+
+	step("A deleted home falls back: the member deletes the copy and gets the default");
+	await member.goto(`/${seed.workspaceId}/dashboards/${copyId}`);
+	await member.getByRole("button", { name: "More for this dashboard" }).click();
+	await member.getByRole("menuitem", { name: "Delete" }).click();
+	await member.getByRole("button", { name: "Delete dashboard" }).click();
+	await member.getByRole("heading", { name: "Dashboards" }).waitFor();
+	await member.goto(`/${seed.workspaceId}`);
+	await member.getByRole("heading", { name: `Week ${stamp}`, exact: true }).waitFor();
+	await memberShot("fallback-to-default");
+	await memberContext.close();
+
+	step("Setup: a private project with an item the Alphas query matches; instance and workspace made public");
+	const privateKey = `DP${stamp % 1000}`.slice(0, 5);
+	await rpc("project/create", {
+		id: privateKey,
+		name: "Dash private",
+		description: "",
+		access: "private",
+		icon: "AppWindowIcon",
+		workspaceId: seed.workspaceId,
+	});
+	const [privateState] = await rpc("states/find", { projectId: privateKey });
+	await rpc("issue/create", {
+		title: `${alpha} secret`,
+		description: "",
+		state: privateState.id,
+		workspaceId: seed.workspaceId,
+		projectId: privateKey,
+	});
+	await rpc("instance/update", { publicAccess: true });
+	await rpc("workspace/update", { workspaceId: seed.workspaceId, public: true });
+	await page.goto(`/${seed.workspaceId}/dashboards/${found.id}`);
+	await gadgets.getByRole("link", { name: `${alpha} secret` }).waitFor();
+	expect(true, "the admin's Alphas gadget lists the private project's item");
+
+	step("A signed-out visitor opens the shared dashboard");
+	const visitorContext = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 900 } });
+	const visitor = await visitorContext.newPage();
+	await visitor.goto(`/${seed.workspaceId}/dashboards/${found.id}`);
+	await visitor.getByRole("heading", { name: `Week ${stamp}` }).waitFor();
+	const visitorGadgets = visitor.getByRole("list", { name: "Gadgets" });
+	await visitorGadgets.getByRole("link", { name: `${alpha} second` }).waitFor();
+	expect(
+		(await visitorGadgets.getByRole("link", { name: `${alpha} secret` }).count()) === 0,
+		"the visitor doesn't see the private project's item",
+	);
+	expect((await visitor.getByRole("button", { name: "More for this dashboard" }).count()) === 0, "no dashboard menu for the visitor");
+	await visitor.getByText("Each gadget shows this workspace's public projects.").waitFor();
+	await visitor.screenshot({ path: `${evidenceDir}/visitor-dashboard.png`, fullPage: true });
+	const visitorRun = await visitor.request.post("/rpc/dashboards/gadgets/run", {
+		data: { json: { id: stored.gadgets.find((g) => g.title === "Alphas").id } },
+		headers: { "x-csrf-token": "orpc" },
+	});
+	const visitorTitles = (await visitorRun.json()).json.data.items.map((item) => item.title);
+	expect(
+		visitorTitles.length === 2 && !visitorTitles.includes(`${alpha} secret`),
+		`gadgets/run as the visitor: ${JSON.stringify(visitorTitles)}`,
+	);
+	await visitorContext.close();
 };
