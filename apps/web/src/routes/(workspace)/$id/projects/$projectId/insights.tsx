@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { BarList } from "#/components/charts/bar-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import {
 	Select,
@@ -269,33 +270,16 @@ function Workload({ rows }: { rows: ProjectInsights["workload"] }) {
 	if (rows.length === 0) {
 		return <p className="text-sm text-muted-foreground">No open work.</p>;
 	}
-	const max = Math.max(...rows.map((row) => row.items));
 	return (
-		<ul className="flex flex-col gap-2 rounded-lg border p-3">
-			{rows.map((row) => (
-				<li
-					key={row.assignee?.id ?? "unassigned"}
-					className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm"
-				>
-					<span
-						className={
-							row.assignee ? "truncate" : "truncate text-muted-foreground"
-						}
-					>
-						{row.assignee?.name ?? "Unassigned"}
-					</span>
-					<span aria-hidden className="h-2 rounded-sm bg-muted">
-						<span
-							className="block h-full rounded-sm bg-primary"
-							style={{ width: `${(row.items / max) * 100}%` }}
-						/>
-					</span>
-					<span className="text-xs text-muted-foreground tabular-nums">
-						{row.items} {row.items === 1 ? "item" : "items"} ·{" "}
-						{formatShortPoints(row.points)}
-					</span>
-				</li>
-			))}
-		</ul>
+		<BarList
+			className="rounded-lg border p-3"
+			rows={rows.map((row) => ({
+				key: row.assignee?.id ?? "unassigned",
+				label: row.assignee?.name ?? "Unassigned",
+				muted: !row.assignee,
+				value: row.items,
+				detail: `${row.items} ${row.items === 1 ? "item" : "items"} · ${formatShortPoints(row.points)}`,
+			}))}
+		/>
 	);
 }
