@@ -90,6 +90,11 @@ export type {
 	GadgetResult,
 	GadgetTypeName,
 } from "./lib/gadgets";
+export type {
+	GroupField,
+	GroupValue,
+	IssueCounts,
+} from "./lib/issue-aggregate";
 export type { LiveEvent } from "./lib/live";
 export type { AppRouter } from "./router";
 export type {

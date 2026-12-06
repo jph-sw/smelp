@@ -352,14 +352,11 @@ async function readableProject(workspaceId: string, userId: string) {
 }
 
 async function findReadableIssues(
-	workspaceId: string,
-	userId: string,
+	readable: SQL.Query<unknown>,
 	matches: SQL.Query<unknown>,
 	orderBy: SQL.Query<unknown> = sql`issue.updatedAt DESC`,
 	join: SQL.Query<unknown> = sql``,
 ) {
-	const { readable } = await readableProject(workspaceId, userId);
-
 	const rows = (await sql`
 		SELECT
 			issue.id,
@@ -975,21 +972,24 @@ export const searchIssues = base
 		return runIssueSearch(caller.userId, workspace, input);
 	});
 
+export type IssueSearchInput = {
+	query: string;
+	projectId?: string;
+	today?: string;
+};
+
 /**
- * searchIssues for a person who has already been let into the workspace, so a
- * job with no request, like a saved search's email, searches as them.
+ * What a search matches, as SQL for a query over issue joined to project and
+ * state, with `join` added: the search's filters and words, and `readable`,
+ * the projects the person may read. Throws BAD_REQUEST for a query with
+ * mistakes. Null when the query asks for nothing (no filters, under two
+ * letters of text), which finds nothing.
  */
-export async function runIssueSearch(
+export async function prepareIssueSearch(
 	userId: string,
 	workspace: tables["workspace"],
-	input: {
-		query: string;
-		projectId?: string;
-		order?: "updated" | "rank";
-		today?: string;
-	},
+	input: IssueSearchInput,
 ) {
-	const caller = { userId };
 	const today = input.today ?? new Date().toISOString().slice(0, 10);
 	const {
 		text: query,
@@ -1000,9 +1000,9 @@ export async function runIssueSearch(
 		errors,
 	} = parseSearchQuery(input.query.trim(), { today });
 	const filtered = where !== null || sort !== null;
-	if (!filtered && query.length < 2 && errors.length === 0) return [];
+	if (!filtered && query.length < 2 && errors.length === 0) return null;
+	const { readable } = await readableProject(workspace.id, userId);
 	if (filtered) {
-		const { readable } = await readableProject(workspace.id, caller.userId);
 		for (const set of [filters, exclude]) {
 			errors.push(...(await unknownNames(set, workspace.spaceId, readable)));
 		}
@@ -1020,7 +1020,7 @@ export async function runIssueSearch(
 		))`;
 	const titleLike = sql`issue.title LIKE ${pattern} ESCAPE '!'`;
 	// bm25 weighs a word in the title ten times one in a comment. Lower is better.
-	const hits = match
+	const join = match
 		? sql`LEFT JOIN (
 				SELECT r.issueId, bm25(issue_search, 10.0, 2.0, 1.0) AS score
 				FROM issue_search
@@ -1038,7 +1038,7 @@ export async function runIssueSearch(
 		? [
 				treeCondition(where, {
 					workspaceSpaceId: workspace.spaceId,
-					userId: caller.userId,
+					userId,
 					today,
 				}),
 			]
@@ -1057,6 +1057,31 @@ export async function runIssueSearch(
 		conditions.length === 0
 			? sql`1`
 			: conditions.reduce((all, one) => sql`${all} AND ${one}`);
+	return {
+		text: query,
+		match,
+		sort,
+		isKey,
+		titleLike,
+		readable,
+		join,
+		matches,
+		today,
+	};
+}
+
+/**
+ * searchIssues for a person who has already been let into the workspace, so a
+ * job with no request, like a saved search's email, searches as them.
+ */
+export async function runIssueSearch(
+	userId: string,
+	workspace: tables["workspace"],
+	input: IssueSearchInput & { order?: "updated" | "rank" },
+) {
+	const search = await prepareIssueSearch(userId, workspace, input);
+	if (!search) return [];
+	const { text, match, sort, isKey, titleLike } = search;
 	const orderBy = sort
 		? sortOrder(sort)
 		: input.order === "rank"
@@ -1068,13 +1093,12 @@ export async function runIssueSearch(
 					issue.updatedAt DESC`
 				: sql`${isKey} DESC, issue.updatedAt DESC`;
 	const issues = await findReadableIssues(
-		workspace.id,
-		caller.userId,
-		matches,
+		search.readable,
+		search.matches,
 		orderBy,
-		hits,
+		search.join,
 	);
-	return searchMatches(issues, query, match);
+	return searchMatches(issues, text, match);
 }
 
 // Answers in the order asked, leaving out items that are gone or can't be read.
@@ -1096,9 +1120,12 @@ export const findIssuesByIds = base
 		);
 		if (input.ids.length === 0) return [];
 
-		const issues = await findReadableIssues(
+		const { readable } = await readableProject(
 			input.workspaceId,
 			caller.userId,
+		);
+		const issues = await findReadableIssues(
+			readable,
 			sql`issue.id IN ${sql(input.ids)}`,
 		);
 		const byId = new Map(issues.map((issue) => [issue.id, issue]));

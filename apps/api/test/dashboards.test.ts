@@ -319,7 +319,7 @@ describe("dashboards", () => {
 		const result = await owner.client.dashboards.gadgets.run({
 			id: limited.id,
 		});
-		expect(result.type).toBe("workItems");
+		if (result.type !== "workItems") throw new Error("Expected work items");
 		expect(result.data).toMatchObject({ total: 2 });
 		expect(result.data.items).toHaveLength(1);
 		await owner.client.dashboards.delete({ id: dashboard.id });
@@ -345,6 +345,7 @@ describe("dashboards", () => {
 			config: workItems("", { savedSearchId: saved.id }),
 		});
 		const result = await owner.client.dashboards.gadgets.run({ id: gadget.id });
+		if (result.type !== "workItems") throw new Error("Expected work items");
 		expect(result.data).toMatchObject({
 			query: "Dashsaved",
 			savedSearchName: "Dashsaved search",

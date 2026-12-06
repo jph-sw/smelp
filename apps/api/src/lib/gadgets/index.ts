@@ -1,4 +1,7 @@
 import type * as v from "valibot";
+import { breakdownGadget } from "./breakdown";
+import { countGadget } from "./count";
+import { twoWayTableGadget } from "./two-way-table";
 import type { AnyGadgetType } from "./types";
 import { workItemsGadget } from "./work-items";
 
@@ -9,6 +12,9 @@ import { workItemsGadget } from "./work-items";
  */
 export const gadgetTypes = {
 	workItems: workItemsGadget,
+	count: countGadget,
+	breakdown: breakdownGadget,
+	twoWayTable: twoWayTableGadget,
 } satisfies Record<string, AnyGadgetType>;
 
 export type GadgetTypeName = keyof typeof gadgetTypes;
