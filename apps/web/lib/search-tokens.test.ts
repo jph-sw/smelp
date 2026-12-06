@@ -50,7 +50,7 @@ describe("searchTokenSuggestions", () => {
 		expect(tokens("module:")).toEqual(["module:none"]);
 		expect(tokens("release:")).toEqual(["release:none"]);
 		expect(tokens("affects:")).toEqual(["affects:none"]);
-		expect(tokens("created:")).toEqual([]);
+		expect(tokens("created:")).toEqual(["created:today"]);
 		expect(searchTokenSuggestions("crash -is:o", sources)).toEqual([
 			{ token: "-is:open", text: "crash -is:open " },
 			{ token: "-is:overdue", text: "crash -is:overdue " },
@@ -61,10 +61,56 @@ describe("searchTokenSuggestions", () => {
 	});
 });
 
+describe("searchTokenSuggestions for people, flags and sort", () => {
+	test("suggests the new keys", () => {
+		expect(tokens("st")).toEqual(["state:", "state-group:"]);
+		expect(tokens("wa")).toEqual(["watcher:"]);
+		expect(tokens("so")).toEqual(["sort:"]);
+		expect(tokens("constructor:")).toEqual([]);
+	});
+
+	test("suggests me and members for reporter and watcher", () => {
+		expect(tokens("watcher:")).toEqual([
+			"watcher:me",
+			'watcher:"Ada Lovelace"',
+			"watcher:grace",
+		]);
+		expect(tokens("reporter:g")).toEqual(["reporter:grace"]);
+	});
+
+	test("suggests flags, state groups, none and today", () => {
+		expect(tokens("is:b")).toEqual(["is:blocked", "is:blocking"]);
+		expect(tokens("has:")).toEqual(["has:attachment", "has:comment"]);
+		expect(tokens("state-group:c")).toEqual([
+			"state-group:completed",
+			"state-group:cancelled",
+		]);
+		expect(tokens("estimate:")).toEqual(["estimate:none"]);
+		expect(tokens("due:t")).toEqual(["due:today"]);
+	});
+
+	test("suggests sort fields either way", () => {
+		expect(tokens("sort:p")).toEqual(["sort:priority"]);
+		expect(tokens("sort:-p")).toEqual(["sort:-priority"]);
+	});
+});
+
 describe("searchTokenSuggestions field:", () => {
 	test("suggests the key, and leaves the field's name to be typed", () => {
 		expect(tokens("fi")).toEqual(["field:"]);
 		expect(tokens("-fie")).toEqual(["-field:"]);
 		expect(tokens("field:")).toEqual([]);
+	});
+
+	test("keeps opening parentheses and a minus group in front of the word", () => {
+		expect(searchTokenSuggestions("type:bug OR (ty", sources)).toEqual([
+			{ token: "(type:", text: "type:bug OR (type:" },
+		]);
+		expect(searchTokenSuggestions("-(is:o", sources)).toEqual([
+			{ token: "-(is:open", text: "-(is:open " },
+			{ token: "-(is:overdue", text: "-(is:overdue " },
+		]);
+		expect(tokens("((-pri")).toEqual(["((-priority:"]);
+		expect(tokens("type:bug OR")).toEqual([]);
 	});
 });
