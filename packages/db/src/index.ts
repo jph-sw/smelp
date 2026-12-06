@@ -25,8 +25,10 @@ import type {
 } from "../types/tables/auth";
 import {
 	AUTOMATION_TARGETS,
+	type automation_due_fired,
 	type automation_rule,
 	type automation_run,
+	type automation_schedule,
 } from "../types/tables/automation";
 import type { calendar_feed } from "../types/tables/calendar_feed";
 import type { comment } from "../types/tables/comment";
@@ -306,6 +308,8 @@ export type tables = {
 	attachment: attachment;
 	automation_rule: automation_rule;
 	automation_run: automation_run;
+	automation_schedule: automation_schedule;
+	automation_due_fired: automation_due_fired;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;
 	issue_github_ref: issue_github_ref;
@@ -359,6 +363,8 @@ export type {
 	AutomationTarget,
 	AutomationTrigger,
 	AutomationTriggerType,
+	NotifyAction,
+	ScheduledTrigger,
 } from "../types/tables/automation";
 export type {
 	CustomFieldOption,

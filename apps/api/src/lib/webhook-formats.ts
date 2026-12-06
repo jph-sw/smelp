@@ -231,6 +231,8 @@ function describe(event: StoredEvent): Pick<ChatMessage, "action" | "detail"> {
 			return { action: "commented on", detail: "" };
 		case "comment.updated":
 			return { action: "edited a comment on", detail: "" };
+		case "automation.rule_ran":
+			return { action: "ran on", detail: "" };
 		default:
 			return { action: `did ${event.type} on`, detail: "" };
 	}

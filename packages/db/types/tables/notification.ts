@@ -1,5 +1,6 @@
 export type NotificationType =
 	| "assigned"
+	| "automation"
 	| "comment"
 	| "due_soon"
 	| "intake_report"

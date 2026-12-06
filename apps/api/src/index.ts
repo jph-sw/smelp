@@ -11,6 +11,7 @@ import {
 	sweepAttachments,
 	uploadAttachment,
 } from "./lib/attachments";
+import { startScheduledRules } from "./lib/automation/schedule";
 import { avatarResponse } from "./lib/avatars";
 import { markServerRunning } from "./lib/backup";
 import {
@@ -56,6 +57,7 @@ logOidcStatus();
 startWebhookDelivery();
 startEmailDigests();
 startDueReminders();
+startScheduledRules();
 startTrashPurge();
 startScheduledBackups();
 sweepAttachments()
