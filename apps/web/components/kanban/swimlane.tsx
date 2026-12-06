@@ -14,7 +14,10 @@ import {
 	CollapsibleTrigger,
 } from "../ui/collapsible";
 
-/** A group's name, with the assignee's avatar or the priority's icon. */
+/**
+ * A group's name, with the person's avatar when the group is an assignee or a
+ * person field, or the priority's icon.
+ */
 export function GroupLabel({
 	group,
 	groupBy,
@@ -26,7 +29,7 @@ export function GroupLabel({
 }) {
 	return (
 		<span className="flex min-w-0 items-center gap-2">
-			{groupBy === "assignee" && member && (
+			{member && (
 				<Avatar size="sm">
 					<AvatarImage src={member.image ?? undefined} alt="" />
 					<AvatarFallback>{initials(member.displayName)}</AvatarFallback>

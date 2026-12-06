@@ -91,7 +91,11 @@ export function fieldConditions(
 	matches: FieldMatch[],
 	context: MatchContext,
 ): Query[] {
-	const byField = Map.groupBy(matches, (match) => match.name.toLowerCase());
+	const byField = new Map<string, FieldMatch[]>();
+	for (const match of matches) {
+		const name = match.name.toLowerCase();
+		byField.set(name, [...(byField.get(name) ?? []), match]);
+	}
 	return [...byField.values()].map(
 		(group) =>
 			sql`(${group

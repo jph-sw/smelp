@@ -58,3 +58,11 @@ describe("searchTokenSuggestions", () => {
 		]);
 	});
 });
+
+describe("searchTokenSuggestions field:", () => {
+	test("suggests the key, and leaves the field's name to be typed", () => {
+		expect(tokens("fi")).toEqual(["field:"]);
+		expect(tokens("-fie")).toEqual(["-field:"]);
+		expect(tokens("field:")).toEqual([]);
+	});
+});

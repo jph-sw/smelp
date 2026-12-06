@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
+import { mergeCustomFieldValues } from "#/lib/data/custom-field";
 import {
 	invalidateItemPages,
 	invalidateProjectRollups,
@@ -33,9 +34,20 @@ export function useMoveIssue(projectId: string) {
 			let patch: Patch | undefined;
 			queryClient.setQueryData(issuesQueryKey, (current) => {
 				if (!current) return current;
+				const { customFields, ...rest } = fields;
+				const values = current.find((issue) => issue.id === id)?.customFields;
 				const moved = moveProvisionally(current, id, {
 					state,
-					fields,
+					// A change names only the fields it sets, so the rest keep theirs.
+					fields: customFields
+						? {
+								...rest,
+								customFields: mergeCustomFieldValues(
+									values ?? {},
+									customFields,
+								),
+							}
+						: rest,
 					placement,
 					now: Date.now(),
 				});

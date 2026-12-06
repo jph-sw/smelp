@@ -1,4 +1,5 @@
 import {
+	MenuCheckboxItem,
 	MenuContent,
 	MenuGroup,
 	MenuGroupLabel,
@@ -37,8 +38,23 @@ function DropdownMenuRadioItem({
 	);
 }
 
+function DropdownMenuCheckboxItem({
+	children,
+	...props
+}: Omit<React.ComponentProps<typeof MenuCheckboxItem>, "children"> & {
+	children?: React.ReactNode;
+}) {
+	return (
+		<MenuCheckboxItem {...props}>
+			{children}
+			<MenuItemIndicator />
+		</MenuCheckboxItem>
+	);
+}
+
 export {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuRadioItem,
 	MenuGroup as DropdownMenuGroup,

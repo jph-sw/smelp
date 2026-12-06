@@ -4,18 +4,23 @@ import { useDebounce } from "#/hooks/use-debounce";
 import {
 	ALL_CYCLES,
 	type BoardFilters,
+	CHECKED,
 	CURRENT_CYCLE,
 	DUE_FILTERS,
 	isFiltered,
 	NO_CYCLE,
 	NO_MODULE,
+	UNCHECKED,
 } from "#/lib/board-filters";
 import {
+	fieldGroupBy,
 	GROUP_BY_LABELS,
 	GROUP_BYS,
 	type GroupBy,
+	isGroupableField,
 	isGroupBy,
 } from "#/lib/board-grouping";
+import type { CustomField } from "#/lib/data/custom-field";
 import type { Label } from "#/lib/data/label";
 import { isIssuePriority } from "#/lib/issue-priorities";
 import { isIssueType } from "#/lib/issue-types";
@@ -33,6 +38,7 @@ import {
 	SelectValueWithIcon,
 } from "../ui/select";
 import { AssigneeFilter } from "./assignee-filter";
+import { CustomFieldFilter, isFilterableField } from "./custom-field-filter";
 import { LabelFilter } from "./label-filter";
 
 const ALL = "all";
@@ -93,6 +99,7 @@ export function BoardFilterBar({
 	actions,
 	groupBy,
 	onGroupByChange,
+	fields = [],
 }: {
 	filters: BoardFilters;
 	onChange: (filters: BoardFilters) => void;
@@ -112,7 +119,17 @@ export function BoardFilterBar({
 	actions?: React.ReactNode;
 	groupBy?: GroupBy;
 	onGroupByChange?: (groupBy: GroupBy | undefined) => void;
+	/** The project's custom fields, each select, person or box one a filter. */
+	fields?: CustomField[];
 }) {
+	const setFieldFilter = (fieldId: string, wanted: string[] | undefined) => {
+		const { [fieldId]: _, ...others } = filters.fields ?? {};
+		const next = wanted ? { ...others, [fieldId]: wanted } : others;
+		onChange({
+			...filters,
+			fields: Object.keys(next).length > 0 ? next : undefined,
+		});
+	};
 	const [search, setSearch] = useState(filters.q ?? "");
 	const debouncedSearch = useDebounce(search, 200);
 	const currentCycle = cycles.find((cycle) => cycle.status === "current");
@@ -239,6 +256,32 @@ export function BoardFilterBar({
 						{ label: "Due this week", value: "week" },
 					]}
 				/>
+				{fields.filter(isFilterableField).map((field) =>
+					field.type === "checkbox" ? (
+						<FilterSelect
+							key={field.id}
+							label={`Filter by ${field.name}`}
+							value={filters.fields?.[field.id]?.[0]}
+							onChange={(wanted) =>
+								setFieldFilter(field.id, wanted ? [wanted] : undefined)
+							}
+							items={[
+								{ label: `Any ${field.name}`, value: ALL },
+								{ label: `${field.name}: checked`, value: CHECKED },
+								{ label: `${field.name}: not checked`, value: UNCHECKED },
+							]}
+						/>
+					) : (
+						<CustomFieldFilter
+							key={field.id}
+							field={field}
+							members={members}
+							value={filters.fields?.[field.id]}
+							onChange={(wanted) => setFieldFilter(field.id, wanted)}
+							className={cn(FILTER_CONTROL, "max-w-56")}
+						/>
+					),
+				)}
 				{onGroupByChange && (
 					<FilterSelect
 						label="Group by"
@@ -251,6 +294,10 @@ export function BoardFilterBar({
 							...GROUP_BYS.map((value) => ({
 								label: `Group by ${GROUP_BY_LABELS[value].toLowerCase()}`,
 								value,
+							})),
+							...fields.filter(isGroupableField).map((field) => ({
+								label: `Group by ${field.name}`,
+								value: fieldGroupBy(field.id),
 							})),
 						]}
 					/>

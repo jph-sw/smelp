@@ -28,6 +28,7 @@ const item = (id: string, state: string, rank: string) => ({
 	labelIds: [] as string[],
 	blockedBy: [],
 	subItems: null,
+	customFields: {},
 });
 
 let server: ReturnType<typeof item>[];

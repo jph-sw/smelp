@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { groupChange, groupKeyOf, issueGroups } from "./board-grouping";
+import {
+	fieldGroupBy,
+	groupChange,
+	groupKeyOf,
+	isGroupableField,
+	isGroupBy,
+	issueGroups,
+} from "./board-grouping";
 import type { IssuePriority } from "./issue-priorities";
 
 const issue = (
@@ -110,5 +117,64 @@ describe("groupChange", () => {
 		expect(groupChange("parent", "WEB-3")).toEqual({ parentId: "WEB-3" });
 		expect(groupChange("module", null)).toEqual({ moduleId: null });
 		expect(groupChange("priority", "high")).toEqual({ priority: "high" });
+	});
+});
+
+describe("grouping by a custom field", () => {
+	const fields = [
+		{
+			id: "tier",
+			name: "Tier",
+			type: "select",
+			options: [
+				{ id: "o-gold", name: "Gold" },
+				{ id: "o-silver", name: "Silver" },
+				{ id: "o-bronze", name: "Bronze" },
+			],
+		},
+		{ id: "owner", name: "Owner", type: "person", options: [] },
+	];
+	const withValues = (id: string, customFields: Record<string, string>) => ({
+		...issue(id),
+		customFields,
+	});
+	const items = [
+		withValues("WEB-1", { tier: "o-silver", owner: "u-zoe" }),
+		withValues("WEB-2", { tier: "o-gold", owner: "u-ana" }),
+		withValues("WEB-3", {}),
+	];
+
+	test("a select's groups follow its options, then No <field>", () => {
+		const groups = issueGroups(items, fieldGroupBy("tier"), {
+			...context,
+			fields,
+		});
+		expect(labels(groups)).toEqual(["Gold", "Silver", "No Tier"]);
+		expect(groups.map((g) => g.value)).toEqual(["o-gold", "o-silver", null]);
+	});
+
+	test("a person field's groups are members by name", () => {
+		expect(
+			labels(issueGroups(items, fieldGroupBy("owner"), { ...context, fields })),
+		).toEqual(["Ana", "Zoe", "No Owner"]);
+	});
+
+	test("an item's key matches its group, and a change sets the field", () => {
+		expect(groupKeyOf(items[0] as never, "field:tier")).toBe("=o-silver");
+		expect(groupKeyOf(items[2] as never, "field:tier")).toBe("none");
+		expect(groupChange("field:tier", "o-gold")).toEqual({
+			customFields: { tier: "o-gold" },
+		});
+		expect(groupChange("field:tier", null)).toEqual({
+			customFields: { tier: null },
+		});
+	});
+
+	test("only single selects and person fields group, and field groupings parse", () => {
+		expect(fields.map(isGroupableField)).toEqual([true, true]);
+		expect(isGroupableField({ type: "multi_select" })).toBe(false);
+		expect(isGroupBy("field:tier")).toBe(true);
+		expect(isGroupBy("field:")).toBe(false);
+		expect(isGroupBy("label")).toBe(false);
 	});
 });

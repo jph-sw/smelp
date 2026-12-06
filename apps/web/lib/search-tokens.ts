@@ -15,6 +15,7 @@ export const SEARCH_KEYS = [
 	"created",
 	"updated",
 	"is",
+	"field",
 ] as const;
 
 export type TokenSuggestion = {
@@ -34,8 +35,8 @@ const MAX_SUGGESTIONS = 6;
 /**
  * Completions for the word being typed at the end of a search: a filter's key
  * once two letters of it are typed, or its value after the colon. Labels,
- * states, cycle and module names belong to projects, and dates are any day,
- * so they're typed out rather than suggested.
+ * states, cycle, module and custom field names belong to projects, and dates
+ * are any day, so they're typed out rather than suggested.
  */
 export function searchTokenSuggestions(
 	text: string,

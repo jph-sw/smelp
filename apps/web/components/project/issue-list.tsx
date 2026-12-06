@@ -6,7 +6,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Blocker, SubItemProgress as Progress } from "@smelp/api";
-import type { IssueCard, ProjectMember, tables } from "@smelp/db";
+import type {
+	CustomFieldValue,
+	IssueCard,
+	ProjectMember,
+	tables,
+} from "@smelp/db";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
@@ -37,10 +42,12 @@ import {
 	groupKeyOf,
 	type IssueGroup,
 } from "#/lib/board-grouping";
+import type { CustomField } from "#/lib/data/custom-field";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
 import {
+	fieldSortColumn,
 	LIST_SORT_COLUMNS,
 	type ListSort,
 	type ListSortColumn,
@@ -48,6 +55,7 @@ import {
 	nextListSort,
 	parseListSort,
 	reverseListSort,
+	type SortColumn,
 	sortIssues,
 } from "#/lib/issue-list-sort";
 import {
@@ -76,6 +84,7 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuItem,
@@ -139,6 +148,18 @@ const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 	due: { label: "Due", className: "hidden w-24 sm:table-cell lg:w-32" },
 };
 
+const FIELD_COLUMN = "hidden w-28 sm:table-cell lg:w-36";
+
+/**
+ * The project's custom fields, the ones shown as columns by id, in order, and
+ * with `onShownChange` a menu to pick them.
+ */
+export type ListCustomFields = {
+	fields: CustomField[];
+	shown: readonly string[];
+	onShownChange?: (shown: string[]) => void;
+};
+
 const ABOVE_ROW_LINK = "relative z-10 cursor-pointer";
 const CELL = "px-2 py-1";
 // Cells holding a control drop their padding on phones, so a 44px touch target
@@ -170,12 +191,15 @@ function followRowLink(event: ReactMouseEvent<HTMLTableRowElement>) {
 
 function ColumnHeader({
 	column,
+	label,
+	className,
 	sorting,
 }: {
-	column: ListSortColumn;
+	column: SortColumn;
+	label: string;
+	className?: string;
 	sorting?: ListSorting;
 }) {
-	const { label, className } = COLUMNS[column];
 	const headClassName = cn("h-8 text-xs", className);
 	if (!sorting) {
 		return <TableHead className={headClassName}>{label}</TableHead>;
@@ -211,9 +235,13 @@ const RANK_ORDER = "rank";
 // Below sm the header row is hidden, so this bar is the sort control there.
 function CompactSortBar({
 	sorting: { sort, onChange },
+	columns,
 }: {
 	sorting: ListSorting;
+	columns: { column: SortColumn; label: string }[];
 }) {
+	const labelOf = (column: SortColumn) =>
+		columns.find((each) => each.column === column)?.label ?? "Field";
 	const active = sort ? { sort, ...parseListSort(sort) } : undefined;
 	const reverseLabel = active?.descending
 		? "Sort ascending"
@@ -224,7 +252,7 @@ function CompactSortBar({
 				<DropdownMenuTrigger
 					render={<Button variant="ghost" size="sm" className="text-xs" />}
 				>
-					{active ? `Sort: ${COLUMNS[active.column].label}` : "Sort: Rank"}
+					{active ? `Sort: ${labelOf(active.column)}` : "Sort: Rank"}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="min-w-40">
 					<DropdownMenuGroup>
@@ -233,7 +261,7 @@ function CompactSortBar({
 							value={active?.column ?? RANK_ORDER}
 							onValueChange={(value) => {
 								if (value === RANK_ORDER) return onChange(undefined);
-								const column = value as ListSortColumn;
+								const column = value as SortColumn;
 								if (column !== active?.column) {
 									onChange(nextListSort(undefined, column));
 								}
@@ -242,13 +270,13 @@ function CompactSortBar({
 							<DropdownMenuRadioItem value={RANK_ORDER} closeOnSelect>
 								Rank
 							</DropdownMenuRadioItem>
-							{LIST_SORT_COLUMNS.map((column) => (
+							{columns.map(({ column, label }) => (
 								<DropdownMenuRadioItem
 									key={column}
 									value={column}
 									closeOnSelect
 								>
-									{COLUMNS[column].label}
+									{label}
 								</DropdownMenuRadioItem>
 							))}
 						</DropdownMenuRadioGroup>
@@ -582,12 +610,89 @@ function AssignToMeShortcut({
 }
 
 // The board's items as a table, in backlog order unless `sorting` says
+function ColumnPicker({
+	fields,
+	shown,
+	onShownChange,
+}: {
+	fields: CustomField[];
+	shown: readonly string[];
+	onShownChange: (shown: string[]) => void;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button variant="ghost" size="sm" className="ms-auto text-xs" />
+				}
+			>
+				Columns
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="min-w-48">
+				<DropdownMenuGroup>
+					<DropdownMenuLabel>Custom fields</DropdownMenuLabel>
+					{fields.map((field) => (
+						<DropdownMenuCheckboxItem
+							key={field.id}
+							value={field.id}
+							checked={shown.includes(field.id)}
+							onCheckedChange={(checked) =>
+								onShownChange(
+									// Columns keep the fields' order, whichever was picked first.
+									fields
+										.map((each) => each.id)
+										.filter((id) =>
+											id === field.id ? checked : shown.includes(id),
+										),
+								)
+							}
+						>
+							{field.name}
+						</DropdownMenuCheckboxItem>
+					))}
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/** A custom field's value as the list shows it. */
+export function customFieldText(
+	field: Pick<CustomField, "type" | "options">,
+	value: CustomFieldValue | undefined,
+	memberName: (userId: string) => string | undefined,
+): string {
+	if (value === undefined) return "";
+	const optionName = (id: string) =>
+		field.options.find((option) => option.id === id)?.name ?? "";
+	switch (field.type) {
+		case "checkbox":
+			return value === true ? "Yes" : "No";
+		case "select":
+			return optionName(String(value));
+		case "multi_select":
+			return Array.isArray(value)
+				? value.map(optionName).filter(Boolean).join(", ")
+				: "";
+		case "person":
+			return memberName(String(value)) ?? "Former member";
+		case "date":
+			return typeof value === "string" ? formatShortDay(value) : "";
+		case "number":
+			return typeof value === "number" ? value.toLocaleString() : "";
+		default:
+			return String(value);
+	}
+}
+
 // otherwise. With `sorting`, the column headers change the order. With
 // `reorder`, each row in backlog order has a menu to move it. With
 // `onStateChange`, each row's state is a select, and with `onFieldChange` its
 // assignee, priority and due date open pickers too, as do its labels, which
 // save straight to the item, when the project has any. With `grouping`, the rows
-// fall into sections, each under a header with its count. With `selection`,
+// fall into sections, each under a header with its count. With
+// `customFields`, the fields it names show as columns after the built-in ones,
+// and its menu picks them. With `selection`,
 // each row has a checkbox, shift-clicking one picks the range from the last one
 // clicked, and the header's checkbox picks every row shown. J and K move focus
 // between rows, Enter opens the focused row's item, S, A, P and L open its
@@ -604,11 +709,13 @@ export function IssueList({
 	onFieldChange,
 	grouping,
 	selection,
+	customFields,
 }: {
 	issues: (IssueCard & {
 		labelIds?: string[];
 		blockedBy?: readonly Blocker[];
 		subItems?: Progress | null;
+		customFields?: Record<string, CustomFieldValue>;
 	})[];
 	states: tables["state"][];
 	members: ProjectMember[];
@@ -620,8 +727,23 @@ export function IssueList({
 	onFieldChange?: (issueId: string, changes: IssueFieldChanges) => void;
 	grouping?: { by: GroupBy; groups: IssueGroup[] };
 	selection?: ListSelection;
+	customFields?: ListCustomFields;
 }) {
-	const rows = sortIssues(issues, sorting?.sort, { states, members });
+	const fields = customFields?.fields ?? [];
+	const shownFields = (customFields?.shown ?? []).flatMap(
+		(id) => fields.find((field) => field.id === id) ?? [],
+	);
+	const sortColumns: { column: SortColumn; label: string }[] = [
+		...LIST_SORT_COLUMNS.map((column) => ({
+			column,
+			label: COLUMNS[column].label,
+		})),
+		...shownFields.map((field) => ({
+			column: fieldSortColumn(field.id),
+			label: field.name,
+		})),
+	];
+	const rows = sortIssues(issues, sorting?.sort, { states, members, fields });
 	// What the table shows, top first: each row with its neighbours for the move
 	// menu, and the section headers when grouped. Moves stay within a section.
 	type Entry =
@@ -802,7 +924,11 @@ export function IssueList({
 		? rowIds.filter((id) => selection.selected.has(id)).length
 		: 0;
 	const columnCount =
-		LIST_SORT_COLUMNS.length + (moving ? 1 : 0) + (selection ? 1 : 0);
+		LIST_SORT_COLUMNS.length +
+		shownFields.length +
+		(moving ? 1 : 0) +
+		(selection ? 1 : 0);
+	const memberName = (userId: string) => memberById.get(userId)?.displayName;
 	const renderEntry = (entry: Entry, index: number) => {
 		if (entry.kind === "row") return renderRow(entry, index);
 		return (
@@ -1068,6 +1194,26 @@ export function IssueList({
 						)
 					)}
 				</TableCell>
+				{shownFields.map((field) => {
+					const text = customFieldText(
+						field,
+						issue.customFields?.[field.id],
+						memberName,
+					);
+					return (
+						<TableCell key={field.id} className={cn(FIELD_COLUMN, CELL)}>
+							<span
+								className={cn(
+									ABOVE_ROW_LINK,
+									"block w-fit max-w-full truncate text-xs text-muted-foreground",
+								)}
+								title={text ? `${field.name}: ${text}` : undefined}
+							>
+								{text}
+							</span>
+						</TableCell>
+					);
+				})}
 				{moving && (
 					<TableCell className={cn(MOVE_COLUMN, CELL, "px-0 text-center")}>
 						<MoveMenu
@@ -1108,7 +1254,20 @@ export function IssueList({
 					onAssign={(id, assignee) => onFieldChange(id, { assignee })}
 				/>
 			)}
-			{sorting && <CompactSortBar sorting={sorting} />}
+			{(sorting || (customFields?.onShownChange && fields.length > 0)) && (
+				<div className="flex items-center gap-1">
+					{sorting && (
+						<CompactSortBar sorting={sorting} columns={sortColumns} />
+					)}
+					{customFields?.onShownChange && fields.length > 0 && (
+						<ColumnPicker
+							fields={fields}
+							shown={customFields.shown}
+							onShownChange={customFields.onShownChange}
+						/>
+					)}
+				</div>
+			)}
 			<div className="overflow-hidden rounded-md border">
 				<Table
 					aria-label="Work items"
@@ -1137,8 +1296,18 @@ export function IssueList({
 									</span>
 								</TableHead>
 							)}
-							{LIST_SORT_COLUMNS.map((column) => (
-								<ColumnHeader key={column} column={column} sorting={sorting} />
+							{sortColumns.map(({ column, label }) => (
+								<ColumnHeader
+									key={column}
+									column={column}
+									label={label}
+									className={
+										column in COLUMNS
+											? COLUMNS[column as ListSortColumn].className
+											: FIELD_COLUMN
+									}
+									sorting={sorting}
+								/>
 							))}
 							{moving && (
 								<TableHead className={cn("h-8", MOVE_COLUMN)}>

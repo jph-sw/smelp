@@ -1,4 +1,4 @@
-import type { tables } from "@smelp/db";
+import type { CustomFieldValue, tables } from "@smelp/db";
 import { type GroupBy, isGroupBy } from "./board-grouping";
 import { isDueThisWeek, isOverdue } from "./due-date";
 import { isListSort, type ListSort } from "./issue-list-sort";
@@ -15,6 +15,11 @@ export type BoardFilters = {
 	cycle?: string;
 	module?: string;
 	due?: DueFilter;
+	/**
+	 * Custom field filters by field id: the option ids or user ids an item's
+	 * value may hold, NO_FIELD_VALUE for none, or CHECKED or UNCHECKED.
+	 */
+	fields?: Record<string, string[]>;
 };
 
 export const DUE_FILTERS = ["overdue", "week"] as const;
@@ -30,6 +35,9 @@ export const CURRENT_CYCLE = "current";
 // cycle filter would otherwise mean the current cycle.
 export const ALL_CYCLES = "all";
 export const NO_MODULE = "none";
+export const NO_FIELD_VALUE = "none";
+export const CHECKED = "checked";
+export const UNCHECKED = "unchecked";
 
 /**
  * The filters a board applies. When the project opens on its current cycle, a
@@ -57,7 +65,10 @@ type FilterableIssue = Pick<
 	| "cycleId"
 	| "moduleId"
 	| "dueDate"
-> & { labelIds: string[] };
+> & {
+	labelIds: string[];
+	customFields?: Record<string, CustomFieldValue>;
+};
 
 type FilterContext = {
 	today: string;
@@ -78,6 +89,43 @@ function asIdList(value: unknown) {
 	return ids.length > 0 ? [...new Set(ids)] : undefined;
 }
 
+function asFieldFilters(value: unknown) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return undefined;
+	}
+	const entries = Object.entries(value).flatMap(([fieldId, wanted]) => {
+		const ids = asIdList(wanted);
+		return fieldId && ids ? [[fieldId, ids] as const] : [];
+	});
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** Leaves out filters on fields the project no longer has. */
+export function withKnownFields(
+	filters: BoardFilters,
+	fieldIds: readonly string[],
+): BoardFilters {
+	if (!filters.fields) return filters;
+	const fields = Object.fromEntries(
+		Object.entries(filters.fields).filter(([id]) => fieldIds.includes(id)),
+	);
+	return {
+		...filters,
+		fields: Object.keys(fields).length > 0 ? fields : undefined,
+	};
+}
+
+function matchesFieldValue(
+	wanted: string,
+	value: CustomFieldValue | undefined,
+) {
+	if (wanted === NO_FIELD_VALUE) return value === undefined;
+	if (wanted === CHECKED) return value === true;
+	// An item that never set the box hasn't checked it either.
+	if (wanted === UNCHECKED) return value !== true;
+	return Array.isArray(value) ? value.includes(wanted) : value === wanted;
+}
+
 export function parseBoardFilters(
 	search: Record<string, unknown>,
 ): BoardFilters {
@@ -91,6 +139,7 @@ export function parseBoardFilters(
 		module: asString(search.module),
 		cycle: asString(search.cycle),
 		due: isDueFilter(search.due) ? search.due : undefined,
+		fields: asFieldFilters(search.fields),
 	};
 }
 
@@ -99,6 +148,8 @@ export type BoardSearch = BoardFilters & {
 	view?: "list" | "calendar";
 	sort?: ListSort;
 	group?: GroupBy;
+	/** The custom fields the list shows a column for, by id, in order. */
+	columns?: string[];
 };
 
 export const parseBoardSearch = (
@@ -111,6 +162,7 @@ export const parseBoardSearch = (
 			: undefined,
 	sort: isListSort(search.sort) ? search.sort : undefined,
 	group: isGroupBy(search.group) ? search.group : undefined,
+	columns: asIdList(search.columns),
 });
 
 const boardSearchKey = (projectId: string) => `smelp.board-search.${projectId}`;
@@ -163,6 +215,10 @@ export function matchesFilters(
 	) {
 		return false;
 	}
+	for (const [fieldId, wanted] of Object.entries(filters.fields ?? {})) {
+		const value = issue.customFields?.[fieldId];
+		if (!wanted.some((each) => matchesFieldValue(each, value))) return false;
+	}
 	if (filters.due) {
 		const group = states.find((state) => state.id === issue.state)?.group;
 		const isDue = filters.due === "overdue" ? isOverdue : isDueThisWeek;
@@ -190,6 +246,7 @@ export function isFiltered(filters: BoardFilters) {
 			filters.priority ||
 			(filters.cycle && filters.cycle !== ALL_CYCLES) ||
 			filters.module ||
-			filters.due,
+			filters.due ||
+			filters.fields,
 	);
 }
