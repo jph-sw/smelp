@@ -227,6 +227,7 @@ describe("account notifications", () => {
 					status_changed: off,
 					due_soon: off,
 					intake_report: off,
+					automation: off,
 				}),
 				"auth/updateNotificationPreferences": () => ({
 					mention: { inbox: true, email: true, push: false },
@@ -236,6 +237,7 @@ describe("account notifications", () => {
 					status_changed: off,
 					due_soon: off,
 					intake_report: off,
+					automation: off,
 				}),
 			},
 		);

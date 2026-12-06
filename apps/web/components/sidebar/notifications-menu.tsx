@@ -46,6 +46,8 @@ function describe(item: InboxItem) {
 			return "is due soon";
 		case "intake_report":
 			return "sent a report:";
+		case "automation":
+			return "notified you about";
 	}
 }
 
