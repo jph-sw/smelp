@@ -368,7 +368,8 @@ export async function workspaceFeed(
 				a.field, a.oldValue, a.newValue, a.metadata, a.createdAt,
 				COALESCE(
 					actor.displayName,
-					json_extract(a.metadata, '$.githubLogin')
+					json_extract(a.metadata, '$.githubLogin'),
+					'Automation: ' || json_extract(a.metadata, '$.automation.ruleName')
 				) AS actorName,
 				actor.image AS actorImage,
 				COALESCE(i.title, ci.title) AS issueTitle,

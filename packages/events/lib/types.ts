@@ -46,6 +46,53 @@ type CycleChange = IssueRef & {
 	oldCycleId: string | null;
 	newCycleId: string | null;
 };
+type StatusChangePayload = IssueRef & {
+	field: "status";
+	oldValue: string;
+	newValue: string;
+	oldName: string | null;
+	newName: string | null;
+};
+type AssigneeChangePayload = IssueRef & {
+	field: "assignee";
+	oldValue: string | null;
+	newValue: string | null;
+	oldName: string | null;
+	newName: string | null;
+};
+type FieldChangePayload = IssueRef & {
+	// For "module" the values are names, kept so the log reads well after a rename or delete.
+	// For "dueDate" they are days as YYYY-MM-DD.
+	// For "estimate" they are story points, numbers written as strings.
+	field:
+		| "title"
+		| "type"
+		| "priority"
+		| "parent"
+		| "module"
+		| "dueDate"
+		| "estimate";
+	oldValue: string | null;
+	newValue: string | null;
+};
+type LabelChangePayload = IssueRef & {
+	field: "label";
+	// The label's name, kept so the log reads well after a rename or delete.
+	oldValue: string | null;
+	newValue: string | null;
+};
+/**
+ * The automation rule that made a change. depth counts the rules in the chain
+ * so far, this one included, and ruleIds names them, so a rule never starts
+ * itself again and a chain stops at a set depth.
+ */
+export type AutomationRef = {
+	ruleId: string;
+	ruleName: string;
+	depth: number;
+	ruleIds: string[];
+};
+type Automated = { automation: AutomationRef };
 type MemberRef = { userId: string; userName: string | null; role: string };
 type RoleChange = Omit<MemberRef, "role"> & {
 	field: "role";
@@ -72,58 +119,12 @@ export type DomainEvent =
 	| Event<"issue.created", IssueRef & { addedMentions: string[] }>
 	// A copy names the item it was duplicated from.
 	| Event<"issue.created", IssueRef & { field: "duplicate"; relatedId: string }>
-	| Event<
-			"issue.status_changed",
-			IssueRef & {
-				field: "status";
-				oldValue: string;
-				newValue: string;
-				oldName: string | null;
-				newName: string | null;
-			}
-	  >
+	| Event<"issue.status_changed", StatusChangePayload>
 	// A project's forge rule moved the item when a pull request opened or
 	// merged, so no smelp user did it.
-	| Event<
-			"issue.status_changed",
-			IssueRef &
-				ForgeActor & {
-					field: "status";
-					oldValue: string;
-					newValue: string;
-					oldName: string | null;
-					newName: string | null;
-				},
-			null
-	  >
-	| Event<
-			"issue.assigned",
-			IssueRef & {
-				field: "assignee";
-				oldValue: string | null;
-				newValue: string | null;
-				oldName: string | null;
-				newName: string | null;
-			}
-	  >
-	| Event<
-			"issue.updated",
-			IssueRef & {
-				// For "module" the values are names, kept so the log reads well after a rename or delete.
-				// For "dueDate" they are days as YYYY-MM-DD.
-				// For "estimate" they are story points, numbers written as strings.
-				field:
-					| "title"
-					| "type"
-					| "priority"
-					| "parent"
-					| "module"
-					| "dueDate"
-					| "estimate";
-				oldValue: string | null;
-				newValue: string | null;
-			}
-	  >
+	| Event<"issue.status_changed", StatusChangePayload & ForgeActor, null>
+	| Event<"issue.assigned", AssigneeChangePayload>
+	| Event<"issue.updated", FieldChangePayload>
 	| Event<
 			"issue.updated",
 			// Descriptions can be long, so only the people the edit mentions who the
@@ -174,15 +175,7 @@ export type DomainEvent =
 				relatedId: string;
 			}
 	  >
-	| Event<
-			"issue.label_added" | "issue.label_removed",
-			IssueRef & {
-				field: "label";
-				// The label's name, kept so the log reads well after a rename or delete.
-				oldValue: string | null;
-				newValue: string | null;
-			}
-	  >
+	| Event<"issue.label_added" | "issue.label_removed", LabelChangePayload>
 	// A custom field's value was set, changed or cleared. oldValue and newValue are
 	// the values as words (option names, a person's name, "Yes"/"No"), kept so the
 	// log reads well after a rename. oldRaw and newRaw are the stored values.
@@ -226,6 +219,17 @@ export type DomainEvent =
 	  >
 	| Event<"issue.pull_request_unlinked", PullRequestUnlink, null>
 	| Event<"comment.created", IssueRef & { issueId: string }>
+	// A project's automation rule made the change, so no smelp user did it.
+	| Event<"issue.status_changed", StatusChangePayload & Automated, null>
+	| Event<"issue.assigned", AssigneeChangePayload & Automated, null>
+	| Event<"issue.updated", FieldChangePayload & Automated, null>
+	| Event<"issue.updated", CycleChange & Automated, null>
+	| Event<
+			"issue.label_added" | "issue.label_removed",
+			LabelChangePayload & Automated,
+			null
+	  >
+	| Event<"comment.created", IssueRef & { issueId: string } & Automated, null>
 	| Event<
 			"comment.updated",
 			// People the edit mentions who the comment didn't mention before.

@@ -1110,6 +1110,7 @@ export function buildPlan<I extends ImportIssue>(
 					createdAt: comment.createdAt ?? created,
 					editedAt: null,
 					replyToId: null,
+					automationRuleName: null,
 				});
 			}
 

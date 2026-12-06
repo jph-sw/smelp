@@ -59,7 +59,10 @@ export const findComments = base
 		const rows = (await sql`
 			SELECT
 				comment.*,
-				auth_user.displayName AS authorName,
+				COALESCE(
+					auth_user.displayName,
+					'Automation: ' || comment.automationRuleName
+				) AS authorName,
 				auth_user.image AS authorImage
 			FROM comment
 			LEFT JOIN auth_user ON auth_user.id = comment.authorId
@@ -213,6 +216,7 @@ export const createComment = base
 			createdAt: Date.now(),
 			editedAt: null,
 			replyToId: input.replyToId ?? null,
+			automationRuleName: null,
 		};
 		await sql`INSERT INTO comment ${sql(comment)}`;
 		await watch(issue.id, [caller.userId]);

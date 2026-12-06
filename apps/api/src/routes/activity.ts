@@ -52,10 +52,12 @@ export const findIssueActivity = base
 				json_extract(activity_logs.metadata, '$.reason') AS reason,
 				related.id AS relatedId,
 				related.projectId AS relatedProjectId,
-				-- Events from a forge have no smelp actor, only the forge login.
+				-- Events from a forge have no smelp actor, only the forge login, and
+				-- changes an automation rule made read as the rule.
 				COALESCE(
 					auth_user.displayName,
-					json_extract(activity_logs.metadata, '$.githubLogin')
+					json_extract(activity_logs.metadata, '$.githubLogin'),
+					'Automation: ' || json_extract(activity_logs.metadata, '$.automation.ruleName')
 				) AS actorName
 			FROM activity_logs
 			LEFT JOIN auth_user ON auth_user.id = activity_logs.actorId

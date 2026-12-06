@@ -251,13 +251,19 @@ export async function chatMessage(
 	if (event.type === "release.released")
 		return releaseMessage(event, appUrl, names);
 	const githubLogin = text(event.payload.githubLogin);
+	const automation = event.payload.automation as
+		| { ruleName?: unknown }
+		| undefined;
+	const ruleName = text(automation?.ruleName);
 	const actor =
 		(event.actorId && names.get(event.actorId)) ||
 		(githubLogin
 			? `${githubLogin} on ${forgeOf(event.payload).name}`
-			: event.actorId
-				? "Someone"
-				: "smelp");
+			: ruleName
+				? `Automation: ${ruleName}`
+				: event.actorId
+					? "Someone"
+					: "smelp");
 	const search =
 		event.type === "comment.created"
 			? `?comment=${encodeURIComponent(event.entityId)}`
