@@ -69,9 +69,12 @@ type FullExport = {
 	labels: { name: string; color: string }[];
 	cycles: { name: string }[];
 	modules: { name: string }[];
+	releases: Record<string, unknown>[];
 	items: {
 		key: string;
 		title: string;
+		fixReleases: string[];
+		affectsReleases: string[];
 		comments: {
 			id: string;
 			author: string;
@@ -127,6 +130,14 @@ beforeAll(async () => {
 		endDate: "2026-12-14",
 	});
 	await admin.client.modules.create({ projectId: PROJECT, name: "Billing" });
+	const release = await admin.client.releases.create({
+		projectId: PROJECT,
+		name: "1.0",
+		description: "First cut",
+		releaseDate: "2026-12-20",
+	});
+	await admin.client.releases.markReleased({ id: release.id });
+	await admin.client.releases.create({ projectId: PROJECT, name: "1.1" });
 
 	for (const title of ["First", "Second"]) {
 		const item = await admin.client.issue.create({
@@ -150,6 +161,7 @@ beforeAll(async () => {
 	).id;
 
 	const [first, second] = keys as [string, string];
+	await admin.client.issue.update({ id: first, fixReleaseIds: [release.id] });
 	const comment = await admin.client.comments.create({
 		issueId: first,
 		body: "Looks good",
@@ -211,10 +223,28 @@ describe("exporting a whole project", () => {
 			cycles: [{ name: "Sprint 1", startDate: "2026-12-01" }],
 			modules: [{ name: "Billing" }],
 		});
+		expect(data.releases).toEqual([
+			{
+				name: "1.0",
+				description: "First cut",
+				status: "released",
+				startDate: null,
+				releaseDate: "2026-12-20",
+			},
+			{
+				name: "1.1",
+				description: "",
+				status: "unreleased",
+				startDate: null,
+				releaseDate: null,
+			},
+		]);
 		expect(data.states.length).toBeGreaterThan(0);
 		expect(data.items.map((item) => item.key)).toEqual(keys);
 
 		const [first, second] = data.items;
+		expect([first?.fixReleases, second?.fixReleases]).toEqual([["1.0"], []]);
+		expect(first?.affectsReleases).toEqual([]);
 		expect(first?.comments.map((c) => [c.author, c.body, c.replyTo])).toEqual([
 			["fx-admin-1", "Looks good", null],
 			["fx-guest-2", "Agreed", commentId],

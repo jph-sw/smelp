@@ -358,6 +358,57 @@ describe("exporting a project's work items", () => {
 		expect((await exportAs(null, "md")).status).toBe(401);
 	});
 
+	test("fix and affected releases come out by name in every format", async () => {
+		const [r24, r25] = [
+			await admin.client.releases.create({ projectId: PROJECT, name: "2.4" }),
+			await admin.client.releases.create({
+				projectId: PROJECT,
+				name: "2.5; beta",
+			}),
+		];
+		const key = keys[1] as string;
+		await admin.client.issue.update({
+			id: key,
+			fixReleaseIds: [r25.id, r24.id],
+			affectsReleaseIds: [r24.id],
+		});
+
+		const items = (await (await exportAs(guest, "json")).json()) as {
+			key: string;
+			fixReleases: string[];
+			affectsReleases: string[];
+		}[];
+		expect(
+			items.map((item) => [item.key, item.fixReleases, item.affectsReleases]),
+		).toEqual([
+			[keys[0], [], []],
+			[key, ["2.4", "2.5; beta"], ["2.4"]],
+			[keys[2], [], []],
+		]);
+
+		const [header, ...body] = parseCsv(
+			await (await exportAs(admin, "csv")).text(),
+		);
+		const column = (name: string) => header?.indexOf(name) ?? -1;
+		expect(header?.slice(column("Module"), column("Estimate") + 1)).toEqual([
+			"Module",
+			"Fix release",
+			"Affects release",
+			"Estimate",
+		]);
+		expect(body[1]?.[column("Fix release")]).toBe("2.4; 2.5; beta");
+		expect(body[1]?.[column("Affects release")]).toBe("2.4");
+		expect(body[0]?.[column("Fix release")]).toBe("");
+
+		const files = await unzipResponse(await exportAs(guest, "md"));
+		expect(files.get(`${key}.md`)).toContain(
+			'fix_releases: ["2.4","2.5; beta"]\naffects_releases: ["2.4"]\n',
+		);
+		expect(files.get(`${keys[0]}.md`)).toContain(
+			"fix_releases: []\naffects_releases: []\n",
+		);
+	});
+
 	test("an unknown format or method is refused", async () => {
 		expect((await exportAs(admin, "xml")).status).toBe(404);
 		expect((await exportAs(admin, "csv", { method: "DELETE" })).status).toBe(

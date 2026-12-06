@@ -115,6 +115,14 @@ async function projectHead(
 	`) as (Pick<tables["module"], "name" | "description" | "targetDate"> & {
 		lead: string | null;
 	})[];
+	const releases = (await sql`
+		SELECT name, description, status, startDate, releaseDate FROM release
+		WHERE projectId = ${project.id}
+		ORDER BY position, id
+	`) as Pick<
+		tables["release"],
+		"name" | "description" | "status" | "startDate" | "releaseDate"
+	>[];
 	return {
 		format: "smelp-project-export",
 		version: EXPORT_VERSION,
@@ -139,6 +147,7 @@ async function projectHead(
 		labels,
 		cycles,
 		modules,
+		releases,
 		fields: fields.map((field) => ({
 			name: field.name,
 			type: field.type,
@@ -340,7 +349,7 @@ function fullExportStream(
 }
 
 /**
- * The whole project as one JSON file: its states, labels, cycles and modules,
+ * The whole project as one JSON file: its states, labels, cycles, modules and releases,
  * and every item with its comments, relations, links, watchers and attachments.
  * Attachments are listed with their download address, not their bytes.
  * Gated like the item export: anyone who can read the board can download it.
