@@ -42,5 +42,6 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Workspace invites](./invites.md): create an invite link, accept it as a new person, and revoke one.
 - [Cycles](./cycles.md): the cycle planner, with drag between panes, adding several selected items at once, and the points and velocity summary. Proven journey: `journeys/cycle-planner.mjs`.
 - [Webhooks](./webhooks.md): add a project or workspace webhook, signed deliveries to a local listener, the delivery log with Redeliver, and pausing. Proven journey: `journeys/webhooks.mjs`.
+- [Releases](./releases.md): create a release on a project's Releases tab, the overdue mark, marking it released, and archiving. Proven journey: `journeys/releases.mjs`.
 
 Not mapped yet: cycles beyond the planner, modules, project and state settings, archiving, Jira CSV import, `/ceo` instance settings, attachments, reactions, relations and links, and the Activity page. Add a file when you verify one of them.

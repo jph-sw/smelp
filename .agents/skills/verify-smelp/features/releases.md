@@ -1,0 +1,36 @@
+# Releases
+
+A project admin plans the versions a project ships on its Releases tab. Releases are grouped as Unreleased, Released and Archived. Each one shows its start and release dates, and an unreleased one whose date has passed is marked Overdue. Members can read releases, and only admins can change them.
+
+## Sub-features
+
+- `release-create`: `New release` opens a dialog with Name, Description, Start date and Release date. A start date after the release date disables `Create release`.
+- `release-overdue`: an unreleased release whose date is before the viewer's today reads `Due: <date> · Overdue` in red. A release with no date reads `No release date`.
+- `release-mark-released`: `Mark released` in the row's menu moves the release to the Released group. An open release date becomes the viewer's today.
+- `release-archive`: `Archive` moves a release to the Archived group, which only shows once it has one. `Mark unreleased` brings a released or archived one back.
+- `release-edit`, `release-move`, `release-delete`: `Edit`, `Move up`, `Move down` and `Delete` in the same menu. A move keeps the release within its group.
+
+## How to get to it (user POV)
+
+- Open a project and pick the `Releases` tab, between `Modules` and `Timeline`. The URL is `/<workspace>/projects/<KEY>/releases`.
+- Each release row has a `More for <name>` button that opens its menu. People who aren't project admins, and everyone on an archived project, get no `New release` button and no menus.
+
+## Driving it with smelp-verify
+
+Preconditions:
+
+- The baseline seed. The seeded admin is a project admin of `VER`.
+- `journeys/releases.mjs` proves `release-create`, `release-overdue`, `release-mark-released` and `release-archive`. Run it as is, or copy it.
+
+Actions:
+
+- **Create.** Press `New release`, fill `Name` (textbox) and the `Release date` input in the `New release` dialog, then press `Create release`. The release shows in the `region` named `Unreleased <count>`.
+- **Mark released.** Press `More for <name>`, then the `Mark released` menuitem. The release moves to the `region` named `Released <count>`.
+- **Archive.** Press `More for <name>`, then the `Archive` menuitem. The `Archived <count>` region appears with it.
+- **Proof.** Reload and read the groups again, then `page.request.post("/rpc/releases/find", { data: { json: { projectId } } })` for each release's `status` and `releaseDate`.
+
+## Gotchas
+
+- Release names are unique per project, whatever their case, and journeys never reset the seed. Give every name a unique suffix, or a second run fails with a conflict toast.
+- Each group region's accessible name includes its count, like `Released 1`, so match it with a regex such as `/^Released/`. `/^Released/` doesn't match `Unreleased`, but `/Released/` does.
+- Overdue compares with the browser's local day, so a release date of today isn't overdue.
