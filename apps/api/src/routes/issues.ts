@@ -214,7 +214,39 @@ const isWatching = (userId: string) => sql`EXISTS (
 	WHERE issue_watcher.issueId = issue.id AND issue_watcher.userId = ${userId}
 )`;
 
-const MY_ISSUE_LISTS = ["assigned", "created", "watching"] as const;
+export const MY_ISSUE_LISTS = ["assigned", "created", "watching"] as const;
+
+/** A page of the user's open items on one My work list, newest first. */
+export async function findMyIssuePage(
+	userId: string,
+	workspaceId: string,
+	list: (typeof MY_ISSUE_LISTS)[number],
+	options: { after?: v.InferOutput<typeof UpdatedCursor>; limit?: number } = {},
+) {
+	const limit = options.limit ?? MY_ISSUES_PAGE_SIZE;
+	const whose = {
+		assigned: sql`issue.assignee = ${userId}`,
+		created: sql`issue.createdBy = ${userId}`,
+		// Filing or being assigned an item watches it, so those two lists would
+		// swamp this one. It keeps to items someone else filed and owns.
+		watching: sql`${isWatching(userId)}
+			AND issue.assignee IS NOT ${userId}
+			AND issue.createdBy IS NOT ${userId}`,
+	}[list];
+	// Newest first, so the rest of the list sorts below the cursor.
+	const afterCursor = options.after
+		? sql`AND (issue.updatedAt, issue.id) < (${options.after.updatedAt}, ${options.after.id})`
+		: sql``;
+	const rows = (await myOpenIssues(
+		workspaceId,
+		userId,
+		whose,
+		sql`${afterCursor}
+		ORDER BY issue.updatedAt DESC, issue.id DESC
+		LIMIT ${limit + 1}`,
+	)) as MyIssue[];
+	return toPage(rows, limit, ({ updatedAt, id }) => ({ updatedAt, id }));
+}
 
 export const findMyIssues = base
 	.input(
@@ -230,32 +262,9 @@ export const findMyIssues = base
 			input.workspaceId,
 			"space:read",
 		);
-
-		const whose = {
-			assigned: sql`issue.assignee = ${caller.userId}`,
-			created: sql`issue.createdBy = ${caller.userId}`,
-			// Filing or being assigned an item watches it, so those two lists would
-			// swamp this one. It keeps to items someone else filed and owns.
-			watching: sql`${isWatching(caller.userId)}
-				AND issue.assignee IS NOT ${caller.userId}
-				AND issue.createdBy IS NOT ${caller.userId}`,
-		}[input.list];
-		// Newest first, so the rest of the list sorts below the cursor.
-		const afterCursor = input.after
-			? sql`AND (issue.updatedAt, issue.id) < (${input.after.updatedAt}, ${input.after.id})`
-			: sql``;
-		const rows = (await myOpenIssues(
-			input.workspaceId,
-			caller.userId,
-			whose,
-			sql`${afterCursor}
-			ORDER BY issue.updatedAt DESC, issue.id DESC
-			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}`,
-		)) as MyIssue[];
-		return toPage(rows, MY_ISSUES_PAGE_SIZE, ({ updatedAt, id }) => ({
-			updatedAt,
-			id,
-		}));
+		return findMyIssuePage(caller.userId, input.workspaceId, input.list, {
+			after: input.after,
+		});
 	});
 
 const DueCursor = v.object({ dueDate: v.string(), id: v.string() });
