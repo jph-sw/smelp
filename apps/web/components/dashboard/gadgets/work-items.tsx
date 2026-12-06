@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
 	COLUMN_LABELS,
@@ -6,16 +5,8 @@ import {
 	WorkItemTable,
 } from "#/components/search/work-item-table";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/components/ui/select";
-import { savedSearchesQueryOptions } from "#/lib/data/saved-search";
+import { isSourceComplete, SelectField, SourceFields } from "./source-fields";
 import type {
 	GadgetConfigFormProps,
 	GadgetDefinition,
@@ -27,116 +18,27 @@ const LIMITS = [5, 10, 15, 20, 30, 50].map((limit) => ({
 	label: `${limit} rows`,
 }));
 
-const SOURCES = [
-	{ value: "query", label: "A search query" },
-	{ value: "saved", label: "A saved search" },
-];
-
 function WorkItemsConfigForm({
 	workspaceId,
 	value,
 	onChange,
 	disabled,
 }: GadgetConfigFormProps<"workItems">) {
-	const { data: savedSearches = [] } = useQuery(
-		savedSearchesQueryOptions({ workspaceId }),
-	);
-	const source = value.savedSearchId === null ? "query" : "saved";
-	const savedItems = savedSearches.map((search) => ({
-		value: search.id,
-		label: search.name,
-	}));
 	return (
 		<div className="flex flex-col gap-4">
-			{savedItems.length > 0 && (
-				<div className="flex flex-col gap-1.5">
-					<span className="text-sm font-medium">Show</span>
-					<Select
-						items={SOURCES}
-						value={source}
-						disabled={disabled}
-						onValueChange={(next) =>
-							onChange({
-								...value,
-								savedSearchId:
-									next === "saved"
-										? (value.savedSearchId ?? savedItems[0]?.value ?? null)
-										: null,
-							})
-						}
-					>
-						<SelectTrigger aria-label="Show" className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{SOURCES.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
-			)}
-			{source === "saved" ? (
-				<div className="flex flex-col gap-1.5">
-					<span className="text-sm font-medium">Saved search</span>
-					<Select
-						items={savedItems}
-						value={value.savedSearchId}
-						disabled={disabled}
-						onValueChange={(next) =>
-							next != null && onChange({ ...value, savedSearchId: next })
-						}
-					>
-						<SelectTrigger aria-label="Saved search" className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{savedItems.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
-			) : (
-				<div className="flex flex-col gap-1.5">
-					<Label htmlFor="gadget-query">Search query</Label>
-					<Input
-						id="gadget-query"
-						maxLength={200}
-						placeholder="assignee:me is:open"
-						className="font-mono text-sm"
-						disabled={disabled}
-						value={value.query}
-						onValueChange={(query) => onChange({ ...value, query })}
-					/>
-				</div>
-			)}
-			<div className="flex flex-col gap-1.5">
-				<span className="text-sm font-medium">Rows</span>
-				<Select
-					items={LIMITS}
-					value={String(value.limit)}
-					disabled={disabled}
-					onValueChange={(next) =>
-						next != null && onChange({ ...value, limit: Number(next) })
-					}
-				>
-					<SelectTrigger aria-label="Rows" className="w-full">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{LIMITS.map((item) => (
-							<SelectItem key={item.value} value={item.value}>
-								{item.label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</div>
+			<SourceFields
+				workspaceId={workspaceId}
+				value={value}
+				onChange={onChange}
+				disabled={disabled}
+			/>
+			<SelectField
+				label="Rows"
+				items={LIMITS}
+				value={String(value.limit)}
+				disabled={disabled}
+				onChange={(next) => onChange({ ...value, limit: Number(next) })}
+			/>
 			<fieldset className="flex flex-col gap-2">
 				<legend className="mb-1.5 text-sm font-medium">
 					Columns besides key and title
@@ -212,8 +114,7 @@ export const workItemsGadget: GadgetDefinition<"workItems"> = {
 		limit: 10,
 		columns: ["state", "assignee"],
 	}),
-	isComplete: (config) =>
-		config.savedSearchId !== null || config.query.trim() !== "",
+	isComplete: isSourceComplete,
 	ConfigForm: WorkItemsConfigForm,
 	View: WorkItemsView,
 };

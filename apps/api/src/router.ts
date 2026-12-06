@@ -170,6 +170,7 @@ import {
 	updateIssue,
 } from "./routes/issue";
 import { bulkDeleteIssues, bulkUpdateIssues } from "./routes/issue-bulk";
+import { countIssuesProcedure } from "./routes/issue-counts";
 import { moveIssue } from "./routes/issue-move";
 import {
 	addIssueRelation,
@@ -454,6 +455,7 @@ export const router = {
 		findMine: findMyIssues,
 		findMyDue: findMyDueIssues,
 		search: searchIssues,
+		count: countIssuesProcedure,
 		resolveKeys: resolveIssueKeys,
 		bulkUpdate: bulkUpdateIssues,
 		bulkDelete: bulkDeleteIssues,
