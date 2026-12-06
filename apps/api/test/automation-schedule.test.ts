@@ -444,6 +444,59 @@ describe("notify and send to webhook", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
+	test("a rule whose sub-item state, named member or webhook is gone shows as broken", async () => {
+		const gone = await admin.client.state.create({
+			projectId: NOTIFY,
+			name: "Gone soon",
+			color: "#8b5cf6",
+			group: "started",
+		});
+		const leaver = await createUser("leaver");
+		await addMember(NOTIFY, leaver.id, "member");
+		const webhook = { id: crypto.randomUUID() };
+		await sql`INSERT INTO webhook ${sql({
+			id: webhook.id,
+			workspaceId: WORKSPACE,
+			projectId: NOTIFY,
+			url: "https://hooks.example.test/broken-rule",
+			events: JSON.stringify(["issue.created"]),
+			secret: "whsec_broken_rule",
+			active: 1,
+			format: "json",
+			appUrl: null,
+			createdBy: admin.id,
+			createdAt: Date.now(),
+		})}`;
+		const rule = await admin.client.automationRules.create({
+			projectId: NOTIFY,
+			name: "Breaks later",
+			trigger: { type: "sub_item_state_changed", toStateId: gone.id },
+			actions: [
+				{ type: "notify", to: "user", userId: leaver.id },
+				{ type: "send_webhook", webhookId: webhook.id },
+			],
+		});
+		const problemsOf = async () =>
+			(await admin.client.automationRules.find({ projectId: NOTIFY })).find(
+				(found) => found.id === rule.id,
+			)?.problems;
+		expect(await problemsOf()).toEqual([]);
+
+		await admin.client.state.delete({
+			id: gone.id,
+			moveToStateId: todo[NOTIFY] as string,
+		});
+		await sql`DELETE FROM auth_space_member WHERE spaceId = ${NOTIFY} AND userId = ${leaver.id}`;
+		await admin.client.webhooks.delete({ webhookId: webhook.id });
+
+		expect(await problemsOf()).toEqual([
+			"The state it waits for sub-items to enter was deleted.",
+			`${leaver.displayName} isn't a project member any more.`,
+			"The webhook it sends items to was deleted.",
+		]);
+		await admin.client.automationRules.delete({ id: rule.id });
+	});
+
 	test("send to webhook queues a signed delivery naming the rule, whatever events the webhook is set to", async () => {
 		const id = await newItem(NOTIFY, "Send me");
 		const received: { headers: Headers; body: string }[] = [];

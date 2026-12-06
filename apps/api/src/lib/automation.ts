@@ -46,13 +46,15 @@ export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
 });
 
 type Ref = {
-	table: "state" | "label" | "cycle" | "module" | "member";
+	table: "state" | "label" | "cycle" | "module" | "webhook" | "member";
 	id: string | null | undefined;
-	/** What the rule lost, in words, when the row is gone. */
+	/** What the rule lost, in words, when the row is gone. For a member, it follows their name. */
 	missing: string;
+	/** Stands in for a member's name once their account is gone. */
+	nameless?: string;
 };
 
-/** The states, labels, cycles, modules and people a rule names. */
+/** The states, labels, cycles, modules, webhooks and people a rule names. */
 function refsOf(rule: AutomationRule): Ref[] {
 	const refs: Ref[] = [];
 	const { trigger } = rule;
@@ -70,6 +72,13 @@ function refsOf(rule: AutomationRule): Ref[] {
 					missing: "The state it waits for items to enter was deleted.",
 				},
 			);
+			break;
+		case "sub_item_state_changed":
+			refs.push({
+				table: "state",
+				id: trigger.toStateId,
+				missing: "The state it waits for sub-items to enter was deleted.",
+			});
 			break;
 		case "label_added":
 		case "label_removed":
@@ -116,6 +125,23 @@ function refsOf(rule: AutomationRule): Ref[] {
 					table: "member",
 					id: action.userId,
 					missing: "isn't a project member any more.",
+					nameless: "The person it assigns items to",
+				});
+				break;
+			case "notify":
+				if (action.to === "user")
+					refs.push({
+						table: "member",
+						id: action.userId,
+						missing: "isn't a project member any more.",
+						nameless: "The person it notifies",
+					});
+				break;
+			case "send_webhook":
+				refs.push({
+					table: "webhook",
+					id: action.webhookId,
+					missing: "The webhook it sends items to was deleted.",
 				});
 				break;
 		}
@@ -124,8 +150,8 @@ function refsOf(rule: AutomationRule): Ref[] {
 }
 
 /**
- * What a rule names that is gone: a deleted state, label, cycle or module, or a
- * person who left the project. A rule with any of these doesn't run.
+ * What a rule names that is gone: a deleted state, label, cycle, module or
+ * webhook, or a person who left the project. A rule with any of these doesn't run.
  */
 export async function ruleProblems(
 	rule: AutomationRule,
@@ -141,7 +167,7 @@ export async function ruleProblems(
 			`;
 			if (!member) {
 				const name =
-					(await displayNameOf(ref.id)) ?? "The person it assigns items to";
+					(await displayNameOf(ref.id)) ?? ref.nameless ?? "Someone it names";
 				problems.add(`${name} ${ref.missing}`);
 			}
 			continue;
