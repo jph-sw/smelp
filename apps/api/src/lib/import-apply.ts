@@ -1,9 +1,20 @@
 import { ORPCError } from "@orpc/server";
 import { DB, type tables } from "@smelp/db";
 import { eventBus } from "@smelp/events";
-import { SQL } from "bun";
+import { SQL, type TransactionSQL } from "bun";
 import * as v from "valibot";
-import { type Plan, type PlanContext, STATE_TARGETS } from "./import-plan";
+import { ensureCustomField } from "./custom-field-define";
+import {
+	type CustomFieldValuesInput,
+	writeCustomFieldValues,
+} from "./custom-field-values";
+import { IMPORT_FIELD_TYPES } from "./import-custom-fields";
+import {
+	type Plan,
+	type PlanContext,
+	type ProjectWrite,
+	STATE_TARGETS,
+} from "./import-plan";
 
 // The database half of every importer: reads what a plan needs to know about the
 // workspace, and writes a plan in one transaction. The importers differ only in how
@@ -35,6 +46,12 @@ export const MappingEntries = {
 		v.record(
 			v.pipe(v.string(), v.maxLength(300)),
 			v.nullable(v.pipe(v.string(), v.maxLength(100))),
+		),
+	),
+	customFields: v.optional(
+		v.record(
+			v.pipe(v.string(), v.maxLength(300)),
+			v.picklist([...IMPORT_FIELD_TYPES, "skip"]),
 		),
 	),
 	// Dates stay loose here, so a bad one comes back as a dry-run error.
@@ -105,6 +122,44 @@ function* chunks<T>(rows: T[], size: number) {
 	for (let i = 0; i < rows.length; i += size) yield rows.slice(i, i + size);
 }
 
+// Creates the project's fields (reusing one of the same name and type) and writes
+// each item's values through the same checks as an edit. Members are in by now,
+// so person values pass the membership check.
+async function writeCustomFields(tx: TransactionSQL, write: ProjectWrite) {
+	const fields = new Map<
+		string,
+		{ id: string; type: string; optionIds: Map<string, string> }
+	>();
+	for (const planned of write.customFields) {
+		const { field, optionIds } = await ensureCustomField(
+			tx,
+			write.project.name,
+			{ projectId: write.project.id, ...planned },
+		);
+		fields.set(planned.id, { id: field.id, type: field.type, optionIds });
+	}
+	for (const { issueId, values } of write.customFieldValues) {
+		const input: CustomFieldValuesInput = {};
+		for (const [plannedId, value] of Object.entries(values)) {
+			const field = fields.get(plannedId);
+			if (!field) continue;
+			const option = (id: string) => field.optionIds.get(id) ?? id;
+			input[field.id] =
+				field.type === "multi_select" && Array.isArray(value)
+					? value.map(option)
+					: field.type === "select" && typeof value === "string"
+						? option(value)
+						: value;
+		}
+		await writeCustomFieldValues(
+			tx,
+			{ id: issueId, projectId: write.project.id },
+			write.project.spaceId,
+			input,
+		);
+	}
+}
+
 // Creates everything, or nothing: the checks run again against the live database
 // inside the same transaction as the writes, so a project id taken in the meantime,
 // or a member who just left, fails the whole import with nothing left behind.
@@ -158,6 +213,7 @@ export async function applyPlan(
 				for (const rows of chunks(write.issueLabels, 1000)) {
 					await tx`INSERT INTO issue_label ${tx(rows)}`;
 				}
+				await writeCustomFields(tx, write);
 				// Everyone on an item watches it: its author, its assignee and its commenters.
 				const watchers = new Map<string, Set<string>>();
 				for (const issue of write.issues) {

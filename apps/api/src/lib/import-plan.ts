@@ -1,4 +1,6 @@
 import {
+	type CustomFieldOption,
+	type CustomFieldValue,
 	DEFAULTS,
 	type IssuePriority,
 	type IssueType,
@@ -7,7 +9,17 @@ import {
 } from "@smelp/db";
 import { generateNKeysBetween } from "fractional-indexing";
 import * as v from "valibot";
+import {
+	MAX_FIELDS_PER_PROJECT,
+	MAX_OPTIONS_PER_FIELD,
+} from "./custom-field-define";
 import { Day, daySpan, MAX_CYCLE_DAYS } from "./day";
+import {
+	convertValues,
+	type ImportFieldChoice,
+	type ImportFieldType,
+	suggestFieldType,
+} from "./import-custom-fields";
 import { PROJECT_KEY_PATTERN as ID_PATTERN } from "./project-key";
 
 // Turns another tracker's data plus the importer's choices into (a) the dry run shown
@@ -68,6 +80,8 @@ export type ImportIssue = {
 	parentKey: string | null;
 	comments: ImportComment[];
 	links: ImportLink[];
+	/** Raw custom field values by column name. A column the source repeats has several. */
+	customFields?: Record<string, string[]>;
 };
 
 export type ImportProject = {
@@ -91,6 +105,8 @@ export type ImportData<I extends ImportIssue = ImportIssue> = {
 	labelColors?: Map<string, string>;
 	/** Milestone name -> what the module made from it carries. */
 	milestones?: Map<string, { description: string; targetDate: string | null }>;
+	/** Custom field columns with a value, in source order. */
+	customFieldColumns?: { name: string; repeated: boolean }[];
 	warnings: string[];
 };
 
@@ -144,6 +160,8 @@ export type Mapping = {
 	users?: Record<string, string | null>;
 	/** Sprint name -> its dates. A sprint left out is not imported. */
 	sprints?: Record<string, { startDate: string; endDate: string }>;
+	/** Custom field column name -> the type to import it as, or "skip". */
+	customFields?: Record<string, ImportFieldChoice>;
 };
 
 export type Candidate = {
@@ -187,6 +205,7 @@ export type DryRunProject = {
 	members: number;
 	cycles: number;
 	modules: number;
+	customFields: number;
 };
 
 export type DryRun = {
@@ -212,6 +231,21 @@ export type DryRun = {
 		startDate: string | null;
 		endDate: string | null;
 	}[];
+	/** Custom field columns that have a value in the included projects. */
+	customFields: {
+		name: string;
+		/** Items with a value. */
+		items: number;
+		/** Different values, ignoring case. */
+		distinct: number;
+		repeated: boolean;
+		/** Up to 3 values, to show what the column holds. */
+		samples: string[];
+		suggested: ImportFieldType;
+		choice: ImportFieldChoice;
+		/** Values that don't fit the chosen type and are skipped. */
+		skippedValues: number;
+	}[];
 	candidates: { id: string; displayName: string; email: string }[];
 	totals: {
 		projects: number;
@@ -221,6 +255,7 @@ export type DryRun = {
 		relations: number;
 		cycles: number;
 		modules: number;
+		customFields: number;
 	};
 	warnings: string[];
 	/** Problems that stop the import until fixed. */
@@ -241,6 +276,20 @@ export type ProjectWrite = {
 	webLinks: tables["issue_link"][];
 	labels: tables["label"][];
 	issueLabels: tables["issue_label"][];
+	/** Fields to create, or to reuse when the project has one of that name and type. */
+	customFields: PlannedCustomField[];
+	/** Values by planned field id, in the planned option ids. */
+	customFieldValues: {
+		issueId: string;
+		values: Record<string, CustomFieldValue>;
+	}[];
+};
+
+export type PlannedCustomField = {
+	id: string;
+	name: string;
+	type: ImportFieldType;
+	options: CustomFieldOption[];
 };
 
 export type Plan = {
@@ -710,6 +759,61 @@ export function buildPlan<I extends ImportIssue>(
 		);
 	}
 
+	// ---- Custom fields ----------------------------------------------------------
+	// Someone the import already knows by account id or name, and who they map to.
+	const sourcePerson = (raw: string) =>
+		names.has(raw) ? raw : (nameToKey.get(nameKey(raw)) ?? null);
+	const personOf = (raw: string) => {
+		const key = sourcePerson(raw);
+		return key ? (matches.get(key)?.userId ?? null) : null;
+	};
+	const columns = (parsed.customFieldColumns ?? []).flatMap((column) => {
+		const values = items.flatMap(
+			(issue) => issue.customFields?.[column.name] ?? [],
+		);
+		const filled = items.filter(
+			(issue) => (issue.customFields?.[column.name]?.length ?? 0) > 0,
+		).length;
+		if (filled === 0) return [];
+		return [
+			{
+				...column,
+				items: filled,
+				distinct: new Set(values.map((value) => value.toLowerCase())).size,
+				samples: [...new Set(values)].slice(0, 3),
+				suggested: suggestFieldType(
+					values,
+					column.repeated,
+					(raw) => sourcePerson(raw) !== null,
+				),
+			},
+		];
+	});
+	// A project holds at most MAX_FIELDS_PER_PROJECT fields, so by default only the
+	// columns with the most values come across.
+	const byUse = [...columns].sort((a, b) => b.items - a.items);
+	const onByDefault = new Set(
+		byUse.slice(0, MAX_FIELDS_PER_PROJECT).map((column) => column.name),
+	);
+	const choiceOf = (name: string, suggested: ImportFieldType) =>
+		mapping.customFields?.[name] ??
+		(onByDefault.has(name) ? suggested : "skip");
+	const chosenColumns = columns.flatMap((column) => {
+		const choice = choiceOf(column.name, column.suggested);
+		return choice === "skip" ? [] : [{ ...column, type: choice }];
+	});
+	if (columns.length > MAX_FIELDS_PER_PROJECT) {
+		warnings.push(
+			`${columns.length} custom fields have values, more than the ${MAX_FIELDS_PER_PROJECT} a project can have. By default only the ${MAX_FIELDS_PER_PROJECT} with the most values are imported.`,
+		);
+	}
+	if (chosenColumns.length > MAX_FIELDS_PER_PROJECT) {
+		errors.push(
+			`A project can have up to ${MAX_FIELDS_PER_PROJECT} custom fields. Skip ${chosenColumns.length - MAX_FIELDS_PER_PROJECT} of the ${chosenColumns.length} you chose.`,
+		);
+	}
+	const skippedByColumn = new Map<string, number>();
+
 	// ---- Rows to write ----------------------------------------------------------
 	const importerId = ctx.importerId;
 	const writes: ProjectWrite[] = [];
@@ -800,6 +904,12 @@ export function buildPlan<I extends ImportIssue>(
 		// One label per name, whatever its case in the source. The first spelling wins.
 		const labels = new Map<string, tables["label"]>();
 		const issueLabels: tables["issue_label"][] = [];
+		// Each project gets its own fields, with only the options its items use.
+		const fields = new Map<
+			string,
+			PlannedCustomField & { byName: Map<string, CustomFieldOption> }
+		>();
+		const fieldValues: ProjectWrite["customFieldValues"] = [];
 
 		// The project is new, so its backlog order is the order of the file.
 		const ranks = generateNKeysBetween(null, null, projectItems.length);
@@ -814,6 +924,55 @@ export function buildPlan<I extends ImportIssue>(
 			const created = issue.createdAt ?? ctx.now;
 			if (issue.createdAt === null) datedNow++;
 
+			const values: Record<string, CustomFieldValue> = {};
+			const skippedLines: string[] = [];
+			for (const column of chosenColumns) {
+				const raws = issue.customFields?.[column.name] ?? [];
+				if (raws.length === 0) continue;
+				let field = fields.get(column.name);
+				if (!field) {
+					field = {
+						id: crypto.randomUUID(),
+						name: column.name,
+						type: column.type,
+						options: [],
+						byName: new Map(),
+					};
+					fields.set(column.name, field);
+				}
+				const target = field;
+				const converted = convertValues(column.type, raws, {
+					option: (name) => {
+						const key = name.toLowerCase();
+						const known = target.byName.get(key);
+						if (known) return known;
+						if (target.options.length >= MAX_OPTIONS_PER_FIELD) return null;
+						const option = { id: crypto.randomUUID(), name };
+						target.options.push(option);
+						target.byName.set(key, option);
+						return option;
+					},
+					person: personOf,
+				});
+				if (converted.value !== null) {
+					values[target.id] = converted.value;
+					if (column.type === "person") {
+						memberIds.add(converted.value as string);
+					}
+				}
+				for (const { raw, reason } of converted.skipped) {
+					skippedLines.push(
+						`${clip(column.name, 64)} (skipped, ${reason}): ${clip(raw, 200)}`,
+					);
+				}
+				if (converted.skipped.length > 0) {
+					skippedByColumn.set(
+						column.name,
+						(skippedByColumn.get(column.name) ?? 0) + converted.skipped.length,
+					);
+				}
+			}
+
 			const title = issue.summary.trim() || issue.key;
 			const longTitle = title.length > TITLE_MAX;
 			const footer = clip(
@@ -822,6 +981,7 @@ export function buildPlan<I extends ImportIssue>(
 					reporter,
 					fullTitle: longTitle ? title : null,
 					unresolved: unresolvedByIssue.get(issue.key) ?? [],
+					customSkipped: skippedLines,
 				}),
 				FOOTER_MAX,
 			);
@@ -835,6 +995,9 @@ export function buildPlan<I extends ImportIssue>(
 				footer;
 
 			const id = issueId(issue);
+			if (Object.keys(values).length > 0) {
+				fieldValues.push({ issueId: id, values });
+			}
 			rows.push({
 				id,
 				assignee: assigneeId,
@@ -990,7 +1153,29 @@ export function buildPlan<I extends ImportIssue>(
 			webLinks,
 			labels: [...labels.values()],
 			issueLabels,
+			// In column order, whichever item used a field first.
+			customFields: chosenColumns.flatMap((column) => {
+				const field = fields.get(column.name);
+				if (!field) return [];
+				const { byName: _, ...planned } = field;
+				return [planned];
+			}),
+			customFieldValues: fieldValues,
 		});
+	}
+	const skippedValues = [...skippedByColumn.values()].reduce(
+		(sum, count) => sum + count,
+		0,
+	);
+	if (skippedValues > 0) {
+		warnings.push(
+			`${skippedValues} custom field value(s) don't fit the type chosen for their field and are skipped: ${[
+				...skippedByColumn,
+			]
+				.slice(0, 5)
+				.map(([name, count]) => `${name} (${count})`)
+				.join(", ")}. Each item's description lists the values it had.`,
+		);
 	}
 	if (datedNow > 0) {
 		warnings.push(
@@ -1020,6 +1205,7 @@ export function buildPlan<I extends ImportIssue>(
 			members: write ? write.members.length : 0,
 			cycles: write?.cycles.length ?? 0,
 			modules: write?.modules.length ?? 0,
+			customFields: write?.customFields.length ?? 0,
 		};
 	});
 
@@ -1052,6 +1238,16 @@ export function buildPlan<I extends ImportIssue>(
 			startDate: mapping.sprints?.[name]?.startDate ?? null,
 			endDate: mapping.sprints?.[name]?.endDate ?? null,
 		})),
+		customFields: columns.map((column) => ({
+			name: column.name,
+			items: column.items,
+			distinct: column.distinct,
+			repeated: column.repeated,
+			samples: column.samples,
+			suggested: column.suggested,
+			choice: choiceOf(column.name, column.suggested),
+			skippedValues: skippedByColumn.get(column.name) ?? 0,
+		})),
 		candidates: ctx.candidates.map((c) => ({
 			id: c.id,
 			displayName: c.displayName,
@@ -1068,6 +1264,7 @@ export function buildPlan<I extends ImportIssue>(
 			relations: relations.length,
 			cycles: writes.reduce((n, w) => n + w.cycles.length, 0),
 			modules: writes.reduce((n, w) => n + w.modules.length, 0),
+			customFields: writes.reduce((n, w) => n + w.customFields.length, 0),
 		},
 		warnings,
 		errors,
@@ -1084,6 +1281,7 @@ function footerOf<I extends ImportIssue>(
 		reporter: Resolved | null;
 		fullTitle: string | null;
 		unresolved: ImportLink[];
+		customSkipped: string[];
 	},
 ) {
 	const tracker = profile.name;
@@ -1100,5 +1298,6 @@ function footerOf<I extends ImportIssue>(
 			`${tracker} link (${clip(link.type, 50)}, ${link.direction}): ${link.key}`,
 		);
 	}
+	lines.push(...extra.customSkipped.slice(0, 20));
 	return lines.join("\n");
 }
