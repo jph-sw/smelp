@@ -67,4 +67,16 @@ describe("searchTokenSuggestions field:", () => {
 		expect(tokens("-fie")).toEqual(["-field:"]);
 		expect(tokens("field:")).toEqual([]);
 	});
+
+	test("keeps opening parentheses and a minus group in front of the word", () => {
+		expect(searchTokenSuggestions("type:bug OR (ty", sources)).toEqual([
+			{ token: "(type:", text: "type:bug OR (type:" },
+		]);
+		expect(searchTokenSuggestions("-(is:o", sources)).toEqual([
+			{ token: "-(is:open", text: "-(is:open " },
+			{ token: "-(is:overdue", text: "-(is:overdue " },
+		]);
+		expect(tokens("((-pri")).toEqual(["((-priority:"]);
+		expect(tokens("type:bug OR")).toEqual([]);
+	});
 });
