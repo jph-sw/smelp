@@ -1,6 +1,7 @@
 import {
 	type AutomationAction,
 	type AutomationConditions,
+	type AutomationRuleAction,
 	type AutomationTrigger,
 	type AutomationTriggerType,
 	DB,
@@ -10,6 +11,8 @@ import {
 import { type AutomationRef, type DomainEvent, eventBus } from "@smelp/events";
 import type { SQL } from "bun";
 import { prepareIssueSearch } from "../routes/issues";
+import { firedOnRelated, relationConditionsHold } from "./automation/relations";
+import { targetsOf } from "./automation/targets";
 import { freezeCompleted } from "./cycle-snapshot";
 import { displayNameOf } from "./names";
 import { watch } from "./watchers";
@@ -30,7 +33,7 @@ export type AutomationRule = Omit<
 	enabled: boolean;
 	trigger: AutomationTrigger;
 	conditions: AutomationConditions;
-	actions: AutomationAction[];
+	actions: AutomationRuleAction[];
 };
 
 export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
@@ -45,7 +48,7 @@ export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
 class ActionFailed extends Error {}
 
 /** What an event can start: the trigger type, the item, and the chain it's part of. */
-type Fired = {
+export type Fired = {
 	type: AutomationTriggerType;
 	issueId: string;
 	projectId: string;
@@ -143,8 +146,15 @@ function fired(event: DomainEvent): Fired | null {
 }
 
 async function handle(event: DomainEvent) {
-	const start = fired(event);
-	if (!start) return;
+	const first = fired(event);
+	const starts = [...(first ? [first] : []), ...(await firedOnRelated(event))];
+	for (const start of starts) await runRules(start);
+}
+
+/** The key the loop guard knows a rule's run for an item by. */
+const visitKey = (ruleId: string, issueId: string) => `${ruleId}:${issueId}`;
+
+async function runRules(start: Fired) {
 	const rows = (await sql`
 		SELECT * FROM automation_rule
 		WHERE projectId = ${start.projectId}
@@ -154,8 +164,10 @@ async function handle(event: DomainEvent) {
 	`) as tables["automation_rule"][];
 	const depth = (start.chain?.depth ?? 0) + 1;
 	for (const rule of rows.map(readRule)) {
-		// A rule never starts itself again, however long the way round.
-		if (start.chain?.ruleIds.includes(rule.id)) continue;
+		// A rule never runs for the same item twice in a chain, however long the
+		// way round. It can run for another item, such as the parent's parent.
+		if (start.chain?.visited.includes(visitKey(rule.id, start.issueId)))
+			continue;
 		if (!(await start.fits(rule.trigger))) continue;
 		if (depth > MAX_AUTOMATION_DEPTH) {
 			await recordRun(
@@ -203,16 +215,26 @@ async function runRule(rule: AutomationRule, start: Fired, depth: number) {
 		ruleName: rule.name,
 		depth,
 		ruleIds: [...(start.chain?.ruleIds ?? []), rule.id],
+		visited: [
+			...(start.chain?.visited ?? []),
+			visitKey(rule.id, start.issueId),
+		],
 	};
 	const errors: string[] = [];
+	const notes = new Set<string>();
 	for (const action of rule.actions) {
-		try {
-			await apply(action, item.id, automation);
-		} catch (error) {
-			if (!(error instanceof ActionFailed)) {
-				utils.logger.error(`Automation rule ${rule.id} failed`, error);
+		const targets = await targetsOf(action.target, item, rule.projectId);
+		if (targets.note) notes.add(targets.note);
+		for (const id of targets.ids) {
+			try {
+				await apply(action, id, automation);
+			} catch (error) {
+				if (!(error instanceof ActionFailed)) {
+					utils.logger.error(`Automation rule ${rule.id} failed`, error);
+				}
+				const message = error instanceof Error ? error.message : String(error);
+				errors.push(id === item.id ? message : `${id}: ${message}`);
 			}
-			errors.push(error instanceof Error ? error.message : String(error));
 		}
 	}
 	await recordRun(
@@ -221,6 +243,7 @@ async function runRule(rule: AutomationRule, start: Fired, depth: number) {
 		depth,
 		errors.length === 0 ? "success" : "error",
 		errors.length === 0 ? null : errors.join("\n"),
+		notes.size === 0 ? null : [...notes].join("\n"),
 	);
 }
 
@@ -233,6 +256,14 @@ async function conditionsHold(
 	rule: AutomationRule,
 	item: Item,
 ): Promise<boolean | string> {
+	if (
+		!(await relationConditionsHold(
+			rule.conditions.relations,
+			item.id,
+			rule.createdBy,
+		))
+	)
+		return false;
 	const query = rule.conditions.query?.trim() ?? "";
 	if (query === "") return true;
 	const [workspace] = (await sql`
@@ -273,6 +304,7 @@ async function recordRun(
 	depth: number,
 	outcome: tables["automation_run"]["outcome"],
 	error: string | null,
+	note: string | null = null,
 ) {
 	const run: tables["automation_run"] = {
 		id: crypto.randomUUID(),
@@ -282,6 +314,7 @@ async function recordRun(
 		outcome,
 		error,
 		depth,
+		note,
 	};
 	await sql`INSERT INTO automation_run ${sql(run)}`;
 	await sql`
