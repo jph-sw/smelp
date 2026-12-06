@@ -36,7 +36,8 @@ const MAX_SUGGESTIONS = 6;
 
 /**
  * Completions for the word being typed at the end of a search: a filter's key
- * once two letters of it are typed, or its value after the colon. Labels,
+ * once two letters of it are typed, or its value after the colon. The word may
+ * open a group, like (type:, and OR between filters is never completed. Labels,
  * states, cycle, module, release and custom field names belong to projects, and dates
  * are any day, so they're typed out rather than suggested.
  */
@@ -46,9 +47,10 @@ export function searchTokenSuggestions(
 ): TokenSuggestion[] {
 	const typedWord = text.match(LAST_WORD)?.[0];
 	if (!typedWord) return [];
-	// A leading minus excludes the filter, like -label:bug, and stays put.
-	const minus = typedWord.startsWith("-") ? "-" : "";
-	const word = typedWord.slice(minus.length);
+	// Opening parentheses and a leading minus, like (-label:bug or -(label:,
+	// stay put in front of the completed word.
+	const prefix = typedWord.match(/^(?:-?\()*-?/)?.[0] ?? "";
+	const word = typedWord.slice(prefix.length);
 	const before = text.slice(0, text.length - typedWord.length);
 	const colon = word.indexOf(":");
 
@@ -57,8 +59,8 @@ export function searchTokenSuggestions(
 		return SEARCH_KEYS.filter(
 			(key) => key.startsWith(word.toLowerCase()) && key !== word,
 		).map((key) => ({
-			token: `${minus}${key}:`,
-			text: `${before}${minus}${key}:`,
+			token: `${prefix}${key}:`,
+			text: `${before}${prefix}${key}:`,
 		}));
 	}
 
@@ -90,7 +92,7 @@ export function searchTokenSuggestions(
 		})
 		.slice(0, MAX_SUGGESTIONS)
 		.map((value) => {
-			const token = `${minus}${key}:${quoted(value)}`;
+			const token = `${prefix}${key}:${quoted(value)}`;
 			return { token, text: `${before}${token} ` };
 		});
 }

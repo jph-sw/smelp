@@ -19,10 +19,12 @@ import { releaseIdsByIssue } from "../lib/issue-releases";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
 import {
+	addFilter,
 	type DateBound,
-	hasFilters,
+	emptyFilters,
 	parseSearchQuery,
 	type SearchFilters,
+	type SearchNode,
 } from "../lib/search-query";
 import { base } from "../orpc";
 
@@ -507,13 +509,18 @@ const membersNamed = (workspaceSpaceId: string, name: string) => sql`
 		OR lower(auth_user.fullName) = lower(${name})
 		OR lower(auth_user.email) = lower(${name})`;
 
+type FilterContext = {
+	workspaceSpaceId: string;
+	userId: string;
+	today: string;
+};
+
+// The conditions a group's own filters add, which all apply. Within the group
+// a key's values match either one, except where a key says otherwise, like
+// date bounds making a range. A new filter key adds its condition here.
 function filterConditions(
 	filters: SearchFilters,
-	{
-		workspaceSpaceId,
-		userId,
-		today,
-	}: { workspaceSpaceId: string; userId: string; today: string },
+	{ workspaceSpaceId, userId, today }: FilterContext,
 ): SQL.Query<unknown>[] {
 	const conditions: SQL.Query<unknown>[] = [];
 	if (filters.assignee.length > 0) {
@@ -628,6 +635,57 @@ function filterConditions(
 	return conditions;
 }
 
+// A comparison with NULL, like no cycle at all, is NULL, and NOT NULL
+// would drop the row; an excluded filter it doesn't match must keep it.
+const notMatching = (condition: SQL.Query<unknown>) =>
+	sql`NOT COALESCE((${condition}), 0)`;
+
+const joined = (conditions: SQL.Query<unknown>[], operator: "AND" | "OR") =>
+	conditions.length === 0
+		? sql`1`
+		: sql`(${conditions.reduce((all, one) =>
+				operator === "AND" ? sql`${all} AND ${one}` : sql`${all} OR ${one}`,
+			)})`;
+
+// Filters side by side in one group go through filterConditions together, so
+// label:a label:b matches either label, as it did before groups existed.
+// Parentheses keep their filters apart: (label:a) label:b needs both.
+function treeCondition(
+	node: SearchNode,
+	context: FilterContext,
+): SQL.Query<unknown> {
+	switch (node.kind) {
+		case "filter":
+			return treeCondition({ kind: "and", nodes: [node] }, context);
+		case "not":
+			return notMatching(treeCondition(node.node, context));
+		case "or":
+			return joined(
+				node.nodes.map((child) => treeCondition(child, context)),
+				"OR",
+			);
+		case "and": {
+			const filters = emptyFilters();
+			const exclude = emptyFilters();
+			const groups: SQL.Query<unknown>[] = [];
+			for (const child of node.nodes) {
+				if (child.kind === "filter") addFilter(filters, child.filter);
+				else if (child.kind === "not" && child.node.kind === "filter")
+					addFilter(exclude, child.node.filter);
+				else groups.push(treeCondition(child, context));
+			}
+			return joined(
+				[
+					...filterConditions(filters, context),
+					...filterConditions(exclude, context).map(notMatching),
+					...groups,
+				],
+				"AND",
+			);
+		}
+	}
+}
+
 // A name that matches nothing the caller can see is more likely a typo than a
 // filter that should find nothing, so it's reported instead.
 async function unknownNames(
@@ -731,11 +789,12 @@ export const searchIssues = base
 
 		const {
 			text: query,
+			where,
 			filters,
 			exclude,
 			errors,
 		} = parseSearchQuery(input.query.trim());
-		const filtered = hasFilters(filters) || hasFilters(exclude);
+		const filtered = where !== null;
 		if (!filtered && query.length < 2 && errors.length === 0) return [];
 		if (filtered) {
 			const { readable } = await readableProject(
@@ -773,19 +832,15 @@ export const searchIssues = base
 					WHERE issue_search MATCH ${`title : (${match})`}
 				) title_hit ON title_hit.issueId = issue.id`
 			: sql``;
-		const filterContext = {
-			workspaceSpaceId: workspace.spaceId,
-			userId: caller.userId,
-			today: input.today ?? new Date().toISOString().slice(0, 10),
-		};
-		// A comparison with NULL, like no cycle at all, is NULL, and NOT NULL
-		// would drop the row; an excluded filter it doesn't match must keep it.
-		const conditions = [
-			...filterConditions(filters, filterContext),
-			...filterConditions(exclude, filterContext).map(
-				(condition) => sql`NOT COALESCE((${condition}), 0)`,
-			),
-		];
+		const conditions = where
+			? [
+					treeCondition(where, {
+						workspaceSpaceId: workspace.spaceId,
+						userId: caller.userId,
+						today: input.today ?? new Date().toISOString().slice(0, 10),
+					}),
+				]
+			: [];
 		if (query !== "") {
 			conditions.push(
 				match
