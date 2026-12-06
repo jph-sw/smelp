@@ -1585,7 +1585,7 @@ describe("jira import: custom fields", () => {
 		jiraCsv([
 			{
 				summary: "First",
-				key: "CFA-1",
+				key: "JCF-1",
 				assignee: ["Ada Lovelace", "acc-ada"],
 				cells: {
 					"Custom field (Customer)": "Acme",
@@ -1599,7 +1599,7 @@ describe("jira import: custom fields", () => {
 			},
 			{
 				summary: "Second",
-				key: "CFA-2",
+				key: "JCF-2",
 				cells: {
 					"Custom field (Customer)": "Globex",
 					"Custom field (Score)": "5,5",
@@ -1610,13 +1610,13 @@ describe("jira import: custom fields", () => {
 			},
 			{
 				summary: "Third",
-				key: "CFA-3",
+				key: "JCF-3",
 				cells: {
 					"Custom field (Customer)": "acme",
 					"Custom field (Score)": "lots",
 				},
 			},
-			{ summary: "Fourth", key: "CFA-4" },
+			{ summary: "Fourth", key: "JCF-4" },
 		]);
 	const fieldsOf = async (projectId: string) =>
 		admin.client.customFields.find({ projectId });
@@ -1674,7 +1674,7 @@ describe("jira import: custom fields", () => {
 			},
 		]);
 		expect(plan.totals.customFields).toBe(5);
-		expect(await count("custom_field", "projectId = 'CFA'")).toBe(0);
+		expect(await count("custom_field", "projectId = 'JCF'")).toBe(0);
 	});
 
 	test("a Customer column becomes a Customer field holding each item's value", async () => {
@@ -1701,7 +1701,7 @@ describe("jira import: custom fields", () => {
 			mapping,
 		});
 
-		const fields = await fieldsOf("CFA");
+		const fields = await fieldsOf("JCF");
 		expect(fields.map(({ name, type }) => ({ name, type }))).toEqual([
 			{ name: "Customer", type: "select" },
 			{ name: "Score", type: "number" },
@@ -1717,7 +1717,7 @@ describe("jira import: custom fields", () => {
 			)?.id as string;
 
 		const values = await Promise.all(
-			["CFA-1", "CFA-2", "CFA-3", "CFA-4"].map(
+			["JCF-1", "JCF-2", "JCF-3", "JCF-4"].map(
 				async (issueId) =>
 					(await admin.client.issue.find({ issueId })).customFields,
 			),
@@ -1740,12 +1740,12 @@ describe("jira import: custom fields", () => {
 		]);
 
 		// The value that isn't a number is kept in the description instead.
-		const third = await admin.client.issue.find({ issueId: "CFA-3" });
+		const third = await admin.client.issue.find({ issueId: "JCF-3" });
 		expect(third.description).toContain("Score (skipped, not a number): lots");
 	});
 
 	test("a person column takes the import's user matching, and they join the project", async () => {
-		const csv = customExport().replace(/\bCFA\b/g, "CFP");
+		const csv = customExport().replace(/\bJCF\b/g, "JCP");
 		await admin.client.jiraImport.apply({
 			workspaceId: WORKSPACE,
 			csv,
@@ -1758,11 +1758,11 @@ describe("jira import: custom fields", () => {
 				},
 			},
 		});
-		const fields = await fieldsOf("CFP");
+		const fields = await fieldsOf("JCP");
 		expect(fields.map(({ name, type }) => ({ name, type }))).toEqual([
 			{ name: "Reviewer", type: "person" },
 		]);
-		const first = await admin.client.issue.find({ issueId: "CFP-1" });
+		const first = await admin.client.issue.find({ issueId: "JCP-1" });
 		expect(first.customFields).toEqual({ [fields[0]?.id as string]: ada.id });
 	});
 
@@ -1770,10 +1770,10 @@ describe("jira import: custom fields", () => {
 		const { ensureCustomField } = await import(
 			"../src/lib/custom-field-define"
 		);
-		const before = (await fieldsOf("CFA")).find((f) => f.name === "Customer");
+		const before = (await fieldsOf("JCF")).find((f) => f.name === "Customer");
 		const reused = await sql.begin((tx) =>
-			ensureCustomField(tx, "CFA", {
-				projectId: "CFA",
+			ensureCustomField(tx, "JCF", {
+				projectId: "JCF",
 				name: "customer",
 				type: "select",
 				options: [
@@ -1794,8 +1794,8 @@ describe("jira import: custom fields", () => {
 
 		await expect(
 			sql.begin((tx) =>
-				ensureCustomField(tx, "CFA", {
-					projectId: "CFA",
+				ensureCustomField(tx, "JCF", {
+					projectId: "JCF",
 					name: "Customer",
 					type: "text",
 					options: [],
@@ -1807,7 +1807,7 @@ describe("jira import: custom fields", () => {
 	test("values that fit no type chosen for them are skipped, not an error", async () => {
 		const plan = await admin.client.jiraImport.preview({
 			workspaceId: WORKSPACE,
-			csv: customExport().replace(/\bCFA\b/g, "CFZ"),
+			csv: customExport().replace(/\bJCF\b/g, "JCZ"),
 			mapping: { customFields: { Customer: "url" } },
 		});
 		expect(plan.customFields.find((f) => f.name === "Customer")).toMatchObject({
