@@ -64,8 +64,7 @@ async function newItem(title: string) {
 	});
 }
 
-// SMELP-316 adds the route that sets values. Until then the tests write them
-// straight into the table.
+// Written straight into the table, so these tests don't depend on the issue routes.
 async function setValue(fieldId: string, issueId: string, value: unknown) {
 	await sql`INSERT INTO custom_field_value ${sql({
 		fieldId,

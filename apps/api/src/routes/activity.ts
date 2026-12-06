@@ -1,4 +1,9 @@
-import { DB, type ForgeProvider, type tables } from "@smelp/db";
+import {
+	type CustomFieldType,
+	DB,
+	type ForgeProvider,
+	type tables,
+} from "@smelp/db";
 import * as v from "valibot";
 import { readableProjectIds, requireIssueRead } from "../lib/access";
 import { base } from "../orpc";
@@ -16,6 +21,11 @@ type ActivityRow = Pick<
 	provider: ForgeProvider | null;
 	relatedId: string | null;
 	relatedProjectId: string | null;
+	/** For custom field changes: the field as it was named and typed then. */
+	fieldName: string | null;
+	fieldType: CustomFieldType | null;
+	/** "moved" when a move to another project dropped the value. */
+	reason: string | null;
 };
 
 export const findIssueActivity = base
@@ -37,6 +47,9 @@ export const findIssueActivity = base
 				json_extract(activity_logs.metadata, '$.oldName') AS oldName,
 				json_extract(activity_logs.metadata, '$.newName') AS newName,
 				json_extract(activity_logs.metadata, '$.provider') AS provider,
+				json_extract(activity_logs.metadata, '$.fieldName') AS fieldName,
+				json_extract(activity_logs.metadata, '$.fieldType') AS fieldType,
+				json_extract(activity_logs.metadata, '$.reason') AS reason,
 				related.id AS relatedId,
 				related.projectId AS relatedProjectId,
 				-- Events from a forge have no smelp actor, only the forge login.

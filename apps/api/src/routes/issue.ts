@@ -8,6 +8,15 @@ import {
 	requireProjectPermission,
 	requireUser,
 } from "../lib/access";
+import {
+	type CustomFieldChange,
+	CustomFieldValuesInput,
+	copyCustomFieldValues,
+	customFieldsOfProject,
+	customFieldValuesOf,
+	emitCustomFieldChanges,
+	writeCustomFieldValues,
+} from "../lib/custom-field-values";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { Day } from "../lib/day";
 import { Estimate, pointsText } from "../lib/estimate";
@@ -272,7 +281,11 @@ export const findIssue = base
 			| undefined;
 		if (!issue) throw new ORPCError("NOT_FOUND");
 
-		return { ...issue, labelIds: await labelIdsOfIssue(issue.id) };
+		return {
+			...issue,
+			labelIds: await labelIdsOfIssue(issue.id),
+			customFields: await customFieldValuesOf(issue.id),
+		};
 	});
 
 export const updateIssue = base
@@ -293,6 +306,8 @@ export const updateIssue = base
 			cycleId: v.optional(v.nullable(NonEmpty)),
 			dueDate: v.optional(v.nullable(Day)),
 			estimate: v.optional(v.nullable(Estimate)),
+			// Values by field id; null clears one. Fields left out keep their value.
+			customFields: v.optional(CustomFieldValuesInput),
 			before: v.optional(NonEmpty),
 			after: v.optional(NonEmpty),
 		}),
@@ -382,11 +397,31 @@ export const updateIssue = base
 				});
 			}
 
+			const customChanges = input.customFields
+				? await writeCustomFieldValues(
+						tx,
+						oldIssue,
+						project.spaceId,
+						input.customFields,
+					)
+				: [];
+
 			if (!Object.values(changed).some(Boolean)) {
 				// Reordering the backlog isn't an edit of the item: nothing is logged,
 				// and the item keeps its last change time.
 				if (placement) await moveRank(tx, oldIssue, placement);
-				return { oldIssue, issue: await reread(), changed: null };
+				if (customChanges.length > 0) {
+					await tx`
+						UPDATE issue SET updatedAt = ${Date.now()}, updatedBy = ${caller.userId}
+						WHERE id = ${input.id}
+					`;
+				}
+				return {
+					oldIssue,
+					issue: await reread(),
+					changed: null,
+					customChanges,
+				};
 			}
 
 			// Only a real parent change is checked, so an item whose parent is gone can
@@ -439,10 +474,20 @@ export const updateIssue = base
 				changed,
 				oldCycleName,
 				newCycleName,
+				customChanges,
 			};
 		});
 
-		if (!result.changed) return result.issue;
+		await emitCustomFieldChanges(
+			result.issue,
+			caller.userId,
+			result.customChanges,
+		);
+		const withValues = async (issue: tables["issue"]) => ({
+			...issue,
+			customFields: await customFieldValuesOf(issue.id),
+		});
+		if (!result.changed) return withValues(result.issue);
 		const { oldIssue, issue, oldCycleName, newCycleName } = result;
 		const {
 			state: stateChanged,
@@ -615,7 +660,7 @@ export const updateIssue = base
 			});
 		}
 
-		return issue;
+		return withValues(issue);
 	});
 
 export const deleteIssue = base
@@ -707,6 +752,8 @@ export const createIssue = base
 			moduleId: v.optional(NonEmpty),
 			dueDate: v.optional(Day),
 			estimate: v.optional(Estimate),
+			// Values by field id. Null or an empty value leaves a field unset.
+			customFields: v.optional(CustomFieldValuesInput),
 			workspaceId: v.string(),
 			projectId: v.string(),
 		}),
@@ -742,6 +789,7 @@ export const createIssue = base
 		let issue: tables["issue"];
 		let newCycleName: string | null = null;
 		let newModuleName: string | null = null;
+		let customChanges: CustomFieldChange[] = [];
 		try {
 			// In one transaction, so two items created at once don't share a number or
 			// a rank. It takes the write lock before reading, so another process's write
@@ -786,6 +834,14 @@ export const createIssue = base
 					rank: await rankAtEnd(tx, project.id),
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
+				if (input.customFields) {
+					customChanges = await writeCustomFieldValues(
+						tx,
+						row,
+						project.spaceId,
+						input.customFields,
+					);
+				}
 				return row;
 			});
 		} catch (e) {
@@ -816,8 +872,9 @@ export const createIssue = base
 			cycle: newCycleName,
 			module: newModuleName,
 		});
+		await emitCustomFieldChanges(issue, caller.userId, customChanges);
 
-		return issue;
+		return { ...issue, customFields: await customFieldValuesOf(issue.id) };
 	});
 
 // A copy starts over: it goes to the project's default state, unassigned, outside
@@ -893,6 +950,7 @@ export const duplicateIssue = base
 					deletedBy: null,
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
+				await copyCustomFieldValues(tx, original.id, row.id);
 				if (labels.length > 0) {
 					const links: tables["issue_label"][] = labels.map((label) => ({
 						issueId: row.id,
@@ -926,6 +984,17 @@ export const duplicateIssue = base
 			cycle: null,
 			module: newModuleName,
 		});
+		const copied = await customFieldValuesOf(issue.id);
+		await emitCustomFieldChanges(
+			issue,
+			caller.userId,
+			(await customFieldsOfProject(issue.projectId)).flatMap((field) => {
+				const value = copied[field.id];
+				return value === undefined
+					? []
+					: [{ field, oldValue: null, newValue: value }];
+			}),
+		);
 		for (const name of labelNames) {
 			eventBus.emit({
 				type: "issue.label_added",
