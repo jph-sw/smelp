@@ -69,6 +69,7 @@ import type { notification_preference } from "../types/tables/notification_prefe
 import type { project, project_background } from "../types/tables/project";
 import type { project_counter } from "../types/tables/project_counter";
 import type { push_subscription } from "../types/tables/push_subscription";
+import { RELEASE_STATUSES, type release } from "../types/tables/release";
 import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
@@ -296,6 +297,7 @@ export type tables = {
 	module: module;
 	cycle: cycle;
 	cycle_snapshot: cycle_snapshot;
+	release: release;
 	label: label;
 	issue_label: issue_label;
 	custom_field: custom_field;
@@ -315,6 +317,7 @@ export const DEFAULTS = {
 	ISSUE_TYPES: ISSUE_TYPES,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
 	CUSTOM_FIELD_TYPES: CUSTOM_FIELD_TYPES,
+	RELEASE_STATUSES: RELEASE_STATUSES,
 };
 
 /** What boards and lists get of an item: no card shows its description. */
@@ -330,6 +333,7 @@ export type {
 	PullRequestState,
 } from "../types/tables/github";
 export type { IssuePriority, IssueType } from "../types/tables/issue";
+export type { ReleaseStatus } from "../types/tables/release";
 export type { StateGroup } from "../types/tables/state";
 export type {
 	WebhookDeliveryStatus,

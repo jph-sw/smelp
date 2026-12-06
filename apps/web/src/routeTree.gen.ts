@@ -42,6 +42,7 @@ import { Route as workspaceIdProjectsProjectIdCyclesIndexRouteImport } from './r
 import { Route as workspaceIdProjectsProjectIdCyclesCycleIdRouteImport } from './routes/(workspace)/$id/projects/$projectId/cycles/$cycleId'
 import { Route as workspaceIdProjectsProjectIdModulesIndexRouteImport } from './routes/(workspace)/$id/projects/$projectId/modules/index'
 import { Route as workspaceIdProjectsProjectIdModulesModuleIdRouteImport } from './routes/(workspace)/$id/projects/$projectId/modules/$moduleId'
+import { Route as workspaceIdProjectsProjectIdReleasesIndexRouteImport } from './routes/(workspace)/$id/projects/$projectId/releases/index'
 import { Route as workspaceIdSettingsProjectsProjectIdIndexRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.index'
 import { Route as workspaceIdSettingsProjectsProjectIdFieldsRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.fields'
 import { Route as workspaceIdSettingsProjectsProjectIdGithubRouteImport } from './routes/(workspace)/$id/settings/projects/$projectId.github'
@@ -234,6 +235,12 @@ const workspaceIdProjectsProjectIdModulesModuleIdRoute =
     path: '/$projectId/modules/$moduleId',
     getParentRoute: () => workspaceIdProjectsRouteRoute,
   } as any)
+const workspaceIdProjectsProjectIdReleasesIndexRoute =
+  workspaceIdProjectsProjectIdReleasesIndexRouteImport.update({
+    id: '/$projectId/releases/',
+    path: '/$projectId/releases/',
+    getParentRoute: () => workspaceIdProjectsRouteRoute,
+  } as any)
 const workspaceIdSettingsProjectsProjectIdIndexRoute =
   workspaceIdSettingsProjectsProjectIdIndexRouteImport.update({
     id: '/',
@@ -330,6 +337,7 @@ export interface FileRoutesByFullPath {
   '/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
+  '/$id/projects/$projectId/releases/': typeof workspaceIdProjectsProjectIdReleasesIndexRoute
   '/$id/settings/projects/$projectId/': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -368,6 +376,7 @@ export interface FileRoutesByTo {
   '/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/$id/projects/$projectId/cycles': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/$id/projects/$projectId/modules': typeof workspaceIdProjectsProjectIdModulesIndexRoute
+  '/$id/projects/$projectId/releases': typeof workspaceIdProjectsProjectIdReleasesIndexRoute
   '/$id/settings/projects/$projectId': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
 }
 export interface FileRoutesById {
@@ -413,6 +422,7 @@ export interface FileRoutesById {
   '/(workspace)/$id/settings/projects/$projectId/webhooks': typeof workspaceIdSettingsProjectsProjectIdWebhooksRoute
   '/(workspace)/$id/projects/$projectId/cycles/': typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   '/(workspace)/$id/projects/$projectId/modules/': typeof workspaceIdProjectsProjectIdModulesIndexRoute
+  '/(workspace)/$id/projects/$projectId/releases/': typeof workspaceIdProjectsProjectIdReleasesIndexRoute
   '/(workspace)/$id/settings/projects/$projectId/': typeof workspaceIdSettingsProjectsProjectIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -458,6 +468,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/webhooks'
     | '/$id/projects/$projectId/cycles/'
     | '/$id/projects/$projectId/modules/'
+    | '/$id/projects/$projectId/releases/'
     | '/$id/settings/projects/$projectId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -496,6 +507,7 @@ export interface FileRouteTypes {
     | '/$id/settings/projects/$projectId/webhooks'
     | '/$id/projects/$projectId/cycles'
     | '/$id/projects/$projectId/modules'
+    | '/$id/projects/$projectId/releases'
     | '/$id/settings/projects/$projectId'
   id:
     | '__root__'
@@ -540,6 +552,7 @@ export interface FileRouteTypes {
     | '/(workspace)/$id/settings/projects/$projectId/webhooks'
     | '/(workspace)/$id/projects/$projectId/cycles/'
     | '/(workspace)/$id/projects/$projectId/modules/'
+    | '/(workspace)/$id/projects/$projectId/releases/'
     | '/(workspace)/$id/settings/projects/$projectId/'
   fileRoutesById: FileRoutesById
 }
@@ -790,6 +803,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof workspaceIdProjectsProjectIdModulesModuleIdRouteImport
       parentRoute: typeof workspaceIdProjectsRouteRoute
     }
+    '/(workspace)/$id/projects/$projectId/releases/': {
+      id: '/(workspace)/$id/projects/$projectId/releases/'
+      path: '/$projectId/releases'
+      fullPath: '/$id/projects/$projectId/releases/'
+      preLoaderRoute: typeof workspaceIdProjectsProjectIdReleasesIndexRouteImport
+      parentRoute: typeof workspaceIdProjectsRouteRoute
+    }
     '/(workspace)/$id/settings/projects/$projectId/': {
       id: '/(workspace)/$id/settings/projects/$projectId/'
       path: '/'
@@ -865,6 +885,7 @@ interface workspaceIdProjectsRouteRouteChildren {
   workspaceIdProjectsProjectIdModulesModuleIdRoute: typeof workspaceIdProjectsProjectIdModulesModuleIdRoute
   workspaceIdProjectsProjectIdCyclesIndexRoute: typeof workspaceIdProjectsProjectIdCyclesIndexRoute
   workspaceIdProjectsProjectIdModulesIndexRoute: typeof workspaceIdProjectsProjectIdModulesIndexRoute
+  workspaceIdProjectsProjectIdReleasesIndexRoute: typeof workspaceIdProjectsProjectIdReleasesIndexRoute
 }
 
 const workspaceIdProjectsRouteRouteChildren: workspaceIdProjectsRouteRouteChildren =
@@ -884,6 +905,8 @@ const workspaceIdProjectsRouteRouteChildren: workspaceIdProjectsRouteRouteChildr
       workspaceIdProjectsProjectIdCyclesIndexRoute,
     workspaceIdProjectsProjectIdModulesIndexRoute:
       workspaceIdProjectsProjectIdModulesIndexRoute,
+    workspaceIdProjectsProjectIdReleasesIndexRoute:
+      workspaceIdProjectsProjectIdReleasesIndexRoute,
   }
 
 const workspaceIdProjectsRouteRouteWithChildren =
