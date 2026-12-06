@@ -26,7 +26,7 @@ export async function readableProjects(
 	projectIds: string[],
 ): Promise<tables["project"][]> {
 	const readable = await readableProjectIds(
-		{ kind: "user", userId },
+		userId === null ? { kind: "anonymous" } : { kind: "user", userId },
 		projectIds,
 	);
 	if (readable.size === 0) return [];

@@ -9,6 +9,8 @@ export const myWorkGadget = defineGadget({
 	}),
 	defaultSize: { width: 2, height: 2 },
 	async run({ userId, workspace }, config) {
+		// A reader from outside the workspace has no assigned items here.
+		if (userId === null) return { items: [], more: false };
 		const page = await findMyIssuePage(userId, workspace.id, "assigned", {
 			limit: config.limit,
 		});

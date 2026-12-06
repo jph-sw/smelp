@@ -1,4 +1,8 @@
-import type { DashboardGadget, DashboardWithGadgets } from "@smelp/api";
+import type {
+	DashboardGadget,
+	DashboardHome,
+	DashboardWithGadgets,
+} from "@smelp/api";
 import {
 	queryOptions,
 	useMutation,
@@ -11,7 +15,7 @@ import { orpc } from "../orpc";
 export type Dashboard = Awaited<
 	ReturnType<typeof orpc.dashboards.find>
 >[number];
-export type { DashboardGadget, DashboardWithGadgets };
+export type { DashboardGadget, DashboardHome, DashboardWithGadgets };
 
 export const dashboardsQueryOptions = ({
 	workspaceId,
@@ -29,6 +33,18 @@ export const dashboardQueryOptions = ({ id }: { id: string }) =>
 		queryFn: () => orpc.dashboards.get({ id }),
 	});
 
+export const dashboardHomeQueryOptions = ({
+	workspaceId,
+}: {
+	workspaceId: string;
+}) =>
+	queryOptions({
+		queryKey: ["dashboard-home", workspaceId],
+		queryFn: () => orpc.dashboards.home({ workspaceId }),
+	});
+
+export type HomeChoice = Parameters<typeof orpc.dashboards.setHome>[0]["home"];
+
 // Keyed by when the gadget last changed, so saving new settings runs it again.
 export const gadgetResultQueryOptions = (
 	gadget: Pick<DashboardGadget, "id" | "updatedAt">,
@@ -44,8 +60,14 @@ export type GadgetLayout = Pick<DashboardGadget, "id" | "width" | "height">;
 
 export function useDashboardMutations(workspaceId: string) {
 	const queryClient = useQueryClient();
+	// Sharing, deleting or picking a dashboard can each change what home opens.
 	const listChanged = () =>
-		queryClient.invalidateQueries({ queryKey: ["dashboards", workspaceId] });
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: ["dashboards", workspaceId] }),
+			queryClient.invalidateQueries({
+				queryKey: ["dashboard-home", workspaceId],
+			}),
+		]);
 	const create = useMutation({
 		mutationFn: (input: { name: string }) =>
 			orpc.dashboards.create({ workspaceId, ...input }),
@@ -53,7 +75,7 @@ export function useDashboardMutations(workspaceId: string) {
 		onSettled: listChanged,
 	});
 	const update = useMutation({
-		mutationFn: (input: { id: string; name?: string }) =>
+		mutationFn: (input: { id: string; name?: string; shared?: boolean }) =>
 			orpc.dashboards.update(input),
 		onError: (e) => toastError(e, "Couldn't change the dashboard."),
 		onSettled: (_data, _error, input) => {
@@ -66,7 +88,33 @@ export function useDashboardMutations(workspaceId: string) {
 		onError: (e) => toastError(e, "Couldn't delete the dashboard."),
 		onSettled: listChanged,
 	});
-	return { create, update, remove };
+	const duplicate = useMutation({
+		mutationFn: (input: { id: string; name?: string }) =>
+			orpc.dashboards.duplicate(input),
+		onError: (e) => toastError(e, "Couldn't duplicate the dashboard."),
+		onSettled: listChanged,
+	});
+	const setHome = useMutation({
+		mutationFn: (home: HomeChoice) =>
+			orpc.dashboards.setHome({ workspaceId, home }),
+		onSuccess: (home) =>
+			queryClient.setQueryData(
+				dashboardHomeQueryOptions({ workspaceId }).queryKey,
+				home,
+			),
+		onError: (e) => toastError(e, "Couldn't change your home page."),
+	});
+	const setWorkspaceHome = useMutation({
+		mutationFn: (dashboardId: string | null) =>
+			orpc.dashboards.setWorkspaceHome({ workspaceId, dashboardId }),
+		onError: (e) => toastError(e, "Couldn't change the workspace's home."),
+		onSettled: () =>
+			Promise.all([
+				listChanged(),
+				queryClient.invalidateQueries({ queryKey: ["workspace", workspaceId] }),
+			]),
+	});
+	return { create, update, remove, duplicate, setHome, setWorkspaceHome };
 }
 
 export function useGadgetMutations(dashboardId: string) {

@@ -3,7 +3,12 @@ import type * as v from "valibot";
 
 /** Who a gadget runs for. Every query runs as the viewer, never the owner. */
 export type GadgetContext = {
-	userId: string;
+	/**
+	 * null when the viewer reads a public workspace from outside it, signed in
+	 * or not: they see only public projects, and "me" matches nothing. Pass it
+	 * on to runIssueSearch, which handles both.
+	 */
+	userId: string | null;
 	workspace: tables["workspace"];
 	/** The viewer's calendar day, YYYY-MM-DD, for relative filters like -7d. */
 	today: string;

@@ -17,6 +17,10 @@ export const activityGadget = defineGadget({
 	}),
 	defaultSize: { width: 2, height: 3 },
 	async run(context, config) {
+		const { userId } = context;
+		if (userId === null) {
+			return unavailable("Activity is for the workspace's members.");
+		}
 		let projectIds: string[] | undefined;
 		let hidden = 0;
 		if (config.projectIds.length > 0) {
@@ -31,7 +35,7 @@ export const activityGadget = defineGadget({
 			projectIds = projects.map((project) => project.id);
 			hidden = new Set(config.projectIds).size - projects.length;
 		}
-		const feed = await workspaceFeed(context.userId, context.workspace, {
+		const feed = await workspaceFeed(userId, context.workspace, {
 			projectIds,
 			limit: config.limit,
 		});

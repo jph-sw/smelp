@@ -14,6 +14,7 @@ import {
 import { fieldConditions, fieldMatchError } from "../lib/custom-field-search";
 import { customFieldValuesOfIssues } from "../lib/custom-field-values";
 import { Day } from "../lib/day";
+import { isInstancePublic } from "../lib/instance";
 import { movedIssueIds } from "../lib/issue-redirect";
 import { releaseIdsByIssue } from "../lib/issue-releases";
 import { labelIdsByIssue } from "../lib/labels";
@@ -344,8 +345,22 @@ export type SearchResult = Pick<
 // Members of a project, in any role, find its issues. Being in the workspace alone
 // isn't enough. Instance admins also find public projects' issues, but never a
 // private project's unless they're in it: searching shouldn't reach past that.
+// With no userId, the reader is outside the workspace: they find only public
+// projects' issues, and only while the workspace and the instance are public.
 // Returned in an object: a bare query is a thenable, so awaiting it would run it.
-async function readableProject(workspaceId: string, userId: string) {
+async function readableProject(workspaceId: string, userId: string | null) {
+	if (userId === null) {
+		const instancePublic = (await isInstancePublic()) ? 1 : 0;
+		return {
+			readable: sql`project.workspaceId = ${workspaceId}
+			AND project.access = 'public'
+			AND ${instancePublic} = 1
+			AND EXISTS (
+				SELECT 1 FROM workspace
+				WHERE workspace.id = project.workspaceId AND workspace.public = 1
+			)`,
+		};
+	}
 	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
 	return {
 		readable: sql`project.workspaceId = ${workspaceId}
@@ -362,7 +377,7 @@ async function readableProject(workspaceId: string, userId: string) {
 
 async function findReadableIssues(
 	workspaceId: string,
-	userId: string,
+	userId: string | null,
 	matches: SQL.Query<unknown>,
 	orderBy: SQL.Query<unknown> = sql`issue.updatedAt DESC`,
 	join: SQL.Query<unknown> = sql``,
@@ -615,7 +630,8 @@ const membersNamed = (workspaceSpaceId: string, name: string) => sql`
 
 type FilterContext = {
 	workspaceSpaceId: string;
-	userId: string;
+	// null for a reader outside the workspace, whom "me" never matches.
+	userId: string | null;
 	today: string;
 };
 
@@ -986,10 +1002,12 @@ export const searchIssues = base
 
 /**
  * searchIssues for a person who has already been let into the workspace, so a
- * job with no request, like a saved search's email, searches as them.
+ * job with no request, like a saved search's email, searches as them. A null
+ * userId searches as a reader from outside, such as a signed-out visitor on a
+ * shared dashboard: only the public projects of a public workspace.
  */
 export async function runIssueSearch(
-	userId: string,
+	userId: string | null,
 	workspace: tables["workspace"],
 	input: {
 		query: string;

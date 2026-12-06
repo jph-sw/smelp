@@ -38,6 +38,7 @@ import type { cycle } from "../types/tables/cycle";
 import type { cycle_snapshot } from "../types/tables/cycle_snapshot";
 import type { dashboard } from "../types/tables/dashboard";
 import type { dashboard_gadget } from "../types/tables/dashboard_gadget";
+import type { dashboard_home } from "../types/tables/dashboard_home";
 import type { due_reminder } from "../types/tables/due_reminder";
 import type {
 	email_digest,
@@ -317,6 +318,7 @@ export type tables = {
 	saved_search_subscription: saved_search_subscription;
 	dashboard: dashboard;
 	dashboard_gadget: dashboard_gadget;
+	dashboard_home: dashboard_home;
 	issue_template: issue_template;
 	issue_template_label: issue_template_label;
 	issue_template_field_value: issue_template_field_value;
