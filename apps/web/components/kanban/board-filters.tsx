@@ -69,9 +69,12 @@ function FilterSelect({
 				data-active={value !== undefined || undefined}
 				className={FILTER_CONTROL}
 			>
-				<SelectValueWithIcon
-					icon={items.find((item) => item.value === value)?.icon}
-				/>
+				{/* A custom field's name can be long, so it shortens rather than wraps. */}
+				<span className="min-w-0 flex-1 truncate text-start">
+					<SelectValueWithIcon
+						icon={items.find((item) => item.value === value)?.icon}
+					/>
+				</span>
 			</SelectTrigger>
 			<SelectContent>
 				{items.map((item) => (
