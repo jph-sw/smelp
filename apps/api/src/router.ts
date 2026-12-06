@@ -5,6 +5,7 @@ import {
 	ResponseHeadersPlugin,
 	SimpleCsrfProtectionHandlerPlugin,
 } from "@orpc/server/plugins";
+import "./lib/automation";
 import "./lib/notifications";
 import "./lib/webhooks";
 import { logRequestError } from "./lib/request-errors";
@@ -81,6 +82,14 @@ import {
 	resendEmailVerification,
 	verifyEmail,
 } from "./routes/auth/verify-email";
+import {
+	createAutomationRule,
+	deleteAutomationRule,
+	findAutomationRules,
+	findAutomationRuns,
+	setAutomationRuleEnabled,
+	updateAutomationRule,
+} from "./routes/automation";
 import {
 	createComment,
 	deleteComment,
@@ -494,6 +503,14 @@ export const router = {
 	},
 	githubRefs: {
 		find: findGithubRefs,
+	},
+	automationRules: {
+		find: findAutomationRules,
+		create: createAutomationRule,
+		update: updateAutomationRule,
+		setEnabled: setAutomationRuleEnabled,
+		delete: deleteAutomationRule,
+		runs: findAutomationRuns,
 	},
 	webhooks: {
 		find: findWebhooks,

@@ -1,0 +1,616 @@
+import {
+	type AutomationAction,
+	type AutomationConditions,
+	type AutomationTrigger,
+	type AutomationTriggerType,
+	DB,
+	type tables,
+	Utils,
+} from "@smelp/db";
+import { type AutomationRef, type DomainEvent, eventBus } from "@smelp/events";
+import type { SQL } from "bun";
+import { prepareIssueSearch } from "../routes/issues";
+import { freezeCompleted } from "./cycle-snapshot";
+import { displayNameOf } from "./names";
+import { watch } from "./watchers";
+
+const sql = new DB().sqlite;
+const utils = new Utils();
+
+/** How many rules a chain can run, the first one a person's change started included. */
+export const MAX_AUTOMATION_DEPTH = 5;
+/** Runs kept per rule. Older lines drop off the log. */
+const RUNS_KEPT = 500;
+
+/** A rule as stored, with its JSON read. */
+export type AutomationRule = Omit<
+	tables["automation_rule"],
+	"enabled" | "trigger" | "conditions" | "actions"
+> & {
+	enabled: boolean;
+	trigger: AutomationTrigger;
+	conditions: AutomationConditions;
+	actions: AutomationAction[];
+};
+
+export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
+	...row,
+	enabled: row.enabled === 1,
+	trigger: JSON.parse(row.trigger),
+	conditions: JSON.parse(row.conditions),
+	actions: JSON.parse(row.actions),
+});
+
+/** An action that couldn't be done, in words for the run log. */
+class ActionFailed extends Error {}
+
+/** What an event can start: the trigger type, the item, and the chain it's part of. */
+type Fired = {
+	type: AutomationTriggerType;
+	issueId: string;
+	projectId: string;
+	/** Whether a rule's trigger, beyond its type, fits this event. */
+	fits: (trigger: AutomationTrigger) => Promise<boolean>;
+	/** Set when an automation rule made the change. */
+	chain: AutomationRef | null;
+};
+
+const always = async () => true;
+const chainOf = (event: DomainEvent) =>
+	"automation" in event.payload ? event.payload.automation : null;
+
+function fired(event: DomainEvent): Fired | null {
+	const chain = chainOf(event);
+	switch (event.type) {
+		case "issue.created":
+			return {
+				type: "item_created",
+				issueId: event.entityId,
+				projectId: event.payload.projectId,
+				fits: always,
+				chain,
+			};
+		case "issue.status_changed": {
+			const { oldValue, newValue } = event.payload;
+			return {
+				type: "state_changed",
+				issueId: event.entityId,
+				projectId: event.payload.projectId,
+				fits: async (trigger) =>
+					trigger.type === "state_changed" &&
+					(!trigger.fromStateId || trigger.fromStateId === oldValue) &&
+					(!trigger.toStateId || trigger.toStateId === newValue),
+				chain,
+			};
+		}
+		case "issue.assigned":
+			return {
+				type: "assignee_changed",
+				issueId: event.entityId,
+				projectId: event.payload.projectId,
+				fits: always,
+				chain,
+			};
+		case "issue.updated":
+			if (event.payload.field !== "priority") return null;
+			return {
+				type: "priority_changed",
+				issueId: event.entityId,
+				projectId: event.payload.projectId,
+				fits: always,
+				chain,
+			};
+		case "issue.label_added":
+		case "issue.label_removed": {
+			// The event names the label, as it was called then, which is now.
+			const name =
+				event.type === "issue.label_added"
+					? event.payload.newValue
+					: event.payload.oldValue;
+			const projectId = event.payload.projectId;
+			return {
+				type:
+					event.type === "issue.label_added" ? "label_added" : "label_removed",
+				issueId: event.entityId,
+				projectId,
+				fits: async (trigger) => {
+					if (
+						trigger.type !== "label_added" &&
+						trigger.type !== "label_removed"
+					)
+						return false;
+					if (!trigger.labelId) return true;
+					const [label] = (await sql`
+						SELECT name FROM label
+						WHERE id = ${trigger.labelId} AND projectId = ${projectId}
+					`) as Pick<tables["label"], "name">[];
+					return label?.name === name;
+				},
+				chain,
+			};
+		}
+		case "comment.created":
+			return {
+				type: "comment_added",
+				issueId: event.payload.issueId,
+				projectId: event.payload.projectId,
+				fits: always,
+				chain,
+			};
+		default:
+			return null;
+	}
+}
+
+async function handle(event: DomainEvent) {
+	const start = fired(event);
+	if (!start) return;
+	const rows = (await sql`
+		SELECT * FROM automation_rule
+		WHERE projectId = ${start.projectId}
+			AND enabled = 1
+			AND json_extract("trigger", '$.type') = ${start.type}
+		ORDER BY createdAt, id
+	`) as tables["automation_rule"][];
+	const depth = (start.chain?.depth ?? 0) + 1;
+	for (const rule of rows.map(readRule)) {
+		// A rule never starts itself again, however long the way round.
+		if (start.chain?.ruleIds.includes(rule.id)) continue;
+		if (!(await start.fits(rule.trigger))) continue;
+		if (depth > MAX_AUTOMATION_DEPTH) {
+			await recordRun(
+				rule.id,
+				start.issueId,
+				depth,
+				"skipped",
+				`Stopped: a chain of rules runs at most ${MAX_AUTOMATION_DEPTH} rules deep.`,
+			);
+			continue;
+		}
+		await runRule(rule, start, depth);
+	}
+}
+
+type Item = tables["issue"] & {
+	spaceId: string;
+	archivedAt: number | null;
+};
+
+async function loadItem(issueId: string) {
+	const [item] = (await sql`
+		SELECT issue.*, project.spaceId, project.archivedAt
+		FROM issue JOIN project ON project.id = issue.projectId
+		WHERE issue.id = ${issueId} AND issue.deletedAt IS NULL
+	`) as Item[];
+	return item;
+}
+
+async function runRule(rule: AutomationRule, start: Fired, depth: number) {
+	const item = await loadItem(start.issueId);
+	// Gone, moved away or read-only since: nothing to do.
+	if (!item || item.projectId !== rule.projectId || item.archivedAt !== null)
+		return;
+
+	const holds = await conditionsHold(rule, item);
+	if (holds === false) return;
+	if (typeof holds === "string") {
+		await recordRun(rule.id, item.id, depth, "error", holds);
+		return;
+	}
+
+	const automation: AutomationRef = {
+		ruleId: rule.id,
+		ruleName: rule.name,
+		depth,
+		ruleIds: [...(start.chain?.ruleIds ?? []), rule.id],
+	};
+	const errors: string[] = [];
+	for (const action of rule.actions) {
+		try {
+			await apply(action, item.id, automation);
+		} catch (error) {
+			if (!(error instanceof ActionFailed)) {
+				utils.logger.error(`Automation rule ${rule.id} failed`, error);
+			}
+			errors.push(error instanceof Error ? error.message : String(error));
+		}
+	}
+	await recordRun(
+		rule.id,
+		item.id,
+		depth,
+		errors.length === 0 ? "success" : "error",
+		errors.length === 0 ? null : errors.join("\n"),
+	);
+}
+
+/**
+ * Whether the item matches the rule's search, as its creator would search, so a
+ * rule never sees more than the person who wrote it. A string says why it
+ * couldn't be checked.
+ */
+async function conditionsHold(
+	rule: AutomationRule,
+	item: Item,
+): Promise<boolean | string> {
+	const query = rule.conditions.query?.trim() ?? "";
+	if (query === "") return true;
+	const [workspace] = (await sql`
+		SELECT * FROM workspace WHERE id = ${item.workspaceId}
+	`) as tables["workspace"][];
+	if (!workspace) return false;
+	let search: Awaited<ReturnType<typeof prepareIssueSearch>>;
+	try {
+		search = await prepareIssueSearch(rule.createdBy, workspace, {
+			query,
+			projectId: item.projectId,
+		});
+	} catch (error) {
+		return `The conditions can't be checked: ${error instanceof Error ? error.message : error}`;
+	}
+	if (!search) return true;
+	const [row] = (await sql`
+		SELECT
+			COUNT(*) AS readable,
+			MAX(CASE WHEN ${search.matches} THEN 1 ELSE 0 END) AS matched
+		FROM issue
+		JOIN project ON project.id = issue.projectId
+		JOIN state ON state.id = issue.state
+		${search.join}
+		WHERE issue.id = ${item.id}
+			AND issue.deletedAt IS NULL
+			AND ${search.readable}
+	`) as { readable: number; matched: number | null }[];
+	if (!row || row.readable === 0) {
+		return "The conditions can't be checked: the person who made the rule can no longer read this project.";
+	}
+	return row.matched === 1;
+}
+
+async function recordRun(
+	ruleId: string,
+	issueId: string,
+	depth: number,
+	outcome: tables["automation_run"]["outcome"],
+	error: string | null,
+) {
+	const run: tables["automation_run"] = {
+		id: crypto.randomUUID(),
+		ruleId,
+		issueId,
+		createdAt: Date.now(),
+		outcome,
+		error,
+		depth,
+	};
+	await sql`INSERT INTO automation_run ${sql(run)}`;
+	await sql`
+		DELETE FROM automation_run
+		WHERE ruleId = ${ruleId} AND id NOT IN (
+			SELECT id FROM automation_run WHERE ruleId = ${ruleId}
+			ORDER BY createdAt DESC, rowid DESC LIMIT ${RUNS_KEPT}
+		)
+	`;
+}
+
+const addDays = (days: number) =>
+	new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+type Column =
+	| "state"
+	| "assignee"
+	| "priority"
+	| "dueDate"
+	| "cycleId"
+	| "moduleId";
+
+/**
+ * Writes one column of the item, the way the GitHub rules move items: under the
+ * write lock, with no person as the one who changed it. check says why the new
+ * value can't be used, or nothing when it can. Returns the item before and
+ * after, or null when the value was already set.
+ */
+async function writeColumn(
+	issueId: string,
+	column: Column,
+	value: string | null,
+	check: (tx: SQL, item: Item) => Promise<string | null>,
+) {
+	return sql.begin("IMMEDIATE", async (tx) => {
+		const [item] = (await tx`
+			SELECT issue.*, project.spaceId, project.archivedAt
+			FROM issue JOIN project ON project.id = issue.projectId
+			WHERE issue.id = ${issueId} AND issue.deletedAt IS NULL
+		`) as Item[];
+		if (!item) throw new ActionFailed("The work item is gone.");
+		if (item[column] === value) return null;
+		const refused = await check(tx, item);
+		if (refused) throw new ActionFailed(refused);
+		if (column === "state" || column === "cycleId") {
+			await freezeCompleted(tx, [item.cycleId]);
+		}
+		await tx`
+			UPDATE issue SET ${tx({ [column]: value, updatedAt: Date.now(), updatedBy: null })}
+			WHERE id = ${issueId}
+		`;
+		const [after] =
+			(await tx`SELECT * FROM issue WHERE id = ${issueId}`) as tables["issue"][];
+		return { before: item, after: after as tables["issue"] };
+	});
+}
+
+async function nameIn(
+	tx: SQL,
+	table: "state" | "cycle" | "module",
+	id: string | null,
+	projectId?: string,
+) {
+	if (id === null) return null;
+	const rows = (await (projectId === undefined
+		? tx`SELECT name FROM ${tx(table)} WHERE id = ${id}`
+		: tx`SELECT name FROM ${tx(table)} WHERE id = ${id} AND projectId = ${projectId}`)) as {
+		name: string;
+	}[];
+	return rows[0]?.name ?? null;
+}
+
+async function apply(
+	action: AutomationAction,
+	issueId: string,
+	automation: AutomationRef,
+) {
+	const emit = (
+		after: tables["issue"],
+		build: (base: {
+			entityId: string;
+			workspaceId: string;
+			actorId: null;
+			ref: { projectId: string; title: string; automation: AutomationRef };
+		}) => DomainEvent,
+	) =>
+		eventBus.emit(
+			build({
+				entityId: after.id,
+				workspaceId: after.workspaceId,
+				actorId: null,
+				ref: { projectId: after.projectId, title: after.title, automation },
+			}),
+		);
+
+	switch (action.type) {
+		case "set_state": {
+			let names = { old: null as string | null, new: null as string | null };
+			const done = await writeColumn(
+				issueId,
+				"state",
+				action.stateId,
+				async (tx, item) => {
+					names = {
+						old: await nameIn(tx, "state", item.state),
+						new: await nameIn(tx, "state", action.stateId, item.projectId),
+					};
+					return names.new === null
+						? "The state this rule moves items to was deleted."
+						: null;
+				},
+			);
+			if (!done) return;
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.status_changed",
+				payload: {
+					...ref,
+					field: "status",
+					oldValue: done.before.state,
+					newValue: done.after.state,
+					oldName: names.old,
+					newName: names.new,
+				},
+			}));
+			return;
+		}
+		case "set_assignee": {
+			const done = await writeColumn(
+				issueId,
+				"assignee",
+				action.userId,
+				async (tx, item) => {
+					if (action.userId === null) return null;
+					const [member] = await tx`
+					SELECT id FROM auth_space_member
+					WHERE spaceId = ${item.spaceId} AND userId = ${action.userId}
+				`;
+					if (member) return null;
+					const name =
+						(await displayNameOf(action.userId)) ??
+						"The person this rule assigns";
+					return `${name} isn't a member of the project any more, so the item can't be assigned to them.`;
+				},
+			);
+			if (!done) return;
+			await watch(done.after.id, [done.after.assignee]);
+			const oldName = await displayNameOf(done.before.assignee);
+			const newName = await displayNameOf(done.after.assignee);
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.assigned",
+				payload: {
+					...ref,
+					field: "assignee",
+					oldValue: done.before.assignee,
+					newValue: done.after.assignee,
+					oldName,
+					newName,
+				},
+			}));
+			return;
+		}
+		case "set_priority": {
+			const done = await writeColumn(
+				issueId,
+				"priority",
+				action.priority,
+				async () => null,
+			);
+			if (!done) return;
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.updated",
+				payload: {
+					...ref,
+					field: "priority",
+					oldValue: done.before.priority,
+					newValue: done.after.priority,
+				},
+			}));
+			return;
+		}
+		case "set_due_date": {
+			const day = "inDays" in action ? addDays(action.inDays) : action.dueDate;
+			const done = await writeColumn(issueId, "dueDate", day, async () => null);
+			if (!done) return;
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.updated",
+				payload: {
+					...ref,
+					field: "dueDate",
+					oldValue: done.before.dueDate,
+					newValue: done.after.dueDate,
+				},
+			}));
+			return;
+		}
+		case "set_cycle": {
+			let names = { old: null as string | null, new: null as string | null };
+			const done = await writeColumn(
+				issueId,
+				"cycleId",
+				action.cycleId,
+				async (tx, item) => {
+					names = {
+						old: await nameIn(tx, "cycle", item.cycleId),
+						new: await nameIn(tx, "cycle", action.cycleId, item.projectId),
+					};
+					return action.cycleId !== null && names.new === null
+						? "The cycle this rule puts items in was deleted."
+						: null;
+				},
+			);
+			if (!done) return;
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.updated",
+				payload: {
+					...ref,
+					field: "cycle",
+					oldValue: names.old,
+					newValue: names.new,
+					oldCycleId: done.before.cycleId,
+					newCycleId: done.after.cycleId,
+				},
+			}));
+			return;
+		}
+		case "set_module": {
+			let names = { old: null as string | null, new: null as string | null };
+			const done = await writeColumn(
+				issueId,
+				"moduleId",
+				action.moduleId,
+				async (tx, item) => {
+					names = {
+						old: await nameIn(tx, "module", item.moduleId),
+						new: await nameIn(tx, "module", action.moduleId, item.projectId),
+					};
+					return action.moduleId !== null && names.new === null
+						? "The module this rule puts items in was deleted."
+						: null;
+				},
+			);
+			if (!done) return;
+			emit(done.after, ({ ref, ...event }) => ({
+				...event,
+				type: "issue.updated",
+				payload: {
+					...ref,
+					field: "module",
+					oldValue: names.old,
+					newValue: names.new,
+				},
+			}));
+			return;
+		}
+		case "add_label":
+		case "remove_label": {
+			const adding = action.type === "add_label";
+			const done = await sql.begin("IMMEDIATE", async (tx) => {
+				const [item] = (await tx`
+					SELECT * FROM issue WHERE id = ${issueId} AND deletedAt IS NULL
+				`) as tables["issue"][];
+				if (!item) throw new ActionFailed("The work item is gone.");
+				const [label] = (await tx`
+					SELECT name FROM label WHERE id = ${action.labelId} AND projectId = ${item.projectId}
+				`) as Pick<tables["label"], "name">[];
+				if (!label) {
+					throw new ActionFailed(
+						`The label this rule ${adding ? "adds" : "removes"} was deleted.`,
+					);
+				}
+				const [has] = await tx`
+					SELECT 1 FROM issue_label WHERE issueId = ${issueId} AND labelId = ${action.labelId}
+				`;
+				if (adding === Boolean(has)) return null;
+				if (adding) {
+					await tx`INSERT INTO issue_label ${tx({ issueId, labelId: action.labelId })}`;
+				} else {
+					await tx`DELETE FROM issue_label WHERE issueId = ${issueId} AND labelId = ${action.labelId}`;
+				}
+				await tx`UPDATE issue SET updatedAt = ${Date.now()}, updatedBy = NULL WHERE id = ${issueId}`;
+				return { item, name: label.name };
+			});
+			if (!done) return;
+			emit(done.item, ({ ref, ...event }) => ({
+				...event,
+				type: adding ? "issue.label_added" : "issue.label_removed",
+				payload: {
+					...ref,
+					field: "label",
+					oldValue: adding ? null : done.name,
+					newValue: adding ? done.name : null,
+				},
+			}));
+			return;
+		}
+		case "add_comment": {
+			const item = await loadItem(issueId);
+			if (!item) throw new ActionFailed("The work item is gone.");
+			const comment: tables["comment"] = {
+				id: crypto.randomUUID(),
+				issueId,
+				authorId: null,
+				body: action.body,
+				createdAt: Date.now(),
+				editedAt: null,
+				replyToId: null,
+				automationRuleName: automation.ruleName,
+			};
+			await sql`INSERT INTO comment ${sql(comment)}`;
+			eventBus.emit({
+				type: "comment.created",
+				entityId: comment.id,
+				workspaceId: item.workspaceId,
+				actorId: null,
+				payload: {
+					issueId,
+					projectId: item.projectId,
+					title: item.title,
+					automation,
+				},
+			});
+			return;
+		}
+	}
+}
+
+eventBus.onAny(handle);
