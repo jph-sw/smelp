@@ -292,6 +292,55 @@ async function enqueue(event: WebhookEvent) {
 	deliverDue();
 }
 
+/**
+ * Queues an event for one webhook, whatever events it is set to get, the way
+ * an automation rule's "send to webhook" action names it.
+ */
+export async function sendToWebhook(
+	webhook: Webhook,
+	event: {
+		type: string;
+		workspaceId: string;
+		projectId: string;
+		entityId: string;
+		payload: Record<string, unknown>;
+	},
+) {
+	const now = Date.now();
+	const eventId = crypto.randomUUID();
+	const fields = await readableCustomFieldsOfIssues(
+		await customFieldsOfProject(event.projectId),
+		[event.entityId],
+	);
+	const body = JSON.stringify({
+		id: eventId,
+		type: event.type,
+		createdAt: new Date(now).toISOString(),
+		workspaceId: event.workspaceId,
+		projectId: event.projectId,
+		actorId: null,
+		entityId: event.entityId,
+		payload: event.payload,
+		fields: fields(event.entityId),
+	});
+	const row: Delivery = {
+		id: crypto.randomUUID(),
+		webhookId: webhook.id,
+		eventId,
+		eventType: event.type,
+		body,
+		status: "pending",
+		attempts: 0,
+		responseStatus: null,
+		error: null,
+		nextAttemptAt: now,
+		createdAt: now,
+		completedAt: null,
+	};
+	await sql`INSERT INTO webhook_delivery ${sql(row)}`;
+	deliverDue();
+}
+
 /** Sends a delivery again, as a new entry in the log with the same event. */
 export async function redeliver(delivery: Delivery) {
 	const now = Date.now();

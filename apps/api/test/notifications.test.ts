@@ -1041,6 +1041,7 @@ describe("preferences", () => {
 			status_changed: { inbox: true, email: false, push: false },
 			due_soon: { inbox: true, email: false, push: false },
 			intake_report: { inbox: true, email: false, push: false },
+			automation: { inbox: true, email: false, push: false },
 		});
 	});
 
