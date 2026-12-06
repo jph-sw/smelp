@@ -83,7 +83,7 @@ const listener = Bun.serve({
 });
 
 let admin: User;
-let grace: User;
+let nina: User;
 let agent: Client;
 let workspaceId: string;
 let stateId: string;
@@ -118,8 +118,8 @@ async function settle() {
 
 beforeAll(async () => {
 	process.env.WEBHOOK_ALLOW_PRIVATE_ADDRESSES = "true";
-	admin = await createUser("Ada");
-	grace = await createUser("Grace");
+	admin = await createUser("Cleo");
+	nina = await createUser("Nina");
 	const workspace = await admin.client.workspace.create({
 		name: "Field integrations",
 	});
@@ -136,7 +136,7 @@ beforeAll(async () => {
 		await sql`INSERT INTO auth_space_member ${sql({
 			id: crypto.randomUUID(),
 			spaceId,
-			userId: grace.id,
+			userId: nina.id,
 			role: "member",
 			createdAt: Date.now(),
 		})}`;
@@ -185,7 +185,7 @@ describe("MCP", () => {
 				customer: "Acme",
 				Severity: "high",
 				Platforms: ["Web", "iOS"],
-				Reviewer: "grace",
+				Reviewer: "nina",
 				Score: 7,
 				"Signed off": true,
 				Launch: "2027-01-15",
@@ -195,7 +195,7 @@ describe("MCP", () => {
 			Customer: "Acme",
 			Severity: "High",
 			Platforms: ["Web", "iOS"],
-			Reviewer: "Grace",
+			Reviewer: "Nina",
 			Score: 7,
 			"Signed off": true,
 			Launch: "2027-01-15",
@@ -207,7 +207,7 @@ describe("MCP", () => {
 		).toEqual(expected);
 		const stored = await admin.client.issue.find({ issueId: item.id });
 		expect(stored.customFields[severity.id]).toBe(optionId(severity, "High"));
-		expect(stored.customFields[reviewer.id]).toBe(grace.id);
+		expect(stored.customFields[reviewer.id]).toBe(nina.id);
 
 		const cleared = await value(agent, "update_work_item", {
 			key: item.id,
@@ -274,9 +274,9 @@ describe("templates", () => {
 			projectId: PROJECT,
 			name: "Review",
 			type: "task",
-			customFields: { [reviewer.id]: grace.id, [customer.id]: "  " },
+			customFields: { [reviewer.id]: nina.id, [customer.id]: "  " },
 		});
-		expect(template.customFields).toEqual({ [reviewer.id]: grace.id });
+		expect(template.customFields).toEqual({ [reviewer.id]: nina.id });
 
 		await expect(
 			admin.client.issueTemplates.update({
@@ -293,9 +293,9 @@ describe("templates", () => {
 
 		await admin.client.issueTemplates.update({
 			id: template.id,
-			customFields: { [reviewer.id]: grace.id },
+			customFields: { [reviewer.id]: nina.id },
 		});
-		await sql`DELETE FROM auth_space_member WHERE spaceId = ${PROJECT} AND userId = ${grace.id}`;
+		await sql`DELETE FROM auth_space_member WHERE spaceId = ${PROJECT} AND userId = ${nina.id}`;
 		try {
 			const [stale] = (
 				await admin.client.issueTemplates.find({ projectId: PROJECT })
@@ -305,7 +305,7 @@ describe("templates", () => {
 			await sql`INSERT INTO auth_space_member ${sql({
 				id: crypto.randomUUID(),
 				spaceId: PROJECT,
-				userId: grace.id,
+				userId: nina.id,
 				role: "member",
 				createdAt: Date.now(),
 			})}`;
@@ -328,7 +328,7 @@ describe("exports", () => {
 		const item = await newItem("Exported", {
 			[customer.id]: "=Acme",
 			[platforms.id]: [optionId(platforms, "Web"), optionId(platforms, "iOS")],
-			[reviewer.id]: grace.id,
+			[reviewer.id]: nina.id,
 			[score.id]: 4.5,
 			[signedOff.id]: true,
 			[titleField.id]: "Shadow",
@@ -345,7 +345,7 @@ describe("exports", () => {
 			),
 		).toBe(true);
 		const row = rows.find((line) => line.startsWith(`${key},`));
-		expect(row?.endsWith(",'=Acme,,Web; iOS,Grace,4.5,Yes,,Shadow")).toBe(true);
+		expect(row?.endsWith(",'=Acme,,Web; iOS,Nina,4.5,Yes,,Shadow")).toBe(true);
 	});
 
 	test("JSON and the Markdown bundle carry fields by name", async () => {
@@ -357,7 +357,7 @@ describe("exports", () => {
 			Customer: "=Acme",
 			Severity: null,
 			Platforms: ["Web", "iOS"],
-			Reviewer: "Grace",
+			Reviewer: "Nina",
 			Score: 4.5,
 			"Signed off": true,
 			Launch: null,
@@ -367,7 +367,7 @@ describe("exports", () => {
 		const zip = new Uint8Array(await (await exportAs("md")).arrayBuffer());
 		const markdown = unzipFile(zip, `${key}.md`);
 		expect(markdown).toContain(
-			'fields:\n  "Customer": "=Acme"\n  "Severity": null\n  "Platforms": ["Web","iOS"]\n  "Reviewer": "Grace"\n  "Score": 4.5\n  "Signed off": true',
+			'fields:\n  "Customer": "=Acme"\n  "Severity": null\n  "Platforms": ["Web","iOS"]\n  "Reviewer": "Nina"\n  "Score": 4.5\n  "Signed off": true',
 		);
 	});
 
@@ -388,7 +388,7 @@ describe("exports", () => {
 			options: ["Low", "High"],
 		});
 		expect(body.items.find((item) => item.key === key)?.fields.Reviewer).toBe(
-			"Grace",
+			"Nina",
 		);
 	});
 });
@@ -434,7 +434,7 @@ describe("webhooks and the feed", () => {
 			appUrl,
 		);
 		expect([set.actor, set.action, set.item?.key, set.detail]).toEqual([
-			"Ada",
+			"Cleo",
 			'set "Customer" on',
 			item.id,
 			"to Acme",
