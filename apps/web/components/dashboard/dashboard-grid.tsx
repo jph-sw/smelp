@@ -47,16 +47,16 @@ export const MAX_SIZE = 4;
 const WIDTH_CLASS = [
 	"",
 	"",
-	"@3xl:col-span-2",
-	"@3xl:col-span-2 @5xl:col-span-3",
-	"@3xl:col-span-2 @5xl:col-span-4",
+	"@2xl:col-span-2",
+	"@2xl:col-span-2 @4xl:col-span-3",
+	"@2xl:col-span-2 @4xl:col-span-4",
 ];
 const HEIGHT_CLASS = [
 	"",
-	"@3xl:row-span-1",
-	"@3xl:row-span-2",
-	"@3xl:row-span-3",
-	"@3xl:row-span-4",
+	"@2xl:row-span-1",
+	"@2xl:row-span-2",
+	"@2xl:row-span-3",
+	"@2xl:row-span-4",
 ];
 
 const iconButton = buttonData({ variant: "ghost", size: "icon-sm" });
@@ -242,7 +242,7 @@ export function DashboardGrid({
 		<div className="@container">
 			<ol
 				aria-label="Gadgets"
-				className="grid auto-rows-[minmax(11rem,auto)] grid-cols-1 gap-4 @3xl:auto-rows-[11rem] @3xl:grid-cols-2 @5xl:grid-cols-4"
+				className="grid auto-rows-[minmax(11rem,auto)] grid-cols-1 gap-4 @2xl:auto-rows-[11rem] @2xl:grid-cols-2 @4xl:grid-cols-4"
 			>
 				{gadgets.map((gadget, index) => (
 					<li
