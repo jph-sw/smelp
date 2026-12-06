@@ -42,6 +42,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { usePageTitle } from "#/hooks/use-page-title";
+import { invalidateItemPages } from "#/lib/data/issue";
 import { projectQueryOptions } from "#/lib/data/project";
 import { useProjectAccess } from "#/lib/data/project-members";
 import {
@@ -226,7 +227,18 @@ function ReleaseRow({
 			updateRelease({ id: release.id, status }),
 		...options,
 	});
-	const remove = useMutation({ mutationFn: deleteRelease, ...options });
+	// Deleting a release takes it off its work items, so their pages and the
+	// board show them without it.
+	const remove = useMutation({
+		mutationFn: deleteRelease,
+		onError: options.onError,
+		onSettled: () =>
+			Promise.all([
+				invalidateReleases(queryClient, projectId),
+				queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
+				invalidateItemPages(queryClient),
+			]),
+	});
 
 	return (
 		<li className="flex items-start gap-3 p-3">

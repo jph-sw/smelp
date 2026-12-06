@@ -62,6 +62,7 @@ import {
 	projectMembersQueryOptions,
 	useProjectAccess,
 } from "#/lib/data/project-members";
+import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { applyPatch, type Patch, revertPatch } from "#/lib/optimistic";
@@ -90,6 +91,7 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 				queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
 				queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
+				queryClient.ensureQueryData(releasesQueryOptions({ projectId })),
 			]);
 		// An item's key is its project's id and a number, so the project's data
 		// loads alongside the item instead of after it.
@@ -222,6 +224,9 @@ function RouteComponent() {
 	const { data: customFields } = useSuspenseQuery(
 		customFieldsQueryOptions({ projectId: issue.projectId }),
 	);
+	const { data: releases } = useSuspenseQuery(
+		releasesQueryOptions({ projectId: issue.projectId }),
+	);
 	const {
 		user,
 		members,
@@ -352,6 +357,7 @@ function RouteComponent() {
 			modules={modules}
 			cycles={cycles}
 			labels={labels}
+			releases={releases}
 			customFields={customFields}
 			onUpdate={update}
 		/>

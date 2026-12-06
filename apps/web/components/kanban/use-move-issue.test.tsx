@@ -29,6 +29,8 @@ const item = (id: string, state: string, rank: string) => ({
 	blockedBy: [],
 	subItems: null,
 	customFields: {},
+	fixReleaseIds: [],
+	affectsReleaseIds: [],
 });
 
 let server: ReturnType<typeof item>[];

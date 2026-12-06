@@ -29,6 +29,7 @@ import { labelsQueryOptions } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
 import { projectMembersQueryOptions } from "#/lib/data/project-members";
+import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { ISSUE_PRIORITIES } from "#/lib/issue-priorities";
@@ -60,6 +61,7 @@ import { CustomFieldControl } from "./custom-field-control";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
+import { ReleaseSelect, releaseOptions } from "./release-select";
 
 const CreateIssueSchema = v.object({
 	title: v.pipe(
@@ -106,11 +108,15 @@ export function CreateIssueForm({
 	const { data: customFields } = useQuery(
 		customFieldsQueryOptions({ projectId: params.projectId }),
 	);
+	const { data: releases } = useQuery(
+		releasesQueryOptions({ projectId: params.projectId }),
+	);
 	// Kept beside the form rather than in the draft: they're left as they are
 	// for the next item when "Create another" is on.
 	const [fieldValues, setFieldValues] = useState<
 		Record<string, CustomFieldValue>
 	>({});
+	const [fixReleaseIds, setFixReleaseIds] = useState<string[]>([]);
 	const templateOf = (id: string | null | undefined): IssueTemplate | null =>
 		templates?.find((template) => template.id === id) ?? null;
 	const defaultAssignee = members?.some(
@@ -186,6 +192,7 @@ export function CreateIssueForm({
 					cycleId: destination?.kind === "cycle" ? destination.id : undefined,
 					moduleId: destination?.kind === "module" ? destination.id : undefined,
 					customFields: fieldValues,
+					fixReleaseIds,
 					workspaceId: params.workspaceId,
 					projectId: params.projectId,
 				});
@@ -383,6 +390,21 @@ export function CreateIssueForm({
 							</Field>
 						)}
 					/>
+				)}
+				{releases && releaseOptions(releases, fixReleaseIds).length > 0 && (
+					<Field>
+						{/* A FieldLabel would name the popup's search input. */}
+						<div className="text-xs font-medium text-foreground">
+							Fix release
+						</div>
+						<ReleaseSelect
+							label="Fix release"
+							value={fixReleaseIds}
+							releases={releases}
+							className="w-full"
+							onChange={setFixReleaseIds}
+						/>
+					</Field>
 				)}
 				<form.AppField
 					name="assignee"

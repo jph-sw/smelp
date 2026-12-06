@@ -12,6 +12,8 @@ export const SEARCH_KEYS = [
 	"project",
 	"cycle",
 	"module",
+	"release",
+	"affects",
 	"created",
 	"updated",
 	"is",
@@ -35,7 +37,7 @@ const MAX_SUGGESTIONS = 6;
 /**
  * Completions for the word being typed at the end of a search: a filter's key
  * once two letters of it are typed, or its value after the colon. Labels,
- * states, cycle, module and custom field names belong to projects, and dates
+ * states, cycle, module, release and custom field names belong to projects, and dates
  * are any day, so they're typed out rather than suggested.
  */
 export function searchTokenSuggestions(
@@ -78,7 +80,7 @@ export function searchTokenSuggestions(
 							? projects
 							: key === "cycle"
 								? ["current", "none"]
-								: key === "module"
+								: key === "module" || key === "release" || key === "affects"
 									? ["none"]
 									: [];
 	return [...new Set(values)]
