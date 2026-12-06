@@ -212,6 +212,37 @@ export function ActivitySentence({
 			) : (
 				<>edited the description of {issue}</>
 			);
+		case "issue.custom_field_changed": {
+			const name = <Strong>{d.name ?? "a field"}</Strong>;
+			const words = (value: string | null | undefined) =>
+				value && d.fieldType === "date" ? formatDay(value) : value;
+			if (d.reason === "moved") {
+				return (
+					<>
+						dropped {name} from {issue} in the move
+					</>
+				);
+			}
+			if (!d.to) {
+				return (
+					<>
+						cleared {name} on {issue}
+					</>
+				);
+			}
+			if (d.fieldType === "checkbox") {
+				return (
+					<>
+						{d.to === "Yes" ? "checked" : "unchecked"} {name} on {issue}
+					</>
+				);
+			}
+			return (
+				<>
+					set {name} to <Strong>{words(d.to)}</Strong> on {issue}
+				</>
+			);
+		}
 		case "issue.deleted":
 			return (
 				<>

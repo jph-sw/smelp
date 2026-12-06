@@ -3,6 +3,11 @@ import { DB, type tables, Utils } from "@smelp/db";
 import type { DomainEvent, DomainEventType } from "@smelp/events";
 import { eventBus } from "@smelp/events";
 import { appUrlOutsideRequest } from "./app-url";
+import {
+	customFieldsOfProject,
+	type ReadableCustomFields,
+	readableCustomFieldsOfIssues,
+} from "./custom-field-values";
 import { outboundRefusal } from "./outbound-address";
 import { version } from "./version";
 import {
@@ -30,6 +35,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"issue.moved",
 	"issue.label_added",
 	"issue.label_removed",
+	"issue.custom_field_changed",
 	"issue.relation_added",
 	"issue.relation_removed",
 	"issue.link_added",
@@ -83,8 +89,17 @@ export function webhookSignature(
 	return `sha256=${digest}`;
 }
 
-/** The JSON body every webhook gets for an event, whatever it is sent to. */
-function eventBody(eventId: string, event: WebhookEvent, createdAt: number) {
+/**
+ * The JSON body every webhook gets for an event, whatever it is sent to. A work
+ * item event also carries the item's custom field values by name, as they are
+ * when the event is queued.
+ */
+function eventBody(
+	eventId: string,
+	event: WebhookEvent,
+	createdAt: number,
+	fields: ReadableCustomFields | undefined,
+) {
 	return JSON.stringify({
 		id: eventId,
 		type: event.type,
@@ -94,7 +109,15 @@ function eventBody(eventId: string, event: WebhookEvent, createdAt: number) {
 		actorId: event.actorId,
 		entityId: event.entityId,
 		payload: event.payload,
+		...(fields ? { fields } : {}),
 	});
+}
+
+async function currentFields(event: WebhookEvent) {
+	if (!event.type.startsWith("issue.")) return undefined;
+	const fields = await customFieldsOfProject(event.payload.projectId);
+	const read = await readableCustomFieldsOfIssues(fields, [event.entityId]);
+	return read(event.entityId);
 }
 
 type Delivery = tables["webhook_delivery"];
@@ -247,7 +270,7 @@ async function enqueue(event: WebhookEvent) {
 	if (webhooks.length === 0) return;
 	const now = Date.now();
 	const eventId = crypto.randomUUID();
-	const body = eventBody(eventId, event, now);
+	const body = eventBody(eventId, event, now, await currentFields(event));
 	const rows: Delivery[] = webhooks.map((webhook) => ({
 		id: crypto.randomUUID(),
 		webhookId: webhook.id,
