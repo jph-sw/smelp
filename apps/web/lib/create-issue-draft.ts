@@ -1,3 +1,4 @@
+import type { CustomFieldValue } from "@smelp/db";
 import type { IssuePriority } from "./issue-priorities";
 import type { IssueType } from "./issue-types";
 
@@ -76,6 +77,35 @@ export function switchDraftTemplate(
 		change.labelIds = to?.labelIds ?? [];
 	}
 	return change;
+}
+
+type FieldValues = Record<string, CustomFieldValue>;
+
+const sameValue = (
+	a: CustomFieldValue | undefined,
+	b: CustomFieldValue | undefined,
+) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Custom field values after moving from one template to another, by the same
+ * rule as switchDraftTemplate: a field still empty, or still as the old
+ * template set it, takes the new template's value.
+ */
+export function switchTemplateFieldValues(
+	current: FieldValues,
+	from: FieldValues,
+	to: FieldValues,
+): FieldValues {
+	const next = { ...current };
+	const ids = new Set([...Object.keys(from), ...Object.keys(to)]);
+	for (const id of ids) {
+		if (current[id] !== undefined && !sameValue(current[id], from[id]))
+			continue;
+		const value = to[id];
+		if (value === undefined) delete next[id];
+		else next[id] = value;
+	}
+	return next;
 }
 
 /**

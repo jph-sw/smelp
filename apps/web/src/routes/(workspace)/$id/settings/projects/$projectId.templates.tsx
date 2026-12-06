@@ -1,5 +1,6 @@
 import { Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import type { ProjectMember } from "@smelp/db";
 import {
 	useMutation,
 	useQueryClient,
@@ -7,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { CustomFieldControl } from "#/components/issue/custom-field-control";
 import { ISSUE_PRIORITY_ITEMS } from "#/components/issue/issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "#/components/issue/issue-type-icon";
 import { LabelSelect } from "#/components/issue/label-select";
@@ -35,6 +37,11 @@ import {
 } from "#/components/ui/select";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
+	type CustomField,
+	customFieldsQueryOptions,
+	mergeCustomFieldValues,
+} from "#/lib/data/custom-field";
+import {
 	createIssueTemplate,
 	deleteIssueTemplate,
 	type IssueTemplate,
@@ -45,6 +52,7 @@ import {
 import { type Label, labelsQueryOptions } from "#/lib/data/label";
 import {
 	ensureProjectAccessData,
+	projectMembersQueryOptions,
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { toastError } from "#/lib/errors";
@@ -58,6 +66,8 @@ export const Route = createFileRoute(
 		Promise.all([
 			queryClient.ensureQueryData(issueTemplatesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
+			queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
+			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
 			ensureProjectAccessData(queryClient, projectId),
 		]),
 });
@@ -134,19 +144,75 @@ function DeleteTemplateButton({
 	);
 }
 
+// Each control saves on its own, like the work item sidebar, and sends the
+// template's whole set of values, which replaces the old one.
+function TemplateFields({
+	template,
+	fields,
+	members,
+	onChange,
+}: {
+	template: IssueTemplate;
+	fields: CustomField[];
+	members: ProjectMember[];
+	onChange: (customFields: IssueTemplate["customFields"]) => void;
+}) {
+	if (fields.length === 0) return null;
+	return (
+		<fieldset className="flex flex-col gap-1">
+			<legend className="mb-1 text-xs font-medium text-muted-foreground">
+				Field values
+			</legend>
+			<div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+				{fields.map((field) => (
+					<div key={field.id} className="flex min-w-0 items-center gap-2">
+						<span className="w-28 shrink-0 truncate text-sm text-muted-foreground">
+							{field.name}
+						</span>
+						<div className="flex min-w-0 flex-1 items-center">
+							<CustomFieldControl
+								field={field}
+								value={template.customFields[field.id] ?? null}
+								members={members}
+								variant="quiet"
+								onChange={(value) =>
+									onChange(
+										mergeCustomFieldValues(template.customFields, {
+											[field.id]: value,
+										}),
+									)
+								}
+							/>
+						</div>
+					</div>
+				))}
+			</div>
+		</fieldset>
+	);
+}
+
 function TemplateCard({
 	template,
 	labels,
+	fields,
+	members,
 	onUpdate,
 	onDelete,
 }: {
 	template: IssueTemplate;
 	labels: Label[];
+	fields: CustomField[];
+	members: ProjectMember[];
 	onUpdate: (
 		change: Partial<
 			Pick<
 				IssueTemplate,
-				"name" | "type" | "description" | "priority" | "labelIds"
+				| "name"
+				| "type"
+				| "description"
+				| "priority"
+				| "labelIds"
+				| "customFields"
 			>
 		>,
 		onError?: () => void,
@@ -205,6 +271,12 @@ function TemplateCard({
 				className="min-h-16 rounded-md border border-input px-2.5 py-1.5 focus-within:border-ring"
 				onCommit={(description) => onUpdate({ description })}
 			/>
+			<TemplateFields
+				template={template}
+				fields={fields}
+				members={members}
+				onChange={(customFields) => onUpdate({ customFields })}
+			/>
 		</li>
 	);
 }
@@ -232,6 +304,12 @@ function RouteComponent() {
 		issueTemplatesQueryOptions({ projectId }),
 	);
 	const { data: labels } = useSuspenseQuery(labelsQueryOptions({ projectId }));
+	const { data: fields } = useSuspenseQuery(
+		customFieldsQueryOptions({ projectId }),
+	);
+	const { data: members } = useSuspenseQuery(
+		projectMembersQueryOptions({ projectId }),
+	);
 	const { canManage, isArchived } = useProjectAccess(projectId);
 
 	const [newName, setNewName] = useState("");
@@ -272,9 +350,9 @@ function RouteComponent() {
 			<div className="flex flex-col gap-1">
 				<h1 className="text-lg font-medium">Templates</h1>
 				<p className="text-sm text-muted-foreground">
-					Start new work items with a description, priority and labels already
-					filled in. Choosing a type in the create dialog picks the first
-					template of that type, by name.
+					Start new work items with a description, priority, labels and field
+					values already filled in. Choosing a type in the create dialog picks
+					the first template of that type, by name.
 				</p>
 			</div>
 			{templates.length === 0 ? (
@@ -286,6 +364,8 @@ function RouteComponent() {
 							key={template.id}
 							template={template}
 							labels={labels}
+							fields={fields}
+							members={members}
 							onUpdate={(change, onError) =>
 								update.mutate({ id: template.id, ...change }, { onError })
 							}
