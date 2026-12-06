@@ -2068,7 +2068,7 @@ function registerInboxAndActivityTools(
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'A work item\'s history, newest first: its comments and every change to it, like a state change, an assignment or a field edit. A comment has its id, author and Markdown body, and replyTo is the id of the earlier comment it answers, or null. A change has who made it, what it was (like "status_changed", "assigned", "updated", "label_added" or "relation_added"), the field it touched, and the values before and after where there are any, with states and assignees by name. Total counts all the entries, and nextOffset is the offset of the next page, or null on the last one.',
+				'A work item\'s history, newest first: its comments and every change to it, like a state change, an assignment or a field edit. A comment has its id, author and Markdown body, and replyTo is the id of the earlier comment it answers, or null. A change has who made it, what it was (like "status_changed", "assigned", "updated", "label_added" or "relation_added"), the field it touched, and the values before and after where there are any, with states and assignees by name. A change or comment a project\'s automation rule made names "Automation: <rule name>" as who made it. Total counts all the entries, and nextOffset is the offset of the next page, or null on the last one.',
 			inputSchema: { key: Key, limit: PageLimit, offset: PageOffset },
 		},
 		({ key, limit = 50, offset = 0 }) =>

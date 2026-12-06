@@ -2,6 +2,7 @@ import { eventBus } from "../lib/bus";
 import "../lib/subscriber";
 
 export type {
+	AutomationRef,
 	DomainEvent,
 	DomainEventType,
 	LabelChange,

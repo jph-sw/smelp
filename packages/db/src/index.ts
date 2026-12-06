@@ -23,6 +23,10 @@ import type {
 	oauth_client,
 	oauth_code,
 } from "../types/tables/auth";
+import type {
+	automation_rule,
+	automation_run,
+} from "../types/tables/automation";
 import type { calendar_feed } from "../types/tables/calendar_feed";
 import type { comment } from "../types/tables/comment";
 import {
@@ -299,6 +303,8 @@ export type tables = {
 	due_reminder: due_reminder;
 	push_subscription: push_subscription;
 	attachment: attachment;
+	automation_rule: automation_rule;
+	automation_run: automation_run;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;
 	issue_github_ref: issue_github_ref;
@@ -340,6 +346,14 @@ export const DEFAULTS = {
 /** What boards and lists get of an item: no card shows its description. */
 export type IssueCard = Omit<tables["issue"], "description">;
 
+export type {
+	AutomationAction,
+	AutomationActionType,
+	AutomationConditions,
+	AutomationRunOutcome,
+	AutomationTrigger,
+	AutomationTriggerType,
+} from "../types/tables/automation";
 export type {
 	CustomFieldOption,
 	CustomFieldType,

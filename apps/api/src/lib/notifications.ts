@@ -206,6 +206,13 @@ function forgeLoginOf(event: DomainEvent) {
 	return typeof login === "string" && login !== "" ? login : null;
 }
 
+// An automation rule's change has no smelp actor either, and reads as the rule.
+function automationActorOf(event: DomainEvent) {
+	return "automation" in event.payload
+		? `Automation: ${event.payload.automation.ruleName}`
+		: null;
+}
+
 // Tests wait on this instead of guessing how long the work takes.
 const inFlight = new Set<Promise<unknown>>();
 export function track<T>(work: Promise<T>) {
@@ -233,7 +240,10 @@ async function notify(event: DomainEvent) {
 	)[0] as Pick<tables["auth_user"], "displayName"> | undefined;
 	// A forge webhook (GitHub, Gitea, Forgejo or GitLab) acts with no smelp
 	// actor, but says whose pull request it was.
-	const actorLogin = event.actorId === null ? forgeLoginOf(event) : null;
+	const actorLogin =
+		event.actorId === null
+			? (forgeLoginOf(event) ?? automationActorOf(event))
+			: null;
 	const actorName = actor?.displayName ?? actorLogin ?? "Someone";
 
 	await deliver(drafts, {
