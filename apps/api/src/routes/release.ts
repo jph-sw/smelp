@@ -4,12 +4,32 @@ import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
-import { detachRelease, emitReleaseChanges } from "../lib/issue-releases";
+import { appUrlFromHeaders } from "../lib/app-url";
+import {
+	detachRelease,
+	emitReleaseChanges,
+	type ReleaseChange,
+	releaseIdsOfIssue,
+	writeIssueReleases,
+} from "../lib/issue-releases";
+import { releaseNotes } from "../lib/release-notes";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
 
 export type Release = tables["release"];
+
+/** A release's fix items counted by state group, like a module's progress. */
+export type ReleaseProgress = {
+	total: number;
+	done: number;
+	inProgress: number;
+	notStarted: number;
+	cancelled: number;
+	points: { total: number; done: number };
+};
+
+export type ReleaseWithProgress = Release & { progress: ReleaseProgress };
 
 const Name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80));
 const Description = v.pipe(v.string(), v.maxLength(2_000));
@@ -80,6 +100,58 @@ function checkDates(startDate: string | null, releaseDate: string | null) {
 	}
 }
 
+async function requireReadableRelease(headers: Headers, releaseId: string) {
+	const found = (await sql`SELECT * FROM release WHERE id = ${releaseId}`)[0] as
+		| Release
+		| undefined;
+	if (!found) throw new ORPCError("NOT_FOUND");
+	await requireReadableProject(headers, found.projectId);
+	return found;
+}
+
+// Counts the items whose fix release this is, leaving out the trash. Cancelled
+// items are neither work left nor work done, and points leave them out of the
+// total, as modules and cycles do.
+async function progressOf(releaseId: string): Promise<ReleaseProgress> {
+	const [row] = (await sql`
+		SELECT
+			COUNT(issue.id) AS total,
+			COUNT(CASE WHEN state."group" = 'completed' THEN 1 END) AS done,
+			COUNT(CASE WHEN state."group" = 'started' THEN 1 END) AS inProgress,
+			COUNT(CASE WHEN state."group" = 'cancelled' THEN 1 END) AS cancelled,
+			TOTAL(CASE WHEN state."group" <> 'cancelled' THEN issue.estimate END) AS pointsTotal,
+			TOTAL(CASE WHEN state."group" = 'completed' THEN issue.estimate END) AS pointsDone
+		FROM issue_release
+		JOIN issue ON issue.id = issue_release.issueId AND issue.deletedAt IS NULL
+		LEFT JOIN state ON state.id = issue.state
+		WHERE issue_release.releaseId = ${releaseId} AND issue_release.kind = 'fix'
+	`) as {
+		total: number;
+		done: number;
+		inProgress: number;
+		cancelled: number;
+		pointsTotal: number;
+		pointsDone: number;
+	}[];
+	const { total, done, inProgress, cancelled, pointsTotal, pointsDone } =
+		row ?? {
+			total: 0,
+			done: 0,
+			inProgress: 0,
+			cancelled: 0,
+			pointsTotal: 0,
+			pointsDone: 0,
+		};
+	return {
+		total,
+		done,
+		inProgress,
+		cancelled,
+		notStarted: total - done - inProgress - cancelled,
+		points: { total: pointsTotal, done: pointsDone },
+	};
+}
+
 // Only a change into "released" counts, so editing a released release's date
 // doesn't announce it again.
 async function emitReleased(headers: Headers, old: Release, release: Release) {
@@ -113,6 +185,21 @@ export const findReleases = base
 			WHERE projectId = ${input.projectId}
 			ORDER BY position, id
 		`) as Release[];
+	});
+
+export const findRelease = base
+	.input(v.object({ id: NonEmpty }))
+	.handler(async ({ input, context }): Promise<ReleaseWithProgress> => {
+		const found = await requireReadableRelease(context.headers, input.id);
+		return { ...found, progress: await progressOf(found.id) };
+	});
+
+// The notes name the completed items whose fix release this is, grouped by type.
+export const findReleaseNotes = base
+	.input(v.object({ id: NonEmpty }))
+	.handler(async ({ input, context }) => {
+		const found = await requireReadableRelease(context.headers, input.id);
+		return releaseNotes(found, appUrlFromHeaders(context.headers));
 	});
 
 // A new release goes to the end of the project's list.
@@ -205,26 +292,89 @@ export const updateRelease = base
 	});
 
 // Marks a release released. The release date becomes the day given, or stays
-// what it was, or becomes today (UTC) when it was open.
+// what it was, or becomes today (UTC) when it was open. With moveOpenTo, the
+// items not yet completed or cancelled get that other unreleased release of the
+// project as their fix release instead of this one.
 export const markReleased = base
-	.input(v.object({ id: NonEmpty, releaseDate: v.optional(Day) }))
+	.input(
+		v.object({
+			id: NonEmpty,
+			releaseDate: v.optional(Day),
+			moveOpenTo: v.optional(NonEmpty),
+		}),
+	)
 	.handler(async ({ input, context }) => {
 		const old = await requireManageableRelease(context.headers, input.id);
+		const caller = await requireUser(context.headers);
 		const releaseDate = input.releaseDate ?? old.releaseDate ?? todayUtc();
 		checkDates(old.startDate, releaseDate);
-		const written = await sql`
-			UPDATE release SET
-				status = 'released',
-				releaseDate = ${releaseDate},
-				updatedAt = ${Date.now()}
-			WHERE id = ${old.id}
-			RETURNING id
-		`;
-		if (written.length === 0) throw new ORPCError("NOT_FOUND");
+		const moved = await sql.begin("IMMEDIATE", async (tx) => {
+			const changed: { issue: OpenItem; changes: ReleaseChange[] }[] = [];
+			if (input.moveOpenTo !== undefined) {
+				const target = (
+					(await tx`
+						SELECT id, status FROM release
+						WHERE id = ${input.moveOpenTo} AND projectId = ${old.projectId}
+					`) as Pick<Release, "id" | "status">[]
+				)[0];
+				if (!target || target.id === old.id || target.status !== "unreleased") {
+					throw new ORPCError("BAD_REQUEST", {
+						message:
+							"Open work items can only move to another unreleased release of the project",
+					});
+				}
+				const open = (await tx`
+					SELECT issue.id, issue.title, issue.workspaceId, issue.projectId
+					FROM issue_release
+					JOIN issue ON issue.id = issue_release.issueId
+					JOIN state ON state.id = issue.state
+					WHERE issue_release.releaseId = ${old.id}
+						AND issue_release.kind = 'fix'
+						AND issue.deletedAt IS NULL
+						AND state."group" NOT IN ('completed', 'cancelled')
+					ORDER BY issue.id
+				`) as OpenItem[];
+				for (const issue of open) {
+					const { fixReleaseIds } = await releaseIdsOfIssue(issue.id, tx);
+					const next = [
+						...new Set([
+							...fixReleaseIds.filter((id) => id !== old.id),
+							target.id,
+						]),
+					];
+					const changes = await writeIssueReleases(tx, issue, {
+						fixReleaseIds: next,
+					});
+					await tx`
+						UPDATE issue SET updatedAt = ${Date.now()}, updatedBy = ${caller.userId}
+						WHERE id = ${issue.id}
+					`;
+					changed.push({ issue, changes });
+				}
+			}
+			const written = await tx`
+				UPDATE release SET
+					status = 'released',
+					releaseDate = ${releaseDate},
+					updatedAt = ${Date.now()}
+				WHERE id = ${old.id}
+				RETURNING id
+			`;
+			if (written.length === 0) throw new ORPCError("NOT_FOUND");
+			return changed;
+		});
+		for (const { issue, changes } of moved) {
+			emitReleaseChanges(issue, caller.userId, changes);
+		}
 		const release = await loadRelease(old.id);
 		await emitReleased(context.headers, old, release);
 		return release;
 	});
+
+type OpenItem = Pick<
+	tables["issue"],
+	"id" | "title" | "workspaceId" | "projectId"
+>;
 
 export const reorderReleases = base
 	.input(v.object({ projectId: NonEmpty, releaseIds: v.array(NonEmpty) }))

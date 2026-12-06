@@ -25,9 +25,11 @@ export function formatTargetDate(day: string) {
 
 export function ModuleProgressBar({
 	progress,
+	label = "Module progress",
 	className,
 }: {
 	progress: ModuleProgress;
+	label?: string;
 	className?: string;
 }) {
 	const percent = percentDone(progress);
@@ -35,7 +37,7 @@ export function ModuleProgressBar({
 		<div className={cn("flex flex-col gap-1.5", className)}>
 			<div
 				role="progressbar"
-				aria-label="Module progress"
+				aria-label={label}
 				aria-valuemin={0}
 				aria-valuemax={100}
 				aria-valuenow={percent}

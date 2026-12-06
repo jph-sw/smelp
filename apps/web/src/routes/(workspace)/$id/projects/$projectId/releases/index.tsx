@@ -17,11 +17,12 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { formatTargetDate } from "#/components/module/module-progress";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { ProjectHeader } from "#/components/project/project-header";
+import { useMarkReleased } from "#/components/release/mark-released";
 import { ReleaseDialog } from "#/components/release/release-dialog";
 import {
 	AlertDialog,
@@ -49,7 +50,6 @@ import {
 	deleteRelease,
 	invalidateReleases,
 	isReleaseOverdue,
-	markReleased,
 	type Release,
 	releasesQueryOptions,
 	reorderReleases,
@@ -91,6 +91,7 @@ function RouteComponent() {
 	const today = localDay();
 
 	const queryClient = useQueryClient();
+	const markReleased = useMarkReleased(projectId);
 	const reorder = useMutation({
 		mutationFn: reorderReleases,
 		onError: (e) => toastError(e, "Couldn't move the release."),
@@ -174,6 +175,7 @@ function RouteComponent() {
 											{inGroup.map((release, index) => (
 												<ReleaseRow
 													key={release.id}
+													workspaceId={workspaceId}
 													projectId={projectId}
 													release={release}
 													overdue={isReleaseOverdue(release, today)}
@@ -183,6 +185,7 @@ function RouteComponent() {
 														index < inGroup.length - 1 && !reorder.isPending
 													}
 													onMove={(offset) => move(release, offset)}
+													onMarkReleased={() => markReleased.start(release)}
 												/>
 											))}
 										</ul>
@@ -193,11 +196,13 @@ function RouteComponent() {
 					)}
 				</div>
 			</div>
+			{markReleased.dialog}
 		</div>
 	);
 }
 
 function ReleaseRow({
+	workspaceId,
 	projectId,
 	release,
 	overdue,
@@ -205,7 +210,9 @@ function ReleaseRow({
 	canMoveUp,
 	canMoveDown,
 	onMove,
+	onMarkReleased,
 }: {
+	workspaceId: string;
 	projectId: string;
 	release: Release;
 	overdue: boolean;
@@ -213,6 +220,7 @@ function ReleaseRow({
 	canMoveUp: boolean;
 	canMoveDown: boolean;
 	onMove: (offset: -1 | 1) => void;
+	onMarkReleased: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const [editing, setEditing] = useState(false);
@@ -221,7 +229,6 @@ function ReleaseRow({
 		onError: (e: Error) => toastError(e, "Couldn't change the release."),
 		onSettled: () => invalidateReleases(queryClient, projectId),
 	};
-	const releaseNow = useMutation({ mutationFn: markReleased, ...options });
 	const setStatus = useMutation({
 		mutationFn: (status: ReleaseStatus) =>
 			updateRelease({ id: release.id, status }),
@@ -244,9 +251,13 @@ function ReleaseRow({
 		<li className="flex items-start gap-3 p-3">
 			<div className="flex min-w-0 flex-1 flex-col gap-1">
 				<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-					<span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+					<Link
+						to="/$id/projects/$projectId/releases/$releaseId"
+						params={{ id: workspaceId, projectId, releaseId: release.id }}
+						className="min-w-0 font-medium [overflow-wrap:anywhere] hover:underline"
+					>
 						{release.name}
-					</span>
+					</Link>
 					<span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
 						{release.startDate && (
 							<span>Start: {formatTargetDate(release.startDate)}</span>
@@ -282,15 +293,7 @@ function ReleaseRow({
 								<HugeiconsIcon icon={Edit02Icon} /> Edit
 							</DropdownMenuItem>
 							{release.status !== "released" && (
-								<DropdownMenuItem
-									onSelect={() =>
-										releaseNow.mutate({
-											id: release.id,
-											// An open date becomes the viewer's today, not the server's.
-											releaseDate: release.releaseDate ? undefined : localDay(),
-										})
-									}
-								>
+								<DropdownMenuItem onSelect={onMarkReleased}>
 									<HugeiconsIcon icon={CheckmarkCircle02Icon} /> Mark released
 								</DropdownMenuItem>
 							)}

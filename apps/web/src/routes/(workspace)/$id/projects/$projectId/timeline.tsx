@@ -27,6 +27,7 @@ import {
 	ensureProjectAccessData,
 	useProjectAccess,
 } from "#/lib/data/project-members";
+import { releasesQueryOptions } from "#/lib/data/release";
 import { addDays, formatDay, MAX_DAY } from "#/lib/day";
 import { localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
@@ -66,6 +67,7 @@ export const Route = createFileRoute(
 			queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
+			queryClient.ensureQueryData(releasesQueryOptions({ projectId })),
 		]);
 	},
 });
@@ -95,6 +97,9 @@ function RouteComponent() {
 	);
 	const { data: cycles } = useSuspenseQuery(cyclesQueryOptions({ projectId }));
 	const { data: issues } = useSuspenseQuery(issuesQueryOptions({ projectId }));
+	const { data: releases } = useSuspenseQuery(
+		releasesQueryOptions({ projectId }),
+	);
 	const { canManage, isArchived } = useProjectAccess(projectId);
 	const canEditDates = canManage && !isArchived;
 
@@ -104,6 +109,12 @@ function RouteComponent() {
 		return span ? [{ module, span }] : [];
 	});
 	const undated = modules.filter((module) => !module.targetDate);
+	// Archived releases are out of the way on the Releases tab, and here too.
+	const datedReleases = releases.flatMap((release) =>
+		release.releaseDate && release.status !== "archived"
+			? [{ ...release, releaseDate: release.releaseDate }]
+			: [],
+	);
 	const range = timelineRange(
 		[
 			...cycles.map((cycle) => ({
@@ -111,6 +122,10 @@ function RouteComponent() {
 				end: cycle.endDate,
 			})),
 			...placed.map(({ span }) => span),
+			...datedReleases.map((release) => ({
+				start: release.releaseDate,
+				end: release.releaseDate,
+			})),
 		],
 		today,
 		zoom,
@@ -211,10 +226,12 @@ function RouteComponent() {
 					</fieldset>
 				</div>
 			</div>
-			{cycles.length === 0 && placed.length === 0 ? (
+			{cycles.length === 0 &&
+			placed.length === 0 &&
+			datedReleases.length === 0 ? (
 				<p className="px-4 text-sm text-muted-foreground">
-					Nothing to show yet. Cycles and modules with a target date appear
-					here.
+					Nothing to show yet. Cycles, modules with a target date and releases
+					with a release date appear here.
 				</p>
 			) : (
 				<div
@@ -244,6 +261,13 @@ function RouteComponent() {
 									key={tick.day}
 									className="absolute inset-y-0 border-l border-border/60"
 									style={{ left: tick.offset * dayWidth }}
+								/>
+							))}
+							{datedReleases.map((release) => (
+								<div
+									key={release.id}
+									className="absolute inset-y-0 border-l border-dashed border-primary/50"
+									style={{ left: left(release.releaseDate) + dayWidth / 2 }}
 								/>
 							))}
 							<div
@@ -292,6 +316,40 @@ function RouteComponent() {
 								</Link>
 							))}
 						</section>
+						{datedReleases.length > 0 && (
+							<section aria-label="Releases" className="relative h-9 border-b">
+								{datedReleases.map((release) => (
+									<Link
+										key={release.id}
+										to="/$id/projects/$projectId/releases/$releaseId"
+										params={{
+											id: workspaceId,
+											projectId,
+											releaseId: release.id,
+										}}
+										aria-label={`${release.name}, ${release.status === "released" ? "released" : "due"} ${formatTargetDate(release.releaseDate)}`}
+										className={cn(
+											"absolute top-2 flex h-5 items-center gap-1 text-xs font-medium whitespace-nowrap hover:underline",
+											release.status === "released" && "text-muted-foreground",
+										)}
+										style={{
+											left: left(release.releaseDate) + dayWidth / 2 - 5,
+										}}
+									>
+										<span
+											aria-hidden
+											className={cn(
+												"size-2.5 rotate-45 rounded-[2px] border border-primary",
+												release.status === "released"
+													? "bg-primary"
+													: "bg-background",
+											)}
+										/>
+										{release.name}
+									</Link>
+								))}
+							</section>
+						)}
 						<section aria-label="Modules" className="relative py-2">
 							{placed.map(({ module, span }) => (
 								<ModuleBar
