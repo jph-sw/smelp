@@ -13,11 +13,14 @@ A member finds work items by key, title, description or comment text across ever
 - `search-open`: choosing a result (click, or ArrowDown then Enter) opens the work item and clears the bar.
 - `search-shortcut`: pressing `/` anywhere outside a text field focuses the header bar without typing the slash. The bar shows a `/` hint while unfocused, from `md` width up.
 - `search-board`: the board's `Search work items` box filters the cards by title or ID.
+- `search-page`: Enter in the header bar with no option picked, or `All results for “<query>”` under the options, opens `/<workspace>/search?q=<query>`: a `Search query` searchbox, a status line (`2 work items`), and a table whose column headers (`Key`, `Title`, `Project`, `State`, `Assignee`, `Updated`) are sort links that set `order=` in the URL. Members only; a visitor from outside is sent away.
+- `saved-search`: `Save search` on that page names the query and, for members and admins, can share it with the workspace. Saved searches list under a `Saved searches` heading in the sidebar (`list "Saved searches"`), links named `Personal search: <name>` or `Shared search: <name>`, opening the page with the stored query. The owner, and workspace admins for a shared one, get `More for <name>` with `Rename`, `Share with workspace` / `Stop sharing` and `Delete`. A shared search's results are still only what each viewer can read. MCP `list_saved_searches`, and `search_work_items` with `savedSearch`.
 
 ## How to get to it (user POV)
 
 - The header search bar, on every workspace page.
 - The searchbox above a project board, with the placeholder `Search by title or ID`.
+- The results page at `/<workspace>/search?q=<query>`, and the `Saved searches` sidebar heading once something is saved.
 
 ## Driving it with smelp-verify
 
@@ -39,6 +42,7 @@ Steps:
 - **Shortcut.** Click the page body and press `/`. The bar is focused and empty, and its `kbd` hint is hidden. `/` typed into `textbox "Add a comment"` or the New work item title stays in that field. The input has `aria-keyshortcuts="/"`.
 - **Phone.** At 375px wide, the sidebar trigger, workspace switcher, search bar, Inbox and Account menu all fit without horizontal scroll.
 - **Board filter.** On `/verify_team/projects/VER`, fill `getByRole("main").getByRole("searchbox", { name: "Search work items" })` with `seeded`. Only `VER-1` stays on the board.
+- **Results page and saved searches.** Fill the header bar and press Enter: the URL becomes `/verify_team/search?q=<query>`. Click `link "Title"` to sort. Press `Save search`, fill `textbox "Name"`, flip the `switch` to share, and press the dialog's `Save search`. The sidebar gets `list "Saved searches"` and the heading becomes the name. Reload, go Home, click the saved link: the same results. For a second member, create an invite link (see invites.md), sign up `--fresh`, add them to `VER` with `rpc projectMembers/add`, sign in `--fresh`: the link reads `Shared search: <name>`, has no `More for` menu, and a private project's items stay out. Read back with `rpc savedSearches/find '{"workspaceId":"verify_team"}'`.
 - **Proof.** `aria("results", page.getByRole("listbox"))` and screenshots at desktop and phone width. Cross-check with `smelp-verify rpc issues/search '{"workspaceId":"verify_team","query":"seeded"}'`.
 
 ## Gotchas
@@ -48,4 +52,5 @@ Steps:
 - The `kbd` hint's text wraps `/` in bidi isolation marks (U+2066, U+2069). Strip them before comparing.
 - A refused filter logs a 400 in the console. That's the expected answer, not a failure.
 - Results update after a debounce. Wait for an option or the empty text, not a fixed sleep.
+- After `Rename`, wait for the dialog to close before opening the `More for` menu again, or the click lands during the close and the menu doesn't open.
 - Archived projects are left out of search. To verify archiving, check that their items disappear.
