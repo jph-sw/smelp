@@ -1,6 +1,7 @@
 import type { tables } from "@smelp/db";
 import {
 	useMutation,
+	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
@@ -20,11 +21,22 @@ import {
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent } from "#/components/ui/card";
-import { Field, FieldLabel } from "#/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "#/components/ui/field";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { toast } from "#/components/ui/toast";
 import { useAppForm } from "#/hooks/form";
 import { usePageTitle } from "#/hooks/use-page-title";
+import {
+	dashboardsQueryOptions,
+	useDashboardMutations,
+} from "#/lib/data/dashboard";
 import { instanceStatusQueryOptions } from "#/lib/data/instance";
 import { projectsQueryOptions } from "#/lib/data/project";
 import {
@@ -46,8 +58,12 @@ const UpdateWorkspaceSchema = v.object({
 
 export const Route = createFileRoute("/(workspace)/$id/settings/workspace/")({
 	component: RouteComponent,
-	loader: ({ context: { queryClient } }) =>
-		queryClient.ensureQueryData(instanceStatusQueryOptions),
+	loader: ({ context: { queryClient }, params: { id } }) =>
+		Promise.all([
+			queryClient.ensureQueryData(instanceStatusQueryOptions),
+			// The home page card does without when dashboards can't be read.
+			queryClient.prefetchQuery(dashboardsQueryOptions({ workspaceId: id })),
+		]),
 });
 
 function RouteComponent() {
@@ -124,6 +140,7 @@ function RouteComponent() {
 					<form.SubscribeButton label="Update workspace" />
 				</form.AppForm>
 			</form>
+			<HomeDashboardCard workspace={workspace} />
 			<PublicWorkspaceCard workspace={workspace} />
 			<Card>
 				<CardContent>
@@ -167,6 +184,68 @@ function RouteComponent() {
 				</CardContent>
 			</Card>
 		</div>
+	);
+}
+
+const OVERVIEW = "overview";
+
+// Members who haven't picked their own home open this one. Only a shared
+// dashboard can be it, since everyone has to be able to read it.
+function HomeDashboardCard({ workspace }: { workspace: tables["workspace"] }) {
+	const { data: dashboards = [] } = useQuery(
+		dashboardsQueryOptions({ workspaceId: workspace.id }),
+	);
+	const { setWorkspaceHome } = useDashboardMutations(workspace.id);
+	const items = [
+		{ value: OVERVIEW, label: "Workspace overview" },
+		...dashboards
+			.filter((dashboard) => dashboard.shared === 1)
+			.map((dashboard) => ({ value: dashboard.id, label: dashboard.name })),
+	];
+	const current = items.some((item) => item.value === workspace.homeDashboardId)
+		? (workspace.homeDashboardId as string)
+		: OVERVIEW;
+
+	return (
+		<Card>
+			<CardContent>
+				<Field className="gap-2">
+					<h3 className="text-sm font-semibold">
+						<FieldLabel>Home page</FieldLabel>
+					</h3>
+					<FieldDescription className="text-card-foreground/70">
+						What members open when they go to the workspace, unless they chose
+						their own home. Share a dashboard with the workspace to offer it
+						here.
+					</FieldDescription>
+					<Select
+						items={items}
+						value={current}
+						disabled={setWorkspaceHome.isPending}
+						onValueChange={(value) =>
+							setWorkspaceHome.mutate(
+								value === OVERVIEW || value == null ? null : String(value),
+								{
+									onSuccess: () =>
+										toast({ type: "success", description: "Home page saved." }),
+								},
+							)
+						}
+					>
+						<SelectTrigger className="w-full sm:w-72">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{items.map((item) => (
+								<SelectItem key={item.value} value={item.value}>
+									{item.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</Field>
+			</CardContent>
+		</Card>
 	);
 }
 

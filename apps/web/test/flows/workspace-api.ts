@@ -68,6 +68,7 @@ const empty = [
 	"releases/find",
 	"savedViews/find",
 	"savedSearches/find",
+	"dashboards/find",
 ];
 
 // `issues` is read on every call, so a handler can replace its items.
@@ -120,6 +121,12 @@ export function workspaceApi(
 		"notifications/countUnread": () => 0,
 		"notifications/markReadForIssue": () => null,
 		"attachments/limits": () => ({ maxBytes: 10_000_000 }),
+		"dashboards/home": () => ({
+			dashboard: null,
+			source: null,
+			overview: false,
+			workspaceDefault: null,
+		}),
 		...Object.fromEntries(empty.map((procedure) => [procedure, () => []])),
 		"issue/update": (input) => {
 			const { id, ...changes } = input as { id: string };

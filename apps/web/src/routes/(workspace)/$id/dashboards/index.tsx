@@ -15,13 +15,11 @@ import {
 	useDashboardMutations,
 } from "#/lib/data/dashboard";
 import { formatRelativeTime } from "#/lib/utils";
-import { requireMemberViewer } from "#/lib/workspace-viewer";
+import { useWorkspaceViewer } from "#/lib/workspace-viewer";
 
 export const Route = createFileRoute("/(workspace)/$id/dashboards/")({
 	component: RouteComponent,
-	// Gadgets run as a member: what someone reads from outside isn't searchable.
-	beforeLoad: ({ context: { viewer }, params: { id }, location }) =>
-		requireMemberViewer(viewer, id, location.href),
+	// Someone reading a public workspace from outside gets its shared ones.
 	loader: ({ context: { queryClient }, params: { id } }) =>
 		queryClient.ensureQueryData(dashboardsQueryOptions({ workspaceId: id })),
 });
@@ -34,21 +32,25 @@ function RouteComponent() {
 		dashboardsQueryOptions({ workspaceId }),
 	);
 	const { create } = useDashboardMutations(workspaceId);
+	const isOutside = useWorkspaceViewer().mode === "public";
 	const [creating, setCreating] = useState(false);
 
 	return (
 		<div className="mx-auto w-full max-w-3xl space-y-4 p-4 sm:p-8">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<h1 className="text-xl font-medium">Dashboards</h1>
-				<Button onClick={() => setCreating(true)}>
-					<HugeiconsIcon icon={PlusSignIcon} />
-					New dashboard
-				</Button>
+				{!isOutside && (
+					<Button onClick={() => setCreating(true)}>
+						<HugeiconsIcon icon={PlusSignIcon} />
+						New dashboard
+					</Button>
+				)}
 			</div>
 			{dashboards.length === 0 ? (
 				<p className="text-sm text-muted-foreground">
-					A dashboard is a page of gadgets you arrange yourself, like lists of
-					the work items a search finds, across every project you're in.
+					{isOutside
+						? "Nothing is shared here yet."
+						: "A dashboard is a page of gadgets you arrange yourself, like lists of the work items a search finds, across every project you're in."}
 				</p>
 			) : (
 				<ul className="divide-y rounded-md border">
@@ -72,9 +74,7 @@ function RouteComponent() {
 									{dashboard.name}
 								</span>
 								<span className="shrink-0 text-xs text-muted-foreground">
-									{dashboard.shared === 1 && !dashboard.canEdit
-										? "Shared · "
-										: ""}
+									{dashboard.shared === 1 && !isOutside ? "Shared · " : ""}
 									{formatRelativeTime(dashboard.updatedAt)}
 								</span>
 							</Link>
