@@ -257,6 +257,7 @@ describe("release notes", () => {
 				name: "4.0",
 				description: "The big one.",
 				releaseDate: "2026-12-24",
+				status: "released",
 			},
 			[],
 			"https://example.test",

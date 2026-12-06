@@ -4,7 +4,7 @@ const sql = new DB().sqlite;
 
 type NotesRelease = Pick<
 	tables["release"],
-	"id" | "name" | "description" | "releaseDate"
+	"id" | "name" | "description" | "releaseDate" | "status"
 >;
 
 type NotesItem = Pick<tables["issue"], "id" | "title" | "type" | "workspaceId">;
@@ -39,9 +39,10 @@ export async function completedFixItems(
 }
 
 /**
- * Release notes as Markdown: a heading with the release's name and date, its
- * description, then one section per item type (stories, bugs, tasks, then every
- * other type as Other), each line the item's key linked to it and its title.
+ * Release notes as Markdown: a heading with the release's name, its date (when
+ * it was released, or when it is planned for), its description, then one
+ * section per item type (stories, bugs, tasks, then every other type as Other),
+ * each line the item's key linked to it and its title.
  * Only completed items are named, and empty sections are left out.
  */
 export function releaseNotesMarkdown(
@@ -50,7 +51,10 @@ export function releaseNotesMarkdown(
 	appUrl: string,
 ): string {
 	const lines = [`# ${inline(release.name)}`, ""];
-	if (release.releaseDate) lines.push(`Released ${release.releaseDate}`, "");
+	if (release.releaseDate) {
+		const when = release.status === "released" ? "Released" : "Planned for";
+		lines.push(`${when} ${release.releaseDate}`, "");
+	}
 	if (release.description.trim()) lines.push(release.description.trim(), "");
 
 	const known = new Set(SECTIONS.flatMap((section) => section.types));
