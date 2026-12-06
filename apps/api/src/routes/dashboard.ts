@@ -323,7 +323,8 @@ export const removeGadget = base
 
 /**
  * Sets every gadget's order and size at once: the list names each of the
- * dashboard's gadgets once, in the order they fill the grid.
+ * dashboard's gadgets once, in the order they fill the grid. A gadget's
+ * updatedAt stays, since it marks a change to what the gadget shows.
  */
 export const arrangeGadgets = base
 	.input(
@@ -362,8 +363,7 @@ export const arrangeGadgets = base
 					UPDATE dashboard_gadget SET
 						position = ${position},
 						width = ${gadget.width},
-						height = ${gadget.height},
-						updatedAt = ${now}
+						height = ${gadget.height}
 					WHERE id = ${gadget.id}
 				`;
 			}
