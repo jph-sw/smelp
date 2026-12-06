@@ -239,6 +239,8 @@ import {
 	createSavedSearch,
 	deleteSavedSearch,
 	findSavedSearches,
+	subscribeSavedSearch,
+	unsubscribeSavedSearch,
 	updateSavedSearch,
 } from "./routes/saved-search";
 import {
@@ -520,6 +522,8 @@ export const router = {
 		create: createSavedSearch,
 		update: updateSavedSearch,
 		delete: deleteSavedSearch,
+		subscribe: subscribeSavedSearch,
+		unsubscribe: unsubscribeSavedSearch,
 	},
 	issueTemplates: {
 		find: findIssueTemplates,

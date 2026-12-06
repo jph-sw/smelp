@@ -10,6 +10,8 @@ export type SavedSearch = Awaited<
 	ReturnType<typeof orpc.savedSearches.find>
 >[number];
 
+export type SavedSearchSubscription = NonNullable<SavedSearch["subscription"]>;
+
 export const savedSearchesQueryOptions = ({
 	workspaceId,
 }: {
@@ -41,5 +43,17 @@ export function useSavedSearchMutations(workspaceId: string) {
 		onError: (e) => toastError(e, "Couldn't delete the search."),
 		onSettled,
 	});
-	return { create, update, remove };
+	const subscribe = useMutation({
+		mutationFn: (input: Parameters<typeof orpc.savedSearches.subscribe>[0]) =>
+			orpc.savedSearches.subscribe(input),
+		onError: (e) => toastError(e, "Couldn't subscribe to the search."),
+		onSettled,
+	});
+	const unsubscribe = useMutation({
+		mutationFn: (input: { id: string }) =>
+			orpc.savedSearches.unsubscribe(input),
+		onError: (e) => toastError(e, "Couldn't unsubscribe from the search."),
+		onSettled,
+	});
+	return { create, update, remove, subscribe, unsubscribe };
 }

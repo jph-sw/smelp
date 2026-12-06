@@ -1,6 +1,7 @@
 import {
 	ArrowDown02Icon,
 	ArrowUp02Icon,
+	Mail01Icon,
 	Search01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -10,6 +11,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { StateDot } from "#/components/issue/state-dot";
 import { SaveSearchButton } from "#/components/saved-search/saved-search-dialog";
+import { SubscribeDialog } from "#/components/saved-search/subscribe-dialog";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import {
@@ -21,8 +23,12 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { usePageTitle } from "#/hooks/use-page-title";
+import { instanceStatusQueryOptions } from "#/lib/data/instance";
 import { searchIssuesQueryOptions } from "#/lib/data/issue";
-import { savedSearchesQueryOptions } from "#/lib/data/saved-search";
+import {
+	type SavedSearch,
+	savedSearchesQueryOptions,
+} from "#/lib/data/saved-search";
 import {
 	nextSearchSort,
 	parseSearchSort,
@@ -132,6 +138,34 @@ function SearchForm({ query }: { query: string }) {
 	);
 }
 
+function SubscribeButton({
+	workspaceId,
+	search,
+}: {
+	workspaceId: string;
+	search: SavedSearch;
+}) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<Button
+				variant="outline"
+				className="shrink-0"
+				onClick={() => setOpen(true)}
+			>
+				<HugeiconsIcon icon={Mail01Icon} />
+				{search.subscription ? "Subscribed" : "Subscribe"}
+			</Button>
+			<SubscribeDialog
+				workspaceId={workspaceId}
+				search={search}
+				open={open}
+				onOpenChange={setOpen}
+			/>
+		</>
+	);
+}
+
 function RouteComponent() {
 	const { id: workspaceId } = Route.useParams();
 	const { q = "", order: sort } = Route.useSearch();
@@ -144,6 +178,7 @@ function RouteComponent() {
 	const saved = query
 		? savedSearches.find((search) => search.query === query)
 		: undefined;
+	const { data: status } = useQuery(instanceStatusQueryOptions);
 	const title = saved?.name ?? "Search";
 	usePageTitle(query ? `${title}: ${query}` : title);
 
@@ -167,6 +202,9 @@ function RouteComponent() {
 						query={query}
 						canShare={canWrite}
 					/>
+				)}
+				{saved && status?.emailEnabled && (
+					<SubscribeButton workspaceId={workspaceId} search={saved} />
 				)}
 			</div>
 			<p role="status" className="text-sm text-muted-foreground">

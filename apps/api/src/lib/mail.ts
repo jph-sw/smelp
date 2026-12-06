@@ -257,3 +257,54 @@ export async function sendDigestEmail(digest: {
 		].join("\n"),
 	});
 }
+
+export async function sendSavedSearchEmail(mail: {
+	to: string;
+	workspaceId: string;
+	searchName: string;
+	query: string;
+	frequency: "daily" | "weekly";
+	items: {
+		key: string;
+		title: string;
+		state: string;
+		assignee: string | null;
+	}[];
+	/** Whether the search found more than the items listed. */
+	capped: boolean;
+}): Promise<EmailDelivery> {
+	const { config } = readConfig();
+	if (!config) return "none";
+
+	const name = oneLine(mail.searchName);
+	const count = mail.items.length;
+	const found =
+		count === 0
+			? "No work items match it right now."
+			: mail.capped
+				? `The ${count} best matches:`
+				: `${count} ${count === 1 ? "work item matches" : "work items match"}:`;
+	return deliver({
+		to: mail.to,
+		subject:
+			count === 0
+				? `No results for ${name}`
+				: `${mail.capped ? `${count}+` : count} ${count === 1 ? "result" : "results"} for ${name}`,
+		text: [
+			`Your ${mail.frequency} results for the saved search ${name} (${oneLine(mail.query)}).`,
+			"",
+			found,
+			...mail.items.flatMap((item) => [
+				"",
+				`${item.key}  ${oneLine(item.title)}`,
+				`${oneLine(item.state)}, ${item.assignee ? `assigned to ${oneLine(item.assignee)}` : "unassigned"}`,
+				`${config.appUrl}/${mail.workspaceId}/browse/${item.key}`,
+			]),
+			"",
+			"Open the search:",
+			`${config.appUrl}/${encodeURIComponent(mail.workspaceId)}/search?q=${encodeURIComponent(mail.query)}`,
+			"",
+			"You get this because you subscribed to this saved search. To stop, open its menu in the sidebar and choose Subscription, then Unsubscribe.",
+		].join("\n"),
+	});
+}

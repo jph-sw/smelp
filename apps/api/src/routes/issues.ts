@@ -972,96 +972,110 @@ export const searchIssues = base
 			input.workspaceId,
 			"space:read",
 		);
-
-		const today = input.today ?? new Date().toISOString().slice(0, 10);
-		const {
-			text: query,
-			where,
-			filters,
-			exclude,
-			sort,
-			errors,
-		} = parseSearchQuery(input.query.trim(), { today });
-		const filtered = where !== null || sort !== null;
-		if (!filtered && query.length < 2 && errors.length === 0) return [];
-		if (filtered) {
-			const { readable } = await readableProject(
-				input.workspaceId,
-				caller.userId,
-			);
-			for (const set of [filters, exclude]) {
-				errors.push(...(await unknownNames(set, workspace.spaceId, readable)));
-			}
-		}
-		if (errors.length > 0) {
-			throw new ORPCError("BAD_REQUEST", { message: errors.join(" ") });
-		}
-
-		const pattern = `%${escapeLike(query)}%`;
-		const match = ftsQuery(query);
-		// A moved item's old key finds it too.
-		const isKey = sql`(lower(issue.id) = lower(${query})
-			OR issue.id IN (
-				SELECT issueId FROM issue_key_redirect WHERE lower(oldId) = lower(${query})
-			))`;
-		const titleLike = sql`issue.title LIKE ${pattern} ESCAPE '!'`;
-		// bm25 weighs a word in the title ten times one in a comment. Lower is better.
-		const hits = match
-			? sql`LEFT JOIN (
-					SELECT r.issueId, bm25(issue_search, 10.0, 2.0, 1.0) AS score
-					FROM issue_search
-					JOIN issue_search_row r ON r.id = issue_search.rowid
-					WHERE issue_search MATCH ${match}
-				) hit ON hit.issueId = issue.id
-				LEFT JOIN (
-					SELECT r.issueId
-					FROM issue_search
-					JOIN issue_search_row r ON r.id = issue_search.rowid
-					WHERE issue_search MATCH ${`title : (${match})`}
-				) title_hit ON title_hit.issueId = issue.id`
-			: sql``;
-		const conditions = where
-			? [
-					treeCondition(where, {
-						workspaceSpaceId: workspace.spaceId,
-						userId: caller.userId,
-						today,
-					}),
-				]
-			: [];
-		if (query !== "") {
-			conditions.push(
-				match
-					? sql`(${isKey} OR ${titleLike} OR hit.issueId IS NOT NULL)`
-					: sql`(${isKey} OR ${titleLike})`,
-			);
-		}
-		if (input.projectId) {
-			conditions.push(sql`issue.projectId = ${input.projectId}`);
-		}
-		const matches =
-			conditions.length === 0
-				? sql`1`
-				: conditions.reduce((all, one) => sql`${all} AND ${one}`);
-		const orderBy = sort
-			? sortOrder(sort)
-			: input.order === "rank"
-				? sql`issue.rank, issue.id`
-				: match
-					? sql`${isKey} DESC,
-						(${titleLike} OR title_hit.issueId IS NOT NULL) DESC,
-						hit.score IS NULL, hit.score,
-						issue.updatedAt DESC`
-					: sql`${isKey} DESC, issue.updatedAt DESC`;
-		const issues = await findReadableIssues(
-			input.workspaceId,
-			caller.userId,
-			matches,
-			orderBy,
-			hits,
-		);
-		return searchMatches(issues, query, match);
+		return runIssueSearch(caller.userId, workspace, input);
 	});
+
+/**
+ * searchIssues for a person who has already been let into the workspace, so a
+ * job with no request, like a saved search's email, searches as them.
+ */
+export async function runIssueSearch(
+	userId: string,
+	workspace: tables["workspace"],
+	input: {
+		query: string;
+		projectId?: string;
+		order?: "updated" | "rank";
+		today?: string;
+	},
+) {
+	const caller = { userId };
+	const today = input.today ?? new Date().toISOString().slice(0, 10);
+	const {
+		text: query,
+		where,
+		filters,
+		exclude,
+		sort,
+		errors,
+	} = parseSearchQuery(input.query.trim(), { today });
+	const filtered = where !== null || sort !== null;
+	if (!filtered && query.length < 2 && errors.length === 0) return [];
+	if (filtered) {
+		const { readable } = await readableProject(workspace.id, caller.userId);
+		for (const set of [filters, exclude]) {
+			errors.push(...(await unknownNames(set, workspace.spaceId, readable)));
+		}
+	}
+	if (errors.length > 0) {
+		throw new ORPCError("BAD_REQUEST", { message: errors.join(" ") });
+	}
+
+	const pattern = `%${escapeLike(query)}%`;
+	const match = ftsQuery(query);
+	// A moved item's old key finds it too.
+	const isKey = sql`(lower(issue.id) = lower(${query})
+		OR issue.id IN (
+			SELECT issueId FROM issue_key_redirect WHERE lower(oldId) = lower(${query})
+		))`;
+	const titleLike = sql`issue.title LIKE ${pattern} ESCAPE '!'`;
+	// bm25 weighs a word in the title ten times one in a comment. Lower is better.
+	const hits = match
+		? sql`LEFT JOIN (
+				SELECT r.issueId, bm25(issue_search, 10.0, 2.0, 1.0) AS score
+				FROM issue_search
+				JOIN issue_search_row r ON r.id = issue_search.rowid
+				WHERE issue_search MATCH ${match}
+			) hit ON hit.issueId = issue.id
+			LEFT JOIN (
+				SELECT r.issueId
+				FROM issue_search
+				JOIN issue_search_row r ON r.id = issue_search.rowid
+				WHERE issue_search MATCH ${`title : (${match})`}
+			) title_hit ON title_hit.issueId = issue.id`
+		: sql``;
+	const conditions = where
+		? [
+				treeCondition(where, {
+					workspaceSpaceId: workspace.spaceId,
+					userId: caller.userId,
+					today,
+				}),
+			]
+		: [];
+	if (query !== "") {
+		conditions.push(
+			match
+				? sql`(${isKey} OR ${titleLike} OR hit.issueId IS NOT NULL)`
+				: sql`(${isKey} OR ${titleLike})`,
+		);
+	}
+	if (input.projectId) {
+		conditions.push(sql`issue.projectId = ${input.projectId}`);
+	}
+	const matches =
+		conditions.length === 0
+			? sql`1`
+			: conditions.reduce((all, one) => sql`${all} AND ${one}`);
+	const orderBy = sort
+		? sortOrder(sort)
+		: input.order === "rank"
+			? sql`issue.rank, issue.id`
+			: match
+				? sql`${isKey} DESC,
+					(${titleLike} OR title_hit.issueId IS NOT NULL) DESC,
+					hit.score IS NULL, hit.score,
+					issue.updatedAt DESC`
+				: sql`${isKey} DESC, issue.updatedAt DESC`;
+	const issues = await findReadableIssues(
+		workspace.id,
+		caller.userId,
+		matches,
+		orderBy,
+		hits,
+	);
+	return searchMatches(issues, query, match);
+}
 
 // Answers in the order asked, leaving out items that are gone or can't be read.
 export const findIssuesByIds = base
