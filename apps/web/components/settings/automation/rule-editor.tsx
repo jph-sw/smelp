@@ -214,7 +214,7 @@ export function RuleEditor({
 										}
 									/>
 									<Choice
-										label={`Action ${index + 1} acts on`}
+										label={`Which items step ${index + 1} changes`}
 										value={target ?? "item"}
 										options={targetOptions}
 										onChange={(next) =>

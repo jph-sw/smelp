@@ -332,7 +332,7 @@ describe("RuleEditor", () => {
 				.getAttribute("aria-checked"),
 		).toBe("false");
 		await user.click(
-			screen.getByRole("combobox", { name: "Action 1 acts on" }),
+			screen.getByRole("combobox", { name: "Which items step 1 changes" }),
 		);
 		await user.click(
 			await screen.findByRole("option", { name: "Items it blocks" }),
