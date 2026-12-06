@@ -608,6 +608,39 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		return (await api.workspaces.find()).map((workspace) => workspace.id);
 	}
 
+	async function savedSearches(workspace?: string) {
+		const ids = workspace ? [workspace] : await workspaceIds();
+		const { user } = await api.auth.me();
+		const lists = await Promise.all(
+			ids.map((workspaceId) => api.savedSearches.find({ workspaceId })),
+		);
+		return lists
+			.flat()
+			.map((search) => ({ ...search, mine: search.userId === user.id }));
+	}
+
+	// Names aren't unique, so your own search wins over one shared with you, and
+	// two that still tie are named back rather than picked between.
+	async function findSavedSearchByName(name: string) {
+		const named = (await savedSearches()).filter((search) =>
+			same(search.name, name),
+		);
+		const mine = named.filter((search) => search.mine);
+		const candidates = mine.length > 0 ? mine : named;
+		const [only, ...others] = candidates;
+		if (!only) {
+			throw invalid(
+				`No saved search is named "${name}". list_saved_searches gives their names.`,
+			);
+		}
+		if (others.length > 0) {
+			throw invalid(
+				`${candidates.length} saved searches are named "${name}", in ${candidates.map((search) => search.workspaceId).join(", ")}. Pass the query instead.`,
+			);
+		}
+		return only;
+	}
+
 	server.registerTool(
 		"whoami",
 		{
@@ -987,19 +1020,39 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:"In Progress", and a field name or value the same way, like field:"Customer tier"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can\'t take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn\'t a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project\'s backlog order, top first, and across projects, newest changes first.',
+				'Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:"In Progress", and a field name or value the same way, like field:"Customer tier"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can\'t take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn\'t a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project\'s backlog order, top first, and across projects, newest changes first. Instead of a query, pass savedSearch with the name of a saved search from list_saved_searches to run its query in its workspace.',
 			inputSchema: {
-				query: z.string().min(2).max(200),
+				query: z.string().min(2).max(200).optional(),
+				savedSearch: z
+					.string()
+					.optional()
+					.describe(
+						"A saved search's name, as list_saved_searches gives it, in place of query",
+					),
 				project: ProjectKey.optional().describe(
 					"Only search this project, by key",
 				),
 			},
 		},
-		({ query, project }) =>
+		({ query: typed, savedSearch, project }) =>
 			respond(async () => {
+				if ((typed === undefined) === (savedSearch === undefined)) {
+					throw invalid("Pass either query or savedSearch.");
+				}
+				const saved = savedSearch
+					? await findSavedSearchByName(savedSearch)
+					: undefined;
+				const query = saved ? saved.query : (typed ?? "");
 				const ids = project
 					? [(await api.project.find({ projectId: project })).workspaceId]
-					: await workspaceIds();
+					: saved
+						? [saved.workspaceId]
+						: await workspaceIds();
+				if (saved && !ids.includes(saved.workspaceId)) {
+					throw invalid(
+						`The saved search "${saved.name}" is in another workspace than project ${project}.`,
+					);
+				}
 				const settled = await Promise.allSettled(
 					ids.map((workspaceId) =>
 						api.issues.search({
@@ -1035,6 +1088,33 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					project: item.projectId,
 				}));
 			}),
+	);
+
+	server.registerTool(
+		"list_saved_searches",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"Saved searches in your workspaces: your own and the ones shared with the workspace, by name. Query is the search they run, in search_work_items' query language, and search_work_items takes the name as savedSearch. Shared is whether every workspace member sees it, and mine whether you saved it.",
+			inputSchema: {
+				workspace: z
+					.string()
+					.optional()
+					.describe(
+						"A workspace's id, as list_workspaces gives it. Leave out for every workspace you belong to.",
+					),
+			},
+		},
+		({ workspace }) =>
+			respond(async () =>
+				(await savedSearches(workspace)).map((search) => ({
+					name: search.name,
+					query: search.query,
+					workspace: search.workspaceId,
+					shared: search.shared === 1,
+					mine: search.mine,
+				})),
+			),
 	);
 
 	server.registerTool(

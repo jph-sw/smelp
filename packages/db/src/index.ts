@@ -75,6 +75,7 @@ import {
 	RELEASE_STATUSES,
 	type release,
 } from "../types/tables/release";
+import type { saved_search } from "../types/tables/saved_search";
 import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
@@ -309,6 +310,7 @@ export type tables = {
 	custom_field: custom_field;
 	custom_field_value: custom_field_value;
 	saved_view: saved_view;
+	saved_search: saved_search;
 	issue_template: issue_template;
 	issue_template_label: issue_template_label;
 	issue_template_field_value: issue_template_field_value;
