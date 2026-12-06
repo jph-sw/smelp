@@ -197,6 +197,8 @@ export function describe(
 			return `"${title}" is due soon`;
 		case "intake_report":
 			return `${actorName} sent the report "${title}"`;
+		case "automation":
+			return `${actorName} notified you about "${title}"`;
 	}
 }
 
@@ -316,33 +318,33 @@ export async function deliver(drafts: Draft[], origin: Origin) {
 			ON CONFLICT (userId, issueId) DO UPDATE SET
 				type = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.type
 					ELSE excluded.type
 				END,
 				actorId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorId
 					ELSE excluded.actorId
 				END,
 				actorLogin = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorLogin
 					ELSE excluded.actorLogin
 				END,
 				commentId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.commentId
 					ELSE excluded.commentId
 				END,

@@ -10,6 +10,11 @@ import {
 import * as v from "valibot";
 import { requireProjectPermission } from "../lib/access";
 import { readRule } from "../lib/automation";
+import {
+	NOTIFY_ACTION_SCHEMAS,
+	requireValidNotifyActions,
+} from "../lib/automation/notify";
+import { SCHEDULED_TRIGGER_SCHEMAS } from "../lib/automation/schedule";
 import { Day } from "../lib/day";
 import { base } from "../orpc";
 import { prepareIssueSearch } from "./issues";
@@ -36,6 +41,7 @@ const Trigger = v.variant("type", [
 		labelId: OptionalId,
 	}),
 	v.object({ type: v.literal("comment_added") }),
+	...SCHEDULED_TRIGGER_SCHEMAS,
 ]) satisfies v.GenericSchema<unknown, AutomationTrigger>;
 
 // The same bound as issues.search, which checks it.
@@ -65,6 +71,7 @@ const Action = v.union([
 		type: v.literal("add_comment"),
 		body: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(10_000)),
 	}),
+	...NOTIFY_ACTION_SCHEMAS,
 ]) satisfies v.GenericSchema<unknown, AutomationAction>;
 
 const Actions = v.pipe(
@@ -154,6 +161,7 @@ async function requireValidRule(
 			}
 		}
 	}
+	await requireValidNotifyActions(project, actions);
 	const query = conditions.query?.trim() ?? "";
 	if (query !== "") {
 		const [workspace] = (await sql`

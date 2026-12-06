@@ -10,6 +10,7 @@ import {
 import { type AutomationRef, type DomainEvent, eventBus } from "@smelp/events";
 import type { SQL } from "bun";
 import { prepareIssueSearch } from "../routes/issues";
+import { applyNotifyAction } from "./automation/notify";
 import { freezeCompleted } from "./cycle-snapshot";
 import { displayNameOf } from "./names";
 import { watch } from "./watchers";
@@ -44,8 +45,8 @@ export const readRule = (row: tables["automation_rule"]): AutomationRule => ({
 /** An action that couldn't be done, in words for the run log. */
 class ActionFailed extends Error {}
 
-/** What an event can start: the trigger type, the item, and the chain it's part of. */
-type Fired = {
+/** What an event or a timer can start: the trigger type, the item, and the chain it's part of. */
+export type Fired = {
 	type: AutomationTriggerType;
 	issueId: string;
 	projectId: string;
@@ -53,6 +54,8 @@ type Fired = {
 	fits: (trigger: AutomationTrigger) => Promise<boolean>;
 	/** Set when an automation rule made the change. */
 	chain: AutomationRef | null;
+	/** The day relative dates in the conditions count from, when it isn't today. */
+	today?: string;
 };
 
 const always = async () => true;
@@ -185,13 +188,17 @@ async function loadItem(issueId: string) {
 	return item;
 }
 
-async function runRule(rule: AutomationRule, start: Fired, depth: number) {
+export async function runRule(
+	rule: AutomationRule,
+	start: Fired,
+	depth: number,
+) {
 	const item = await loadItem(start.issueId);
 	// Gone, moved away or read-only since: nothing to do.
 	if (!item || item.projectId !== rule.projectId || item.archivedAt !== null)
 		return;
 
-	const holds = await conditionsHold(rule, item);
+	const holds = await conditionsHold(rule, item, start.today);
 	if (holds === false) return;
 	if (typeof holds === "string") {
 		await recordRun(rule.id, item.id, depth, "error", holds);
@@ -232,6 +239,7 @@ async function runRule(rule: AutomationRule, start: Fired, depth: number) {
 async function conditionsHold(
 	rule: AutomationRule,
 	item: Item,
+	today?: string,
 ): Promise<boolean | string> {
 	const query = rule.conditions.query?.trim() ?? "";
 	if (query === "") return true;
@@ -244,6 +252,7 @@ async function conditionsHold(
 		search = await prepareIssueSearch(rule.createdBy, workspace, {
 			query,
 			projectId: item.projectId,
+			today,
 		});
 	} catch (error) {
 		return `The conditions can't be checked: ${error instanceof Error ? error.message : error}`;
@@ -608,6 +617,12 @@ async function apply(
 					automation,
 				},
 			});
+			return;
+		}
+		case "notify":
+		case "send_webhook": {
+			const refused = await applyNotifyAction(action, issueId, automation);
+			if (refused) throw new ActionFailed(refused);
 			return;
 		}
 	}
