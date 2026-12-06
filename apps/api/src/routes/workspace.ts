@@ -176,6 +176,7 @@ export const createWorkspace = base
 			spaceId: auth_space.id,
 			image: null,
 			public: 0,
+			homeDashboardId: null,
 		};
 
 		try {

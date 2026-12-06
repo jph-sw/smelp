@@ -26,7 +26,7 @@ const numberValue = (value: string) => {
 };
 
 type MatchContext = {
-	userId: string;
+	userId: string | null;
 	/** The ids of the workspace's members a name, full name or email names. */
 	personIds: (name: string) => Query;
 };

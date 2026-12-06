@@ -6,6 +6,9 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { isInstancePublic, setInstancePublic } = await import(
+	"../src/lib/instance"
+);
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -250,16 +253,25 @@ describe("dashboards", () => {
 		await owner.client.dashboards.delete({ id: dashboard.id });
 	});
 
-	test("a shared dashboard is readable by workspace members, not editable", async () => {
+	test("a shared dashboard is readable by workspace members; only its owner and admins edit it", async () => {
 		const dashboard = await owner.client.dashboards.create({
 			workspaceId: WORKSPACE,
 			name: "Team board",
 		});
 		await owner.client.dashboards.update({ id: dashboard.id, shared: true });
-		for (const user of [teammate, guest, admin]) {
+		for (const user of [teammate, guest]) {
 			const seen = await user.client.dashboards.get({ id: dashboard.id });
 			expect(seen.canEdit).toBe(false);
 		}
+		expect(
+			(await admin.client.dashboards.get({ id: dashboard.id })).canEdit,
+		).toBe(true);
+		const listed = await admin.client.dashboards.find({
+			workspaceId: WORKSPACE,
+		});
+		expect(listed.find((found) => found.id === dashboard.id)?.canEdit).toBe(
+			true,
+		);
 		await expectCode(
 			teammate.client.dashboards.update({ id: dashboard.id, name: "Ours" }),
 			"FORBIDDEN",
@@ -272,7 +284,351 @@ describe("dashboards", () => {
 			anonymous.dashboards.find({ workspaceId: WORKSPACE }),
 			"UNAUTHORIZED",
 		);
-		await owner.client.dashboards.delete({ id: dashboard.id });
+		await expectCode(
+			anonymous.dashboards.get({ id: dashboard.id }),
+			"UNAUTHORIZED",
+		);
+
+		// A workspace admin tidies up a shared dashboard: renames it, changes its
+		// gadgets, and can take it private again, which hands it back to the owner.
+		const renamed = await admin.client.dashboards.update({
+			id: dashboard.id,
+			name: "Team board (tidy)",
+		});
+		expect(renamed).toMatchObject({ name: "Team board (tidy)", canEdit: true });
+		const gadget = await admin.client.dashboards.gadgets.add({
+			dashboardId: dashboard.id,
+			type: "workItems",
+			title: "Admin's list",
+			config: workItems("is:open"),
+		});
+		await admin.client.dashboards.gadgets.remove({ id: gadget.id });
+		const unshared = await admin.client.dashboards.update({
+			id: dashboard.id,
+			shared: false,
+		});
+		expect(unshared).toMatchObject({ shared: 0, canEdit: false });
+		await expectCode(
+			admin.client.dashboards.get({ id: dashboard.id }),
+			"NOT_FOUND",
+		);
+		await owner.client.dashboards.update({ id: dashboard.id, shared: true });
+		await admin.client.dashboards.delete({ id: dashboard.id });
+		await expectCode(
+			owner.client.dashboards.get({ id: dashboard.id }),
+			"NOT_FOUND",
+		);
+	});
+
+	test("duplicating copies the gadgets into a new private dashboard of the viewer's", async () => {
+		const original = await owner.client.dashboards.create({
+			workspaceId: WORKSPACE,
+			name: "Dupe source",
+		});
+		const first = await owner.client.dashboards.gadgets.add({
+			dashboardId: original.id,
+			type: "workItems",
+			title: "Dupe first",
+			config: workItems("is:open"),
+		});
+		await owner.client.dashboards.gadgets.add({
+			dashboardId: original.id,
+			type: "workItems",
+			title: "Dupe second",
+			config: workItems("type:bug", { limit: 3 }),
+		});
+		await owner.client.dashboards.gadgets.arrange({
+			dashboardId: original.id,
+			gadgets: (
+				await owner.client.dashboards.get({ id: original.id })
+			).gadgets.map((gadget) =>
+				gadget.id === first.id
+					? { id: gadget.id, width: 4, height: 3 }
+					: { id: gadget.id, width: gadget.width, height: gadget.height },
+			),
+		});
+		// A private dashboard is still hidden from the teammate.
+		await expectCode(
+			teammate.client.dashboards.duplicate({ id: original.id }),
+			"NOT_FOUND",
+		);
+		await owner.client.dashboards.update({ id: original.id, shared: true });
+
+		const copy = await teammate.client.dashboards.duplicate({
+			id: original.id,
+		});
+		expect(copy).toMatchObject({
+			name: "Dupe source (copy)",
+			userId: teammate.id,
+			shared: 0,
+			canEdit: true,
+		});
+		const copied = await teammate.client.dashboards.get({ id: copy.id });
+		const source = await owner.client.dashboards.get({ id: original.id });
+		const shape = (gadget: (typeof copied.gadgets)[number]) => ({
+			type: gadget.type,
+			title: gadget.title,
+			config: gadget.config,
+			position: gadget.position,
+			width: gadget.width,
+			height: gadget.height,
+		});
+		expect(copied.gadgets.map(shape)).toEqual(source.gadgets.map(shape));
+		expect(
+			copied.gadgets.some((gadget) =>
+				source.gadgets.some((other) => other.id === gadget.id),
+			),
+		).toBe(false);
+
+		// The copy is the teammate's own: the owner doesn't see it, and changing it
+		// leaves the original alone.
+		await expectCode(owner.client.dashboards.get({ id: copy.id }), "NOT_FOUND");
+		const [copiedFirst] = copied.gadgets;
+		if (!copiedFirst) throw new Error("Expected a copied gadget");
+		await teammate.client.dashboards.gadgets.remove({ id: copiedFirst.id });
+		expect(
+			(await owner.client.dashboards.get({ id: original.id })).gadgets,
+		).toHaveLength(2);
+
+		const named = await guest.client.dashboards.duplicate({
+			id: original.id,
+			name: "Guest's dupe",
+		});
+		expect(named.name).toBe("Guest's dupe");
+		await guest.client.dashboards.delete({ id: named.id });
+		await teammate.client.dashboards.delete({ id: copy.id });
+		await owner.client.dashboards.delete({ id: original.id });
+	});
+
+	test("home opens the member's chosen dashboard, else the workspace default, else the workspace page", async () => {
+		const home = (user: User) =>
+			user.client.dashboards.home({ workspaceId: WORKSPACE });
+		const team = await owner.client.dashboards.create({
+			workspaceId: WORKSPACE,
+			name: "Home team",
+		});
+		const mine = await teammate.client.dashboards.create({
+			workspaceId: WORKSPACE,
+			name: "Home mine",
+		});
+		expect(await home(teammate)).toEqual({
+			dashboard: null,
+			source: null,
+			overview: false,
+			workspaceDefault: null,
+		});
+
+		// Only an admin sets the default, and only to a shared dashboard.
+		await expectCode(
+			admin.client.dashboards.setWorkspaceHome({
+				workspaceId: WORKSPACE,
+				dashboardId: team.id,
+			}),
+			"BAD_REQUEST",
+		);
+		await owner.client.dashboards.update({ id: team.id, shared: true });
+		await expectCode(
+			owner.client.dashboards.setWorkspaceHome({
+				workspaceId: WORKSPACE,
+				dashboardId: team.id,
+			}),
+			"FORBIDDEN",
+		);
+		await admin.client.dashboards.setWorkspaceHome({
+			workspaceId: WORKSPACE,
+			dashboardId: team.id,
+		});
+		const teamHome = { id: team.id, name: "Home team" };
+		expect(await home(teammate)).toEqual({
+			dashboard: teamHome,
+			source: "workspace",
+			overview: false,
+			workspaceDefault: teamHome,
+		});
+
+		// A personal choice wins over the default.
+		await teammate.client.dashboards.setHome({
+			workspaceId: WORKSPACE,
+			home: { dashboardId: mine.id },
+		});
+		expect(await home(teammate)).toMatchObject({
+			dashboard: { id: mine.id, name: "Home mine" },
+			source: "personal",
+		});
+		expect((await home(guest)).source).toBe("workspace");
+		// Nobody picks a dashboard they can't see.
+		await expectCode(
+			guest.client.dashboards.setHome({
+				workspaceId: WORKSPACE,
+				home: { dashboardId: mine.id },
+			}),
+			"NOT_FOUND",
+		);
+
+		// The regular page can be chosen over the default, and "default" undoes it.
+		await guest.client.dashboards.setHome({
+			workspaceId: WORKSPACE,
+			home: "overview",
+		});
+		expect(await home(guest)).toEqual({
+			dashboard: null,
+			source: null,
+			overview: true,
+			workspaceDefault: teamHome,
+		});
+		await guest.client.dashboards.setHome({
+			workspaceId: WORKSPACE,
+			home: "default",
+		});
+		expect((await home(guest)).source).toBe("workspace");
+
+		// Deleting the chosen dashboard falls back to the default.
+		await teammate.client.dashboards.delete({ id: mine.id });
+		expect((await home(teammate)).source).toBe("workspace");
+
+		// A teammate's choice of a shared dashboard falls back once it goes
+		// private, and taking the default private clears it for good.
+		await teammate.client.dashboards.setHome({
+			workspaceId: WORKSPACE,
+			home: { dashboardId: team.id },
+		});
+		expect((await home(teammate)).source).toBe("personal");
+		await owner.client.dashboards.update({ id: team.id, shared: false });
+		expect(await home(teammate)).toEqual({
+			dashboard: null,
+			source: null,
+			overview: false,
+			workspaceDefault: null,
+		});
+		await owner.client.dashboards.update({ id: team.id, shared: true });
+		expect(await home(teammate)).toMatchObject({
+			source: "personal",
+			workspaceDefault: null,
+		});
+		expect(
+			(await admin.client.workspace.find({ workspaceId: WORKSPACE }))
+				.homeDashboardId,
+		).toBeNull();
+
+		await expectCode(home(outsider), "NOT_FOUND");
+		await owner.client.dashboards.delete({ id: team.id });
+		expect((await home(teammate)).source).toBeNull();
+	});
+
+	test("on a public workspace a visitor opens a shared dashboard and sees only public projects' items", async () => {
+		const wasPublic = await isInstancePublic();
+		const open = await createIssue(PROJECT, "Dashpublic open");
+		const secret = await createIssue(PRIVATE_PROJECT, "Dashpublic secret");
+		const shared = await owner.client.dashboards.create({
+			workspaceId: WORKSPACE,
+			name: "Dashpublic shared",
+		});
+		const personal = await owner.client.dashboards.create({
+			workspaceId: WORKSPACE,
+			name: "Dashpublic personal",
+		});
+		await owner.client.dashboards.update({ id: shared.id, shared: true });
+		const gadget = await owner.client.dashboards.gadgets.add({
+			dashboardId: shared.id,
+			type: "workItems",
+			title: "Dashpublic",
+			config: workItems("Dashpublic"),
+		});
+		const mine = await owner.client.dashboards.gadgets.add({
+			dashboardId: shared.id,
+			type: "workItems",
+			title: "Mine",
+			config: workItems("Dashpublic assignee:me"),
+		});
+		await owner.client.issue.update({ id: open.id, assignee: owner.id });
+		const visitorIds = async (client: typeof anonymous, id: string) => {
+			const result = await client.dashboards.gadgets.run({ id });
+			if (result.type !== "workItems") throw new Error("Expected work items");
+			return result.data.items.map((item) => item.id);
+		};
+
+		try {
+			// Closed until the workspace and the instance are both public.
+			await admin.client.workspace.update({
+				workspaceId: WORKSPACE,
+				public: true,
+			});
+			await setInstancePublic(false);
+			await expectCode(
+				anonymous.dashboards.get({ id: shared.id }),
+				"UNAUTHORIZED",
+			);
+			await setInstancePublic(true);
+
+			const seen = await anonymous.dashboards.get({ id: shared.id });
+			expect(seen).toMatchObject({ name: "Dashpublic shared", canEdit: false });
+			const listed = (
+				await anonymous.dashboards.find({ workspaceId: WORKSPACE })
+			).map((found) => found.id);
+			expect(listed).toContain(shared.id);
+			expect(listed).not.toContain(personal.id);
+			await expectCode(
+				anonymous.dashboards.get({ id: personal.id }),
+				"UNAUTHORIZED",
+			);
+
+			// The owner sees both items; a visitor, or a signed-in outsider, only
+			// the public project's, and "me" is nobody.
+			expect(await visitorIds(owner.client, gadget.id)).toHaveLength(2);
+			for (const client of [anonymous, outsider.client]) {
+				expect(await visitorIds(client, gadget.id)).toEqual([open.id]);
+				expect(await visitorIds(client, mine.id)).toEqual([]);
+			}
+			expect(await visitorIds(owner.client, mine.id)).toEqual([open.id]);
+			expect(secret.id).not.toBe(open.id);
+
+			// Reading isn't keeping: no edits, copies or home for outside readers.
+			await expectCode(
+				anonymous.dashboards.update({ id: shared.id, name: "Mine now" }),
+				"UNAUTHORIZED",
+			);
+			await expectCode(
+				outsider.client.dashboards.update({ id: shared.id, name: "Mine now" }),
+				"FORBIDDEN",
+			);
+			await expectCode(
+				outsider.client.dashboards.duplicate({ id: shared.id }),
+				"FORBIDDEN",
+			);
+			await expectCode(
+				anonymous.dashboards.duplicate({ id: shared.id }),
+				"UNAUTHORIZED",
+			);
+			expect(
+				await anonymous.dashboards.home({ workspaceId: WORKSPACE }),
+			).toMatchObject({ dashboard: null });
+			await expectCode(
+				anonymous.dashboards.setHome({
+					workspaceId: WORKSPACE,
+					home: { dashboardId: shared.id },
+				}),
+				"UNAUTHORIZED",
+			);
+
+			// A visitor who used to see a public project loses it once it's private.
+			await admin.client.project.update({
+				projectId: PROJECT,
+				access: "private",
+			});
+			expect(await visitorIds(anonymous, gadget.id)).toEqual([]);
+		} finally {
+			await admin.client.project.update({
+				projectId: PROJECT,
+				access: "public",
+			});
+			await admin.client.workspace.update({
+				workspaceId: WORKSPACE,
+				public: false,
+			});
+			await setInstancePublic(wasPublic);
+			await owner.client.dashboards.delete({ id: shared.id });
+			await owner.client.dashboards.delete({ id: personal.id });
+		}
 	});
 
 	test("a guest keeps a personal dashboard but can't share it", async () => {
