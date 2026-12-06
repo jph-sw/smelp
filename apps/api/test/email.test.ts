@@ -21,6 +21,9 @@ const { latestSendTime, sendDueDigests } = await import(
 	"../src/lib/email-digest"
 );
 const { sendDueReminders } = await import("../src/lib/due-reminders");
+const { sendDueSavedSearches } = await import(
+	"../src/lib/saved-search-subscriptions"
+);
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -1182,5 +1185,248 @@ describe("report emails", () => {
 			SELECT 1 FROM email_digest_entry WHERE userId = ${triager.id}
 		`;
 		expect(held).toEqual([]);
+	});
+});
+
+describe("saved search emails", () => {
+	const at = (iso: string) => {
+		const time = new Date(iso).getTime();
+		setSystemTime(time);
+		return time;
+	};
+	afterEach(() => setSystemTime());
+
+	const setup = async () => {
+		const owner = await createUser();
+		const person = await createUser();
+		const workspaceId = `search_mail_${counter}`;
+		const projectId = `QS${counter}`;
+		const privateId = `QP${counter}`;
+		await owner.client.workspace.create({ name: `Search mail ${counter}` });
+		for (const [id, access] of [
+			[projectId, "public"],
+			[privateId, "private"],
+		] as const) {
+			await owner.client.project.create({
+				id,
+				name: `Searched ${id}`,
+				description: "",
+				access,
+				icon: "AppWindowIcon",
+				workspaceId,
+			});
+		}
+		for (const spaceId of [workspaceId, projectId]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: person.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+		const create = async (
+			title: string,
+			options: { projectId?: string; assignee?: string } = {},
+		) => {
+			const inProject = options.projectId ?? projectId;
+			const [state] = await owner.client.states.find({ projectId: inProject });
+			return owner.client.issue.create({
+				title,
+				description: "",
+				state: state?.id ?? "",
+				workspaceId,
+				projectId: inProject,
+				assignee: options.assignee,
+			});
+		};
+		return { owner, person, workspaceId, projectId, privateId, create };
+	};
+
+	const weekly = {
+		frequency: "weekly",
+		// 2026-06-03 is a Wednesday.
+		weekday: 3,
+		hour: 9,
+		timeZone: "Europe/Berlin",
+		onlyWithResults: false,
+	} as const;
+
+	test("a weekly subscription sends one email at its time, listing the current results", async () => {
+		// A Monday.
+		at("2026-06-01T05:00:00Z");
+		const { owner, person, workspaceId, projectId, create } = await setup();
+		const first = await create("Wombatmail first", { assignee: person.id });
+		const search = await owner.client.savedSearches.create({
+			workspaceId,
+			name: "Wombat watch",
+			query: "wombatmail",
+			shared: true,
+		});
+		const subscription = await person.client.savedSearches.subscribe({
+			id: search.id,
+			...weekly,
+		});
+		expect(subscription).toEqual(weekly);
+		const [listed] = await person.client.savedSearches.find({ workspaceId });
+		expect(listed?.subscription).toEqual(weekly);
+
+		// Results are read when it goes out, not when subscribing.
+		at("2026-06-02T10:00:00Z");
+		await create("Wombatmail second");
+		await sendDueSavedSearches(at("2026-06-02T12:00:00Z"));
+		// 08:59 on Wednesday in Berlin (summer time is UTC+2): not yet.
+		await sendDueSavedSearches(at("2026-06-03T06:59:00Z"));
+		expect(received.length).toBe(0);
+
+		await sendDueSavedSearches(at("2026-06-03T07:00:00Z"));
+		expect(received.length).toBe(1);
+		const text = received[0]?.text ?? "";
+		const lines = text.split(/\r?\n/);
+		expect(received[0]?.to[0]).toContain(person.email);
+		expect(received[0]?.raw).toMatch(/^Subject: 2 results for Wombat watch/m);
+		expect(text).toContain(
+			"Your weekly results for the saved search Wombat watch",
+		);
+		expect(lines).toContain(`${first.id}  Wombatmail first`);
+		expect(text).toContain("Wombatmail second");
+		const [state] = await owner.client.states.find({ projectId });
+		expect(lines).toContain(
+			`${state?.name}, assigned to ${person.displayName}`,
+		);
+		expect(lines).toContain(`${state?.name}, unassigned`);
+		expect(lines).toContain(
+			`https://smelp.example.test/${workspaceId}/search?q=wombatmail`,
+		);
+		expect(lines).toContain(
+			`https://smelp.example.test/${workspaceId}/browse/${first.id}`,
+		);
+
+		// Nothing more that week, even after a restart runs it again.
+		await sendDueSavedSearches(at("2026-06-03T07:00:00Z"));
+		await sendDueSavedSearches(at("2026-06-04T07:00:00Z"));
+		await sendDueSavedSearches(at("2026-06-10T06:59:00Z"));
+		expect(received.length).toBe(1);
+
+		await sendDueSavedSearches(at("2026-06-10T07:00:30Z"));
+		expect(received.length).toBe(2);
+	});
+
+	test("an empty result sends nothing when only results are wanted, and says so otherwise", async () => {
+		at("2026-06-01T05:00:00Z");
+		const { owner, person, workspaceId } = await setup();
+		const search = await owner.client.savedSearches.create({
+			workspaceId,
+			name: "Nothing here",
+			query: "nomatchanywhere",
+			shared: true,
+		});
+		await person.client.savedSearches.subscribe({
+			id: search.id,
+			...weekly,
+			frequency: "daily",
+			onlyWithResults: true,
+		});
+		await owner.client.savedSearches.subscribe({
+			id: search.id,
+			...weekly,
+			frequency: "daily",
+		});
+
+		await sendDueSavedSearches(at("2026-06-01T07:00:00Z"));
+		expect(received.length).toBe(1);
+		expect(received[0]?.to[0]).toContain(owner.email);
+		expect(received[0]?.raw).toMatch(/^Subject: No results for Nothing here/m);
+		expect(received[0]?.text).toContain("No work items match it right now.");
+	});
+
+	test("a subscriber only gets items in projects they can read", async () => {
+		at("2026-06-01T05:00:00Z");
+		const { owner, person, workspaceId, privateId, create } = await setup();
+		await create("Platypusmail open");
+		const secret = await create("Platypusmail secret", {
+			projectId: privateId,
+		});
+		const search = await owner.client.savedSearches.create({
+			workspaceId,
+			name: "Platypus",
+			query: "platypusmail",
+			shared: true,
+		});
+		for (const user of [owner, person]) {
+			await user.client.savedSearches.subscribe({
+				id: search.id,
+				...weekly,
+				frequency: "daily",
+			});
+		}
+
+		await sendDueSavedSearches(at("2026-06-01T07:00:00Z"));
+		expect(received.length).toBe(2);
+		const to = (user: { email: string }) =>
+			received.find((message) => message.to[0]?.includes(user.email))?.text ??
+			"";
+		expect(to(owner)).toContain(secret.id);
+		expect(to(person)).toContain("Platypusmail open");
+		expect(to(person)).not.toContain(secret.id);
+		expect(to(person)).not.toContain("Platypusmail secret");
+	});
+
+	test("unsharing drops other people's subscriptions, and deleting drops all", async () => {
+		at("2026-06-01T05:00:00Z");
+		const { owner, person, workspaceId } = await setup();
+		const search = await owner.client.savedSearches.create({
+			workspaceId,
+			name: "Echidna",
+			query: "echidnamail",
+			shared: true,
+		});
+		for (const user of [owner, person]) {
+			await user.client.savedSearches.subscribe({ id: search.id, ...weekly });
+		}
+		const subscribers = async () =>
+			(
+				(await sql`
+					SELECT userId FROM saved_search_subscription
+					WHERE savedSearchId = ${search.id}
+				`) as { userId: string }[]
+			).map((row) => row.userId);
+
+		await owner.client.savedSearches.update({ id: search.id, shared: false });
+		expect(await subscribers()).toEqual([owner.id]);
+		// Someone else's personal search can't be subscribed to.
+		await expect(
+			person.client.savedSearches.subscribe({ id: search.id, ...weekly }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		await owner.client.savedSearches.delete({ id: search.id });
+		expect(await subscribers()).toEqual([]);
+	});
+
+	test("unsubscribing stops the emails, and subscribing needs email set up", async () => {
+		at("2026-06-01T05:00:00Z");
+		const { owner, workspaceId, create } = await setup();
+		await create("Numbatmail");
+		const search = await owner.client.savedSearches.create({
+			workspaceId,
+			name: "Numbat",
+			query: "numbatmail",
+			shared: false,
+		});
+		await owner.client.savedSearches.subscribe({
+			id: search.id,
+			...weekly,
+			frequency: "daily",
+		});
+		await owner.client.savedSearches.unsubscribe({ id: search.id });
+		const [listed] = await owner.client.savedSearches.find({ workspaceId });
+		expect(listed?.subscription).toBeNull();
+		await sendDueSavedSearches(at("2026-06-01T07:00:00Z"));
+		expect(received.length).toBe(0);
+
+		clearMailEnv();
+		await expect(
+			owner.client.savedSearches.subscribe({ id: search.id, ...weekly }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 });

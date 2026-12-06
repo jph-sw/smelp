@@ -1,6 +1,7 @@
 import { DB, type tables, Utils } from "@smelp/db";
 import { isMailEnabled, sendDigestEmail } from "./mail";
 import { describe, readers } from "./notifications";
+import { sendDueSavedSearches } from "./saved-search-subscriptions";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -296,8 +297,15 @@ export function sendDueDigests(now = Date.now()) {
 	return running;
 }
 
-/** Checks every minute, and once at start for any missed while it was down. */
+/**
+ * Checks every minute, and once at start for any missed while it was down.
+ * Saved search emails go out on the same schedule.
+ */
 export function startEmailDigests() {
-	sendDueDigests();
-	setInterval(() => sendDueDigests(), 60 * 1000).unref?.();
+	const tick = () => {
+		sendDueDigests();
+		sendDueSavedSearches();
+	};
+	tick();
+	setInterval(tick, 60 * 1000).unref?.();
 }
