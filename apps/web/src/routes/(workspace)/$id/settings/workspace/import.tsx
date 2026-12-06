@@ -39,6 +39,7 @@ import {
 } from "#/lib/data/gitlab-import";
 import {
 	applyJiraImport,
+	type FieldChoice,
 	type JiraDryRun,
 	type JiraImportMapping,
 	type JiraImportResult,
@@ -72,6 +73,19 @@ const ACCESS_ITEMS = [
 	{ label: "Public", value: "public" },
 ];
 const NO_USER = "__none__";
+
+const FIELD_CHOICES: { label: string; value: FieldChoice }[] = [
+	{ label: "Skip", value: "skip" },
+	{ label: "Text", value: "text" },
+	{ label: "Number", value: "number" },
+	{ label: "Date", value: "date" },
+	{ label: "Select", value: "select" },
+	{ label: "Multi select", value: "multi_select" },
+	{ label: "Person", value: "person" },
+	{ label: "Link", value: "url" },
+];
+const fieldChoiceLabel = (choice: FieldChoice) =>
+	FIELD_CHOICES.find((item) => item.value === choice)?.label ?? choice;
 
 type ProjectEdit = {
 	include: boolean;
@@ -154,6 +168,9 @@ function seedFrom(next: JiraDryRun) {
 				},
 			]),
 		) as Record<string, SprintEdit>,
+		f: Object.fromEntries(
+			next.customFields.map((field) => [field.name, field.choice]),
+		) as Record<string, FieldChoice>,
 	};
 }
 
@@ -192,11 +209,13 @@ function RouteComponent() {
 	const [statuses, setStatuses] = useState<Record<string, StateTarget>>({});
 	const [users, setUsers] = useState<Record<string, string | null>>({});
 	const [sprints, setSprints] = useState<Record<string, SprintEdit>>({});
+	const [fields, setFields] = useState<Record<string, FieldChoice>>({});
 	// What the server chose on its own, so only the importer's changes are sent back.
 	const [baseline, setBaseline] = useState<{
 		s: Record<string, StateTarget>;
 		u: Record<string, string | null>;
-	}>({ s: {}, u: {} });
+		f: Record<string, FieldChoice>;
+	}>({ s: {}, u: {}, f: {} });
 	const [isWorking, setIsWorking] = useState(false);
 	const [result, setResult] = useState<JiraImportResult | null>(null);
 
@@ -213,12 +232,14 @@ function RouteComponent() {
 		s = statuses,
 		u = users,
 		t = sprints,
+		f = fields,
 		base = baseline,
 	): JiraImportMapping => ({
 		projects: p,
 		// Only what the importer changed: the rest is the server's own default.
 		statuses: changedFrom(s, base.s),
 		users: changedFrom(u, base.u),
+		customFields: changedFrom(f, base.f),
 		sprints: Object.fromEntries(
 			Object.entries(t).flatMap(([name, { include, startDate, endDate }]) =>
 				include ? [[name, { startDate, endDate }]] : [],
@@ -240,19 +261,22 @@ function RouteComponent() {
 		const s = keepEdits ? { ...fresh.s, ...statuses } : fresh.s;
 		const u = keepEdits ? { ...fresh.u, ...users } : fresh.u;
 		const t = keepEdits ? { ...fresh.t, ...sprints } : fresh.t;
+		const f = keepEdits ? { ...fresh.f, ...fields } : fresh.f;
 		const base = keepEdits
 			? {
 					s: { ...fresh.s, ...baseline.s },
 					u: { ...fresh.u, ...baseline.u },
+					f: { ...fresh.f, ...baseline.f },
 				}
-			: { s: fresh.s, u: fresh.u };
+			: { s: fresh.s, u: fresh.u, f: fresh.f };
 		setPlan(next);
 		setProjects(p);
 		setStatuses(s);
 		setUsers(u);
 		setSprints(t);
+		setFields(f);
 		setBaseline(base);
-		setChecked(JSON.stringify(buildMapping(p, s, u, t, base)));
+		setChecked(JSON.stringify(buildMapping(p, s, u, t, f, base)));
 	};
 
 	const check = async () => {
@@ -798,7 +822,10 @@ function RouteComponent() {
 								{project.workItems} work items ({project.subItems} sub-items),{" "}
 								{project.comments} comments, {project.relations} relations,{" "}
 								{project.labels} labels, {project.cycles} cycle(s),{" "}
-								{project.modules} module(s), {project.members} member(s) added
+								{project.modules} module(s),{" "}
+								{project.customFields > 0 &&
+									`${project.customFields} custom field(s), `}
+								{project.members} member(s) added
 								{project.states.length > 0 &&
 									`. States: ${project.states.join(", ")}`}
 							</p>
@@ -983,6 +1010,72 @@ function RouteComponent() {
 					members of the projects they appear in.
 				</p>
 			</section>
+
+			{plan.customFields.length > 0 && (
+				<section className="flex flex-col gap-2">
+					<SectionTitle>{sourceName} custom fields</SectionTitle>
+					{plan.customFields.map((field) => (
+						<div key={field.name} className="flex items-center gap-3">
+							<div className="flex min-w-0 flex-1 flex-col">
+								<span className="text-sm [overflow-wrap:anywhere]">
+									{field.name}
+								</span>
+								<span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+									{field.items} item(s)
+									{field.repeated && ", several values per item"}. Like{" "}
+									{field.samples.join(", ")}
+								</span>
+								{field.skippedValues > 0 && (
+									<span className="text-xs text-muted-foreground">
+										{field.skippedValues} value(s) don't fit{" "}
+										{fieldChoiceLabel(field.choice).toLowerCase()} and are
+										skipped.
+									</span>
+								)}
+							</div>
+							<Select
+								items={FIELD_CHOICES.map((item) => ({
+									...item,
+									label:
+										item.value === field.suggested
+											? `${item.label} (suggested)`
+											: item.label,
+								}))}
+								value={fields[field.name] ?? field.choice}
+								onValueChange={(choice) =>
+									choice &&
+									setFields({ ...fields, [field.name]: choice as FieldChoice })
+								}
+							>
+								<SelectTrigger
+									aria-label={`Import ${field.name} as`}
+									className="w-44 shrink-0"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{FIELD_CHOICES.map((item) => (
+										<SelectItem key={item.value} value={item.value}>
+											{item.value === field.suggested
+												? `${item.label} (suggested)`
+												: item.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+					))}
+					<p className="text-xs text-muted-foreground">
+						Each field you import is added to every project with values for it.
+						The suggestion comes from the values: number or date when every
+						value is one, person when every value is someone in the list above,
+						multi select when {sourceName} repeats the column, select when there
+						are at most 20 different values and one repeats, and text otherwise.
+						Values that don't fit the type you choose are skipped and kept in
+						the item's description.
+					</p>
+				</section>
+			)}
 
 			<div className="flex flex-col gap-2 border-t pt-4">
 				{isStale && (

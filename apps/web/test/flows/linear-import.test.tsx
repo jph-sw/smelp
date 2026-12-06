@@ -46,6 +46,7 @@ const dryRun = {
 			endDate: "2026-01-18",
 		},
 	],
+	customFields: [],
 	candidates: [{ id: me.id, displayName: me.displayName, email: me.email }],
 	totals: {
 		projects: 1,
@@ -121,6 +122,7 @@ describe("Linear import", () => {
 					},
 					statuses: {},
 					users: {},
+					customFields: {},
 					sprints: {
 						"Cycle 4": { startDate: "2026-01-05", endDate: "2026-01-18" },
 					},
