@@ -50,7 +50,7 @@ describe("searchTokenSuggestions", () => {
 		expect(tokens("module:")).toEqual(["module:none"]);
 		expect(tokens("release:")).toEqual(["release:none"]);
 		expect(tokens("affects:")).toEqual(["affects:none"]);
-		expect(tokens("created:")).toEqual([]);
+		expect(tokens("created:")).toEqual(["created:today"]);
 		expect(searchTokenSuggestions("crash -is:o", sources)).toEqual([
 			{ token: "-is:open", text: "crash -is:open " },
 			{ token: "-is:overdue", text: "crash -is:overdue " },
@@ -58,6 +58,40 @@ describe("searchTokenSuggestions", () => {
 		expect(searchTokenSuggestions("-mo", sources)).toEqual([
 			{ token: "-module:", text: "-module:" },
 		]);
+	});
+});
+
+describe("searchTokenSuggestions for people, flags and sort", () => {
+	test("suggests the new keys", () => {
+		expect(tokens("st")).toEqual(["state:", "state-group:"]);
+		expect(tokens("wa")).toEqual(["watcher:"]);
+		expect(tokens("so")).toEqual(["sort:"]);
+		expect(tokens("constructor:")).toEqual([]);
+	});
+
+	test("suggests me and members for reporter and watcher", () => {
+		expect(tokens("watcher:")).toEqual([
+			"watcher:me",
+			'watcher:"Ada Lovelace"',
+			"watcher:grace",
+		]);
+		expect(tokens("reporter:g")).toEqual(["reporter:grace"]);
+	});
+
+	test("suggests flags, state groups, none and today", () => {
+		expect(tokens("is:b")).toEqual(["is:blocked", "is:blocking"]);
+		expect(tokens("has:")).toEqual(["has:attachment", "has:comment"]);
+		expect(tokens("state-group:c")).toEqual([
+			"state-group:completed",
+			"state-group:cancelled",
+		]);
+		expect(tokens("estimate:")).toEqual(["estimate:none"]);
+		expect(tokens("due:t")).toEqual(["due:today"]);
+	});
+
+	test("suggests sort fields either way", () => {
+		expect(tokens("sort:p")).toEqual(["sort:priority"]);
+		expect(tokens("sort:-p")).toEqual(["sort:-priority"]);
 	});
 });
 

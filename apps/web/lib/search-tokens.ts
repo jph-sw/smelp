@@ -14,10 +14,19 @@ export const SEARCH_KEYS = [
 	"module",
 	"release",
 	"affects",
+	"reporter",
+	"watcher",
+	"parent",
 	"created",
 	"updated",
+	"due",
+	"completed",
+	"estimate",
 	"is",
+	"has",
+	"state-group",
 	"field",
+	"sort",
 ] as const;
 
 export type TokenSuggestion = {
@@ -29,6 +38,44 @@ export type TokenSuggestion = {
 
 type Sources = { members: string[]; projects: string[] };
 
+const SORT_FIELDS = [
+	"priority",
+	"due",
+	"created",
+	"updated",
+	"estimate",
+	"rank",
+];
+
+const VALUES: Record<string, (sources: Sources) => readonly string[]> = {
+	assignee: ({ members }) => ["me", "none", ...members],
+	reporter: ({ members }) => ["me", ...members],
+	watcher: ({ members }) => ["me", ...members],
+	type: () => ISSUE_TYPES,
+	priority: () => ISSUE_PRIORITIES,
+	is: () => ["open", "overdue", "blocked", "blocking"],
+	has: () => ["attachment", "comment"],
+	"state-group": () => [
+		"backlog",
+		"unstarted",
+		"started",
+		"completed",
+		"cancelled",
+	],
+	project: ({ projects }) => projects,
+	cycle: () => ["current", "none"],
+	module: () => ["none"],
+	release: () => ["none"],
+	affects: () => ["none"],
+	parent: () => ["none"],
+	estimate: () => ["none"],
+	created: () => ["today"],
+	updated: () => ["today"],
+	due: () => ["today"],
+	completed: () => ["today"],
+	sort: () => SORT_FIELDS.flatMap((field) => [field, `-${field}`]),
+};
+
 const quoted = (value: string) => (/\s/.test(value) ? `"${value}"` : value);
 
 const LAST_WORD = /(?:[^\s"]+|"[^"]*"?)+$/;
@@ -38,8 +85,9 @@ const MAX_SUGGESTIONS = 6;
  * Completions for the word being typed at the end of a search: a filter's key
  * once two letters of it are typed, or its value after the colon. The word may
  * open a group, like (type:, and OR between filters is never completed. Labels,
- * states, cycle, module, release and custom field names belong to projects, and dates
- * are any day, so they're typed out rather than suggested.
+ * states, cycle, module, release and custom field names and parent keys belong to
+ * projects, and dates and estimates are any value, so they're typed out rather
+ * than suggested, apart from today.
  */
 export function searchTokenSuggestions(
 	text: string,
@@ -70,21 +118,7 @@ export function searchTokenSuggestions(
 		.replace(/^"/, "")
 		.toLowerCase();
 	const values: readonly string[] =
-		key === "assignee"
-			? ["me", "none", ...members]
-			: key === "type"
-				? ISSUE_TYPES
-				: key === "priority"
-					? ISSUE_PRIORITIES
-					: key === "is"
-						? ["open", "overdue"]
-						: key === "project"
-							? projects
-							: key === "cycle"
-								? ["current", "none"]
-								: key === "module" || key === "release" || key === "affects"
-									? ["none"]
-									: [];
+		(Object.hasOwn(VALUES, key) && VALUES[key]?.({ members, projects })) || [];
 	return [...new Set(values)]
 		.filter((value) => {
 			const lower = value.toLowerCase();
