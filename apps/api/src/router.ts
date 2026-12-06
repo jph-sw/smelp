@@ -236,6 +236,12 @@ import {
 	updateRelease,
 } from "./routes/release";
 import {
+	createSavedSearch,
+	deleteSavedSearch,
+	findSavedSearches,
+	updateSavedSearch,
+} from "./routes/saved-search";
+import {
 	createSavedView,
 	deleteSavedView,
 	findSavedViews,
@@ -508,6 +514,12 @@ export const router = {
 		create: createSavedView,
 		update: updateSavedView,
 		delete: deleteSavedView,
+	},
+	savedSearches: {
+		find: findSavedSearches,
+		create: createSavedSearch,
+		update: updateSavedSearch,
+		delete: deleteSavedSearch,
 	},
 	issueTemplates: {
 		find: findIssueTemplates,

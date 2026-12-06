@@ -219,6 +219,7 @@ test("lists the tools an agent works with", async () => {
 		"list_notifications",
 		"list_projects",
 		"list_releases",
+		"list_saved_searches",
 		"list_states",
 		"list_work_items",
 		"list_workspaces",
@@ -797,6 +798,96 @@ describe("working on an item", () => {
 		});
 		expect(unknown.isError).toBe(true);
 		expect(unknown.text).toContain("No project here has a label named");
+	});
+
+	test("lists saved searches and runs one by name", async () => {
+		const saver = await createUser("SavedSearcher");
+		const saverAgent = await connect(saver.token, "198.18.5.7");
+		const ids: string[] = [];
+		for (const [name, key] of [
+			["Saved one", "SAVA"],
+			["Saved two", "SAVB"],
+		] as const) {
+			const workspace = await value(saverAgent, "create_workspace", { name });
+			ids.push(workspace.id);
+			await value(saverAgent, "create_project", {
+				workspace: workspace.id,
+				key,
+				name,
+			});
+		}
+		const [first, second] = ids as [string, string];
+		const bug = await value(saverAgent, "create_work_item", {
+			project: "SAVA",
+			title: "Saved crash",
+			type: "bug",
+		});
+		await value(saverAgent, "create_work_item", {
+			project: "SAVB",
+			title: "Saved crash elsewhere",
+			type: "bug",
+		});
+		await saver.client.savedSearches.create({
+			workspaceId: first,
+			name: "Crashes",
+			query: "crash type:bug",
+			shared: true,
+		});
+		await saver.client.savedSearches.create({
+			workspaceId: second,
+			name: "Twice",
+			query: "crash",
+			shared: false,
+		});
+		await saver.client.savedSearches.create({
+			workspaceId: first,
+			name: "twice",
+			query: "crash",
+			shared: false,
+		});
+
+		const listed = await value(saverAgent, "list_saved_searches", {
+			workspace: first,
+		});
+		expect(listed).toEqual([
+			{
+				name: "Crashes",
+				query: "crash type:bug",
+				workspace: first,
+				shared: true,
+				mine: true,
+			},
+			{
+				name: "twice",
+				query: "crash",
+				workspace: first,
+				shared: false,
+				mine: true,
+			},
+		]);
+
+		// Only the saved search's own workspace is searched.
+		const found = await value(saverAgent, "search_work_items", {
+			savedSearch: "crashes",
+		});
+		expect(found.map((item: { key: string }) => item.key)).toEqual([bug.key]);
+
+		const ambiguous = await call(saverAgent, "search_work_items", {
+			savedSearch: "Twice",
+		});
+		expect(ambiguous.isError).toBe(true);
+		expect(ambiguous.text).toContain('2 saved searches are named "Twice"');
+		const missing = await call(saverAgent, "search_work_items", {
+			savedSearch: "Nope",
+		});
+		expect(missing.isError).toBe(true);
+		expect(missing.text).toContain('No saved search is named "Nope"');
+		const both = await call(saverAgent, "search_work_items", {
+			query: "crash",
+			savedSearch: "Crashes",
+		});
+		expect(both.isError).toBe(true);
+		expect(both.text).toContain("Pass either query or savedSearch.");
 	});
 
 	test("reorders the backlog, and a project's search follows that order", async () => {
