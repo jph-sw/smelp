@@ -23,11 +23,12 @@ import type {
 	oauth_client,
 	oauth_code,
 } from "../types/tables/auth";
-import type {
-	automation_due_fired,
-	automation_rule,
-	automation_run,
-	automation_schedule,
+import {
+	AUTOMATION_TARGETS,
+	type automation_due_fired,
+	type automation_rule,
+	type automation_run,
+	type automation_schedule,
 } from "../types/tables/automation";
 import type { calendar_feed } from "../types/tables/calendar_feed";
 import type { comment } from "../types/tables/comment";
@@ -345,6 +346,7 @@ export const DEFAULTS = {
 	CUSTOM_FIELD_TYPES: CUSTOM_FIELD_TYPES,
 	RELEASE_STATUSES: RELEASE_STATUSES,
 	ISSUE_RELEASE_KINDS: ISSUE_RELEASE_KINDS,
+	AUTOMATION_TARGETS: AUTOMATION_TARGETS,
 };
 
 /** What boards and lists get of an item: no card shows its description. */
@@ -354,7 +356,11 @@ export type {
 	AutomationAction,
 	AutomationActionType,
 	AutomationConditions,
+	AutomationRelationCondition,
+	AutomationRelationTrigger,
+	AutomationRuleAction,
 	AutomationRunOutcome,
+	AutomationTarget,
 	AutomationTrigger,
 	AutomationTriggerType,
 	NotifyAction,

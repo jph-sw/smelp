@@ -16,7 +16,17 @@ export type AutomationTrigger =
 	| { type: "priority_changed" }
 	| { type: "label_added" | "label_removed"; labelId?: string | null }
 	| { type: "comment_added" }
+	| AutomationRelationTrigger
 	| ScheduledTrigger;
+
+/**
+ * Triggers fired on another item than the one that changed: on the parent when
+ * one of its sub-items changes state (optionally into one state), and on each
+ * item a blocker blocks when the blocker is done (completed or cancelled).
+ */
+export type AutomationRelationTrigger =
+	| { type: "sub_item_state_changed"; toStateId?: string | null }
+	| { type: "blocker_completed" };
 
 /**
  * Triggers a timer starts, at an hour (0 to 23) of the server's time zone.
@@ -32,7 +42,23 @@ export type ScheduledTrigger =
 export type AutomationTriggerType = AutomationTrigger["type"];
 
 /** The item must match this work item search. An empty query matches every item. */
-export type AutomationConditions = { query?: string };
+export type AutomationConditions = {
+	query?: string;
+	relations?: AutomationRelationCondition[];
+};
+
+/**
+ * Checks on the item's sub-items and blockers, all of which must hold. As on
+ * the item's page, a cancelled item counts as done. An item with no sub-items
+ * has neither all of them completed nor any started.
+ */
+export type AutomationRelationCondition = {
+	type:
+		| "all_sub_items_completed"
+		| "any_sub_item_started"
+		| "has_open_blocker"
+		| "no_open_blocker";
+};
 
 /** A due date is a fixed day or a number of days after the day the rule runs. */
 export type AutomationAction =
@@ -59,6 +85,24 @@ export type NotifyAction =
 
 export type AutomationActionType = AutomationAction["type"];
 
+/**
+ * Which items an action changes: the item the rule ran for (the default), its
+ * parent, its sub-items, or the items it blocks. A target in another project is
+ * skipped, since a rule only changes its own project's items.
+ */
+export const AUTOMATION_TARGETS = [
+	"item",
+	"parent",
+	"sub_items",
+	"blocked_items",
+] as const;
+export type AutomationTarget = (typeof AUTOMATION_TARGETS)[number];
+
+/** An action as a rule stores it, with the items it changes. */
+export type AutomationRuleAction = AutomationAction & {
+	target?: AutomationTarget;
+};
+
 export type automation_rule = {
 	id: string;
 	projectId: string;
@@ -69,7 +113,7 @@ export type automation_rule = {
 	trigger: string;
 	/** AutomationConditions as JSON. */
 	conditions: string;
-	/** AutomationAction[] as JSON, applied in order. */
+	/** AutomationRuleAction[] as JSON, applied in order. */
 	actions: string;
 	/** Whose permissions the conditions run with; null once their account is gone. */
 	createdBy: string | null;
@@ -91,6 +135,8 @@ export type automation_run = {
 	error: string | null;
 	/** 1 for a run a person's change started, one more for each rule before it in a chain. */
 	depth: number;
+	/** What the run left out without failing, one line each, such as a target in another project. */
+	note: string | null;
 };
 
 export type automation_schedule = {

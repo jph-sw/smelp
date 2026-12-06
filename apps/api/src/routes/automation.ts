@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
 	type AutomationAction,
 	type AutomationConditions,
+	type AutomationRuleAction,
 	type AutomationTrigger,
 	DB,
 	DEFAULTS,
@@ -41,12 +42,32 @@ const Trigger = v.variant("type", [
 		labelId: OptionalId,
 	}),
 	v.object({ type: v.literal("comment_added") }),
+	v.object({
+		type: v.literal("sub_item_state_changed"),
+		toStateId: OptionalId,
+	}),
+	v.object({ type: v.literal("blocker_completed") }),
 	...SCHEDULED_TRIGGER_SCHEMAS,
 ]) satisfies v.GenericSchema<unknown, AutomationTrigger>;
 
 // The same bound as issues.search, which checks it.
 const Conditions = v.object({
 	query: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+	relations: v.optional(
+		v.pipe(
+			v.array(
+				v.object({
+					type: v.picklist([
+						"all_sub_items_completed",
+						"any_sub_item_started",
+						"has_open_blocker",
+						"no_open_blocker",
+					]),
+				}),
+			),
+			v.maxLength(4),
+		),
+	),
 }) satisfies v.GenericSchema<unknown, AutomationConditions>;
 
 const Action = v.union([
@@ -74,8 +95,14 @@ const Action = v.union([
 	...NOTIFY_ACTION_SCHEMAS,
 ]) satisfies v.GenericSchema<unknown, AutomationAction>;
 
+// Which items each action changes, beside its own fields.
+const TargetedAction = v.intersect([
+	Action,
+	v.object({ target: v.optional(v.picklist(DEFAULTS.AUTOMATION_TARGETS)) }),
+]) satisfies v.GenericSchema<unknown, AutomationRuleAction>;
+
 const Actions = v.pipe(
-	v.array(Action),
+	v.array(TargetedAction),
 	v.minLength(1),
 	v.maxLength(MAX_ACTIONS),
 );
@@ -126,6 +153,9 @@ async function requireValidRule(
 	const { trigger, conditions, actions } = rule;
 	if (trigger.type === "state_changed") {
 		await inProject("state", trigger.fromStateId, project, "state it leaves");
+		await inProject("state", trigger.toStateId, project, "state it enters");
+	}
+	if (trigger.type === "sub_item_state_changed") {
 		await inProject("state", trigger.toStateId, project, "state it enters");
 	}
 	if (trigger.type === "label_added" || trigger.type === "label_removed") {

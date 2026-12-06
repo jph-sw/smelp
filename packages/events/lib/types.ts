@@ -83,14 +83,16 @@ type LabelChangePayload = IssueRef & {
 };
 /**
  * The automation rule that made a change. depth counts the rules in the chain
- * so far, this one included, and ruleIds names them, so a rule never starts
- * itself again and a chain stops at a set depth.
+ * so far, this one included, so a chain stops at a set depth. ruleIds names
+ * them, and visited holds "ruleId:issueId" for each run, so a rule never runs
+ * for the same item twice in a chain but can climb from a parent to its parent.
  */
 export type AutomationRef = {
 	ruleId: string;
 	ruleName: string;
 	depth: number;
 	ruleIds: string[];
+	visited: string[];
 };
 type Automated = { automation: AutomationRef };
 type MemberRef = { userId: string; userName: string | null; role: string };
