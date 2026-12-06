@@ -1,6 +1,7 @@
 import {
 	Delete02Icon,
 	GitBranchIcon,
+	InputTextIcon,
 	LayerIcon,
 	People,
 	Setting07Icon,
@@ -68,6 +69,15 @@ function RouteComponent() {
 					>
 						<HugeiconsIcon icon={Tag01Icon} className="size-3.5" />
 						Labels
+					</Link>
+					<Link
+						to="/$id/settings/projects/$projectId/fields"
+						params={params}
+						activeOptions={{ exact: true }}
+						className={settingsNavLinkClassName}
+					>
+						<HugeiconsIcon icon={InputTextIcon} className="size-3.5" />
+						Fields
 					</Link>
 					<Link
 						to="/$id/settings/projects/$projectId/templates"

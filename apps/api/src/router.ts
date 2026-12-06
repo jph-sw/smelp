@@ -89,6 +89,13 @@ import {
 	updateComment,
 } from "./routes/comment";
 import {
+	createCustomField,
+	deleteCustomField,
+	findCustomFields,
+	reorderCustomFields,
+	updateCustomField,
+} from "./routes/custom-field";
+import {
 	createCycle,
 	deleteCycle,
 	findCycle,
@@ -487,6 +494,13 @@ export const router = {
 		create: createIssueTemplate,
 		update: updateIssueTemplate,
 		delete: deleteIssueTemplate,
+	},
+	customFields: {
+		find: findCustomFields,
+		create: createCustomField,
+		update: updateCustomField,
+		reorder: reorderCustomFields,
+		delete: deleteCustomField,
 	},
 	labels: {
 		find: findLabels,

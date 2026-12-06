@@ -29,6 +29,11 @@ import {
 	type comment_reaction,
 	REACTION_EMOJIS,
 } from "../types/tables/comment_reaction";
+import {
+	CUSTOM_FIELD_TYPES,
+	type custom_field,
+	type custom_field_value,
+} from "../types/tables/custom_field";
 import type { cycle } from "../types/tables/cycle";
 import type { cycle_snapshot } from "../types/tables/cycle_snapshot";
 import type { due_reminder } from "../types/tables/due_reminder";
@@ -292,6 +297,8 @@ export type tables = {
 	cycle_snapshot: cycle_snapshot;
 	label: label;
 	issue_label: issue_label;
+	custom_field: custom_field;
+	custom_field_value: custom_field_value;
 	saved_view: saved_view;
 	issue_template: issue_template;
 	issue_template_label: issue_template_label;
@@ -305,11 +312,16 @@ export const DEFAULTS = {
 	REACTION_EMOJIS: REACTION_EMOJIS,
 	ISSUE_TYPES: ISSUE_TYPES,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
+	CUSTOM_FIELD_TYPES: CUSTOM_FIELD_TYPES,
 };
 
 /** What boards and lists get of an item: no card shows its description. */
 export type IssueCard = Omit<tables["issue"], "description">;
 
+export type {
+	CustomFieldOption,
+	CustomFieldType,
+} from "../types/tables/custom_field";
 export type {
 	ForgeProvider,
 	PullRequestState,
