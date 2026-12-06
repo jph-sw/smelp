@@ -1,12 +1,14 @@
 // Feature: features/dashboards.md (`dash-create`, `dash-gadget-add`,
-// `dash-arrange`, `dash-persist`, `dash-phone`, `dash-share`, `dash-duplicate`,
-// `dash-home`, `dash-workspace-home`, `dash-public`).
+// `dash-arrange`, `dash-persist`, `dash-phone`, `dash-trends`, `dash-share`,
+// `dash-duplicate`, `dash-home`, `dash-workspace-home`, `dash-public`).
 // Creates a dashboard from the sidebar, adds two Work items gadgets with
 // different queries, moves and resizes them, reloads to see the same layout
-// with current results, and checks the single column at phone width. Then
-// shares it; a second member opens it read-only, duplicates it and makes the
-// copy their home; an admin sets the workspace's default home; and a signed-out
-// visitor to the public workspace sees only the public project's items.
+// with current results, and checks the single column at phone width. Then adds
+// a Created vs completed gadget and a current-cycle gadget and checks both
+// against the project's Insights page and the cycle page. Then shares it; a
+// second member opens it read-only, duplicates it and makes the copy their
+// home; an admin sets the workspace's default home; and a signed-out visitor to
+// the public workspace sees only the public project's items.
 const stamp = Date.now();
 const alpha = `Alpha${stamp}`;
 const beta = `Beta${stamp}`;
@@ -136,6 +138,96 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 	expect(phone.lefts.every((x) => x === 16) && phone.rights.every((x) => x === 16), `16px gutters (left ${phone.lefts}, right ${phone.rights})`);
 	await shot("phone");
 	await aria("phone", page.getByRole("main"));
+
+	step("Setup: a running cycle in the project with two estimated items, one done, through the API");
+	const states = await rpc("states/find", { projectId: seed.projectId });
+	const done = states.find((s) => s.name === "Done");
+	const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+	const cycle = await rpc("cycles/create", {
+		projectId: seed.projectId,
+		name: `Sprint ${stamp}`,
+		startDate: day(-3),
+		endDate: day(4),
+	});
+	for (const [title, estimate] of [[`Cycle ${stamp} one`, 3], [`Cycle ${stamp} two`, 5]]) {
+		const item = await rpc("issue/create", {
+			title,
+			description: "",
+			state: state.id,
+			workspaceId: seed.workspaceId,
+			projectId: seed.projectId,
+			estimate,
+			cycleId: cycle.id,
+		});
+		if (estimate === 3) await rpc("issue/update", { id: item.id, state: done.id });
+	}
+
+	step("Add a Created vs completed gadget and a Cycle gadget in the dashboard's edit mode");
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.reload();
+	await page.getByRole("button", { name: "Edit", exact: true }).click();
+	const addTyped = async (type, choose) => {
+		await page.getByRole("button", { name: "Add gadget" }).first().click();
+		const dialog = page.getByRole("dialog", { name: "Add gadget" });
+		await dialog.waitFor();
+		await dialog.getByRole("combobox", { name: "Type" }).click();
+		await page.getByRole("option", { name: type, exact: true }).click();
+		await dialog.getByRole("combobox", { name: "Project" }).click();
+		await page.getByRole("option", { name: seed.projectName }).click();
+		await choose?.(dialog);
+		await shot(`add-${type.toLowerCase().replaceAll(" ", "-")}`);
+		await dialog.getByRole("button", { name: "Add gadget" }).click();
+		await dialog.waitFor({ state: "hidden" });
+	};
+	await addTyped("Created vs completed", async (dialog) => {
+		expect((await dialog.getByRole("combobox", { name: "Period" }).textContent()).includes("Last 30 days"), "the period starts at 30 days, per day");
+	});
+	await addTyped("Cycle", async (dialog) => {
+		expect((await dialog.getByRole("combobox", { name: "Cycle" }).textContent()).includes("The current cycle"), "the cycle starts at the current one");
+	});
+	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Edit", exact: true }).waitFor();
+
+	const flow = gadgets.getByRole("listitem", { name: "Created vs completed" });
+	const sprint = gadgets.getByRole("listitem", { name: "Current cycle" });
+	await flow.getByRole("link", { name: `${seed.projectName} insights` }).waitFor();
+	const burnupImg = sprint.getByRole("img", { name: /^Burn-up:/ });
+	await burnupImg.waitFor();
+	const caption = await flow.locator("figcaption").innerText();
+	const gadgetCreated = Number(caption.match(/Created\s+(\d+)/)[1]);
+	const gadgetCompleted = Number(caption.match(/Completed\s+(\d+)/)[1]);
+	const gadgetBurnup = await burnupImg.getAttribute("aria-label");
+	step(`Gadgets: created ${gadgetCreated}, completed ${gadgetCompleted}; ${gadgetBurnup}`);
+	expect((await flow.getByRole("listitem").count()) === 31, "Created vs completed has 31 days");
+	await shot("trend-gadgets");
+	await aria("trend-gadgets", gadgets);
+
+	step("Created vs completed matches the project's Insights page over 30 days");
+	const createdRows = await rpc("dashboards/gadgets/run", {
+		id: (await rpc("dashboards/get", { id: found.id })).gadgets.find((g) => g.type === "createdCompleted").id,
+	});
+	await flow.getByRole("link", { name: `${seed.projectName} insights` }).click();
+	await page.getByText("Done in this period:").waitFor();
+	const insightsDone = Number((await page.getByText("Done in this period:").innerText()).match(/(\d+)/)[1]);
+	expect((await page.getByRole("combobox", { name: "Period" }).textContent()).includes("30"), "the link opens Insights for the same 30 days");
+	expect(insightsDone === gadgetCompleted && gadgetCompleted >= 1, `completed ${gadgetCompleted} = Insights "Done in this period" ${insightsDone}`);
+	const items = await rpc("issues/search", { workspaceId: seed.workspaceId, query: `project:${seed.projectId}` });
+	const createdIn30 = items.length;
+	expect(createdRows.data.totals.created === gadgetCreated && gadgetCreated === createdIn30, `created ${gadgetCreated} = every item in the project, all made today (${createdIn30})`);
+	await shot("insights-30-days");
+
+	step("The cycle gadget's burn-up matches the cycle page's");
+	await page.goBack();
+	await sprint.getByRole("link", { name: `Sprint ${stamp}` }).click();
+	await page.getByRole("heading", { name: `Sprint ${stamp}` }).waitFor();
+	const pageBurnup = await page.getByRole("img", { name: /^Burn-up:/ }).getAttribute("aria-label");
+	expect(pageBurnup === gadgetBurnup, `cycle page "${pageBurnup}" = gadget "${gadgetBurnup}"`);
+	expect(/Burn-up: 3 of 8 points done/.test(gadgetBurnup), "3 of 8 points done, as set up");
+	await shot("cycle-page");
+	const withTrends = await rpc("dashboards/get", { id: found.id });
+	const cycleRun = await rpc("dashboards/gadgets/run", { id: withTrends.gadgets.find((g) => g.type === "cycle").id });
+	const burnupRpc = await rpc("cycles/burnup", { id: cycle.id });
+	expect(JSON.stringify(cycleRun.data.burnup) === JSON.stringify(burnupRpc), "dashboards/gadgets/run returns the same days as cycles/burnup");
 
 	await page.setViewportSize({ width: 1280, height: 900 });
 

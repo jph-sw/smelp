@@ -311,7 +311,10 @@ async function velocityOf(cycleIds: string[]) {
 	return byCycle;
 }
 
-async function summarize(cycles: tables["cycle"][]): Promise<CycleSummary[]> {
+/** Cycles with their status, progress and frozen velocity, as the Cycles tab shows them. */
+export async function summarizeCycles(
+	cycles: tables["cycle"][],
+): Promise<CycleSummary[]> {
 	const today = todayUtc();
 	const completedIds = cycles
 		.filter((cycle) => cycleStatus(cycle, today) === "completed")
@@ -334,6 +337,74 @@ const OVERLAP_MESSAGE =
 const BACKWARDS_MESSAGE = "The cycle can't end before it starts";
 const SPAN_MESSAGE = `A cycle can't be longer than ${MAX_CYCLE_DAYS} days`;
 
+/** The cycle's burn-up so far, a day at a time, as the cycle page draws it. */
+export async function cycleBurnupOf(
+	cycle: tables["cycle"],
+	today = todayUtc(),
+): Promise<CycleBurnup> {
+	const days = cycleDays(cycle, today);
+	if (days.length === 0) return { unit: "items", days: [] };
+
+	// Items in the cycle now, and items that were in it at some point. Logs
+	// from before cycle changes carried ids only have the cycle's name.
+	const rows = (await sql`
+		SELECT issue.id, issue.cycleId, issue.estimate, state."group" AS "group"
+		FROM issue
+		LEFT JOIN state ON state.id = issue.state
+		WHERE issue.projectId = ${cycle.projectId}
+			AND issue.deletedAt IS NULL
+			AND (
+				issue.cycleId = ${cycle.id}
+				OR EXISTS (
+					SELECT 1 FROM activity_logs AS log
+					WHERE log.entityType = 'issue'
+						AND log.entityId = issue.id
+						AND log.field = 'cycle'
+						AND (
+							json_extract(log.metadata, '$.oldCycleId') = ${cycle.id}
+							OR json_extract(log.metadata, '$.newCycleId') = ${cycle.id}
+							OR (
+								json_type(log.metadata, '$.oldCycleId') IS NULL
+								AND (log.oldValue = ${cycle.name} OR log.newValue = ${cycle.name})
+							)
+						)
+				)
+			)
+	`) as (Pick<tables["issue"], "id" | "cycleId" | "estimate"> & {
+		group: string | null;
+	})[];
+	const items = rows.map((row) => ({
+		id: row.id,
+		inCycle: row.cycleId === cycle.id,
+		estimate: row.estimate,
+		group: row.group ?? "unstarted",
+	}));
+
+	const logs =
+		items.length === 0
+			? []
+			: (
+					(await sql`
+						SELECT entityId, action, field, oldValue, createdAt,
+							json_extract(metadata, '$.oldCycleId') AS oldCycleId,
+							json_type(metadata, '$.oldCycleId') IS NOT NULL AS hasCycleIds
+						FROM activity_logs
+						WHERE entityType = 'issue'
+							AND entityId IN ${sql(items.map((item) => item.id))}
+							AND (field IN ('status', 'estimate', 'cycle') OR action = 'created')
+						ORDER BY createdAt DESC, rowid DESC
+					`) as (BurnupLog & { hasCycleIds: number })[]
+				).map(({ hasCycleIds, ...log }) => ({
+					...log,
+					oldCycleId: hasCycleIds ? log.oldCycleId : undefined,
+				}));
+
+	return burnup(items, logs, days, {
+		cycle,
+		groupOf: await stateGroupsOf(cycle.projectId),
+	});
+}
+
 export const findCycles = base
 	.input(v.object({ projectId: v.string() }))
 	.handler(async ({ input, context }) => {
@@ -343,14 +414,14 @@ export const findCycles = base
 			SELECT * FROM cycle WHERE projectId = ${input.projectId}
 			ORDER BY startDate, rowid
 		`) as tables["cycle"][];
-		return summarize(cycles);
+		return summarizeCycles(cycles);
 	});
 
 export const findCycle = base
 	.input(v.object({ id: v.string() }))
 	.handler(async ({ input, context }) => {
 		const cycle = await requireReadableCycle(context.headers, input.id);
-		const [summary] = await summarize([cycle]);
+		const [summary] = await summarizeCycles([cycle]);
 		return summary as CycleSummary;
 	});
 
@@ -358,67 +429,7 @@ export const findCycleBurnup = base
 	.input(v.object({ id: v.string() }))
 	.handler(async ({ input, context }): Promise<CycleBurnup> => {
 		const cycle = await requireReadableCycle(context.headers, input.id);
-		const days = cycleDays(cycle, todayUtc());
-		if (days.length === 0) return { unit: "items", days: [] };
-
-		// Items in the cycle now, and items that were in it at some point. Logs
-		// from before cycle changes carried ids only have the cycle's name.
-		const rows = (await sql`
-			SELECT issue.id, issue.cycleId, issue.estimate, state."group" AS "group"
-			FROM issue
-			LEFT JOIN state ON state.id = issue.state
-			WHERE issue.projectId = ${cycle.projectId}
-				AND issue.deletedAt IS NULL
-				AND (
-					issue.cycleId = ${cycle.id}
-					OR EXISTS (
-						SELECT 1 FROM activity_logs AS log
-						WHERE log.entityType = 'issue'
-							AND log.entityId = issue.id
-							AND log.field = 'cycle'
-							AND (
-								json_extract(log.metadata, '$.oldCycleId') = ${cycle.id}
-								OR json_extract(log.metadata, '$.newCycleId') = ${cycle.id}
-								OR (
-									json_type(log.metadata, '$.oldCycleId') IS NULL
-									AND (log.oldValue = ${cycle.name} OR log.newValue = ${cycle.name})
-								)
-							)
-					)
-				)
-		`) as (Pick<tables["issue"], "id" | "cycleId" | "estimate"> & {
-			group: string | null;
-		})[];
-		const items = rows.map((row) => ({
-			id: row.id,
-			inCycle: row.cycleId === cycle.id,
-			estimate: row.estimate,
-			group: row.group ?? "unstarted",
-		}));
-
-		const logs =
-			items.length === 0
-				? []
-				: (
-						(await sql`
-							SELECT entityId, action, field, oldValue, createdAt,
-								json_extract(metadata, '$.oldCycleId') AS oldCycleId,
-								json_type(metadata, '$.oldCycleId') IS NOT NULL AS hasCycleIds
-							FROM activity_logs
-							WHERE entityType = 'issue'
-								AND entityId IN ${sql(items.map((item) => item.id))}
-								AND (field IN ('status', 'estimate', 'cycle') OR action = 'created')
-							ORDER BY createdAt DESC, rowid DESC
-						`) as (BurnupLog & { hasCycleIds: number })[]
-					).map(({ hasCycleIds, ...log }) => ({
-						...log,
-						oldCycleId: hasCycleIds ? log.oldCycleId : undefined,
-					}));
-
-		return burnup(items, logs, days, {
-			cycle,
-			groupOf: await stateGroupsOf(cycle.projectId),
-		});
+		return cycleBurnupOf(cycle);
 	});
 
 export const createCycle = base
@@ -470,7 +481,7 @@ export const createCycle = base
 		const cycle = created[0];
 		if (!cycle) throw new ORPCError("CONFLICT", { message: OVERLAP_MESSAGE });
 
-		const [summary] = await summarize([cycle]);
+		const [summary] = await summarizeCycles([cycle]);
 		return summary as CycleSummary;
 	});
 
@@ -565,7 +576,7 @@ export const updateCycle = base
 		const cycle = (
 			await sql`SELECT * FROM cycle WHERE id = ${input.id}`
 		)[0] as tables["cycle"];
-		const [summary] = await summarize([cycle]);
+		const [summary] = await summarizeCycles([cycle]);
 		return summary as CycleSummary;
 	});
 

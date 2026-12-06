@@ -1,7 +1,6 @@
 import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ActivitySentence } from "#/components/activity/activity-sentence";
-import { Avatar, AvatarFallback, AvatarImage } from "#/components/ui/avatar";
+import { ActivityEventRow } from "#/components/activity/activity-event-row";
 import { Button } from "#/components/ui/button";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
@@ -9,7 +8,6 @@ import {
 	workspaceActivityQueryOptions,
 } from "#/lib/data/activity";
 import { toastError } from "#/lib/errors";
-import { formatRelativeTime, initials } from "#/lib/utils";
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/settings/workspace/activity",
@@ -51,12 +49,6 @@ function groupByDay(events: FeedEvent[]) {
 	return days;
 }
 
-const fullTime = (time: number) =>
-	new Intl.DateTimeFormat(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	}).format(time);
-
 function RouteComponent() {
 	usePageTitle("Activity");
 	const { id: workspaceId } = Route.useParams();
@@ -80,28 +72,11 @@ function RouteComponent() {
 						</h2>
 						<ol>
 							{day.events.map((event) => (
-								<li
+								<ActivityEventRow
 									key={event.id}
-									className="flex items-center gap-3 rounded-md p-2"
-								>
-									<Avatar size="sm">
-										<AvatarImage src={event.actorImage ?? undefined} alt="" />
-										<AvatarFallback>{initials(event.actorName)}</AvatarFallback>
-									</Avatar>
-									<span className="min-w-0 flex-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-										<span className="font-medium text-foreground">
-											{event.actorName ?? "Someone"}
-										</span>{" "}
-										<ActivitySentence event={event} workspaceId={workspaceId} />
-									</span>
-									<time
-										className="shrink-0 text-xs text-muted-foreground"
-										dateTime={new Date(event.createdAt).toISOString()}
-										title={fullTime(event.createdAt)}
-									>
-										{formatRelativeTime(event.createdAt)}
-									</time>
-								</li>
+									event={event}
+									workspaceId={workspaceId}
+								/>
 							))}
 						</ol>
 					</section>
