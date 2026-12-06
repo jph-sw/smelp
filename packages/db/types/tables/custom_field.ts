@@ -10,12 +10,6 @@ export const CUSTOM_FIELD_TYPES = [
 ] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
 
-/** The types whose values pick from the field's options. */
-export const CUSTOM_FIELD_SELECT_TYPES = [
-	"select",
-	"multi_select",
-] as const satisfies readonly CustomFieldType[];
-
 /** One choice of a select or multi select field. Values refer to it by id. */
 export type CustomFieldOption = { id: string; name: string };
 
