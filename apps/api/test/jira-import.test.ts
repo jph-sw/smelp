@@ -106,6 +106,11 @@ const HEADER = [
 	"Custom field (Platforms)",
 	"Custom field (Platforms)",
 	"Custom field (Rank)",
+	"Fix Version/s",
+	"Fix Version/s",
+	"Affects Version/s",
+	"Fix versions",
+	"Affects versions",
 ];
 
 type Row = {
@@ -1577,6 +1582,113 @@ describe("jira import: sprints", () => {
 			expect(cycles).toMatchObject([{ name: "Shared", ...shared }]);
 			expect(await cycleOf(`${project}-1`)).toBe(cycles[0]?.id ?? null);
 		}
+	});
+});
+
+describe("jira import: versions", () => {
+	// Company-managed projects spell the columns "Fix Version/s", team-managed
+	// ones "Fix versions"; Jira repeats a column per version.
+	const versionsExport = () =>
+		jiraCsv([
+			{
+				summary: "Ship login",
+				key: "JRA-1",
+				repeated: { "Fix Version/s": ["2.4", "2.5 beta"] },
+			},
+			{
+				summary: "Crash on save",
+				key: "JRA-2",
+				type: "Bug",
+				repeated: {
+					"Fix Version/s": ["2.5 BETA"],
+					"Affects Version/s": ["2.3"],
+					"Fix versions": ["2.5 beta"],
+				},
+			},
+			{
+				summary: "Team-managed",
+				key: "JRB-1",
+				repeated: {
+					"Fix versions": ["2.4"],
+					"Affects versions": ["1.0"],
+				},
+			},
+			{ summary: "No version", key: "JRA-3" },
+		]);
+	const releaseNames = async (projectId: string) =>
+		(await admin.client.releases.find({ projectId })).map(
+			({ name, status }) => `${name}:${status}`,
+		);
+	const namesOn = async (issueId: string) => {
+		const issue = await admin.client.issue.find({ issueId });
+		const releases = await admin.client.releases.find({
+			projectId: issue.projectId,
+		});
+		const name = (id: string) =>
+			releases.find((release) => release.id === id)?.name;
+		return {
+			fix: issue.fixReleaseIds.map(name),
+			affects: issue.affectsReleaseIds.map(name),
+		};
+	};
+
+	test("the dry run lists the releases it will create", async () => {
+		const plan = await admin.client.jiraImport.preview({
+			workspaceId: WORKSPACE,
+			csv: versionsExport().replace(/\bJR([AB])\b/g, "JRX$1"),
+		});
+		expect(plan.errors).toEqual([]);
+		expect(plan.releases).toEqual([
+			{ name: "2.4", items: 2 },
+			{ name: "2.5 beta", items: 2 },
+			{ name: "2.3", items: 1 },
+			{ name: "1.0", items: 1 },
+		]);
+		expect(plan.totals.releases).toBe(5);
+		expect(
+			plan.projects.map((project) => [project.sourceKey, project.releases]),
+		).toEqual([
+			["JRXA", 3],
+			["JRXB", 2],
+		]);
+		expect(await count("project", "id IN ('JRXA', 'JRXB')")).toBe(0);
+		expect(await count("release", "projectId IN ('JRXA', 'JRXB')")).toBe(0);
+	});
+
+	test("each version becomes a release in its project, set on the items", async () => {
+		const result = await admin.client.jiraImport.apply({
+			workspaceId: WORKSPACE,
+			csv: versionsExport(),
+			mapping: {},
+		});
+		expect(result.totals.releases).toBe(5);
+
+		expect(await releaseNames("JRA")).toEqual([
+			"2.4:unreleased",
+			"2.5 beta:unreleased",
+			"2.3:unreleased",
+		]);
+		expect(await releaseNames("JRB")).toEqual([
+			"2.4:unreleased",
+			"1.0:unreleased",
+		]);
+		expect(await namesOn("JRA-1")).toEqual({
+			fix: ["2.4", "2.5 beta"],
+			affects: [],
+		});
+		expect(await namesOn("JRA-2")).toEqual({
+			fix: ["2.5 beta"],
+			affects: ["2.3"],
+		});
+		expect(await namesOn("JRB-1")).toEqual({ fix: ["2.4"], affects: ["1.0"] });
+		expect(await namesOn("JRA-3")).toEqual({ fix: [], affects: [] });
+
+		const found = await admin.client.issues.search({
+			workspaceId: WORKSPACE,
+			query: 'release:"2.5 beta"',
+			projectId: "JRA",
+		});
+		expect(found.map((item) => item.id).sort()).toEqual(["JRA-1", "JRA-2"]);
 	});
 });
 

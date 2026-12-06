@@ -31,11 +31,13 @@ Usage:
                                 Sign in with an API token instead (prompted, or read from stdin)
   smelp logout                  Forget the saved login
   smelp ls [PROJECT] [--all]    Your open items, or a project's (--all adds done and cancelled)
+  smelp ls PROJECT --release <name>
+                                Only the project's items with that fix release
   smelp new PROJECT <title> [--description <text>] [--type task|bug|story|epic]
             [--field Name=value]...
                                 --field sets a custom field; repeat it for more.
                                 A multi select takes names separated by commas.
-  smelp show KEY                An item's details, custom fields and description
+  smelp show KEY                An item's details, releases, custom fields and description
   smelp start KEY               Create or switch to the item's git branch and move it to In Progress
   smelp open KEY                Open the item in your browser
   smelp --version               Print the CLI's version
@@ -98,6 +100,7 @@ export async function run(argv: string[], deps: Deps) {
 			description: { type: "string", short: "d" },
 			type: { type: "string", short: "t" },
 			field: { type: "string", short: "f", multiple: true },
+			release: { type: "string", short: "r" },
 			token: { type: "boolean" },
 			help: { type: "boolean", short: "h" },
 			version: { type: "boolean", short: "v" },
@@ -122,7 +125,7 @@ export async function run(argv: string[], deps: Deps) {
 	}
 
 	const commands: Record<string, (ctx: Context) => Promise<void>> = {
-		ls: (ctx) => list(ctx, positionals[0], values.all ?? false),
+		ls: (ctx) => list(ctx, positionals[0], values.all ?? false, values.release),
 		new: (ctx) =>
 			create(ctx, positionals[0], positionals.slice(1).join(" "), {
 				description: values.description,
@@ -178,8 +181,18 @@ async function apiToken(deps: Deps) {
 const itemUrl = (url: string, workspaceId: string, key: string) =>
 	`${url}/${workspaceId}/browse/${key}`;
 
-async function list(ctx: Context, project: string | undefined, all: boolean) {
+async function list(
+	ctx: Context,
+	project: string | undefined,
+	all: boolean,
+	releaseName: string | undefined,
+) {
 	const { api, deps } = ctx;
+	if (!project && releaseName !== undefined) {
+		throw new CliError(
+			"--release needs a project: smelp ls PROJECT --release <name>",
+		);
+	}
 	if (!project) {
 		const workspaces = await api.workspaces.find();
 		const lists = await Promise.all(
@@ -199,18 +212,27 @@ async function list(ctx: Context, project: string | undefined, all: boolean) {
 	}
 
 	const projectId = project.toUpperCase();
-	const [states, items] = await Promise.all([
+	const [states, items, releases] = await Promise.all([
 		api.states.find({ projectId }),
 		allPages(api.issues.find, { projectId }),
+		releaseName === undefined ? [] : api.releases.find({ projectId }),
 	]);
+	const release =
+		releaseName === undefined
+			? undefined
+			: releaseNamed(releases, releaseName, projectId);
 	const stateById = new Map(states.map((state) => [state.id, state]));
 	const shown = items.filter((item) => {
 		const group = stateById.get(item.state)?.group;
-		return all || (group !== "completed" && group !== "cancelled");
+		return (
+			(all || (group !== "completed" && group !== "cancelled")) &&
+			(!release || item.fixReleaseIds.includes(release.id))
+		);
 	});
+	const what = `${all ? "" : "open "}work items${release ? ` with the fix release ${release.name}` : ""}`;
 	deps.out(
 		shown.length === 0
-			? `${projectId} has no ${all ? "" : "open "}work items.`
+			? `${projectId} has no ${what}.`
 			: table(
 					shown.map((item) => [
 						item.id,
@@ -222,11 +244,22 @@ async function list(ctx: Context, project: string | undefined, all: boolean) {
 }
 
 type Field = Awaited<ReturnType<Api["customFields"]["find"]>>[number];
+type Release = Awaited<ReturnType<Api["releases"]["find"]>>[number];
 type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
 type FieldValue = string | number | boolean | string[];
 
 const same = (a: string, b: string) =>
 	a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function releaseNamed(releases: Release[], name: string, project: string) {
+	const release = releases.find((candidate) => same(candidate.name, name));
+	if (release) return release;
+	throw new CliError(
+		releases.length === 0
+			? `${project} has no releases.`
+			: `No release "${name.trim()}" in ${project}. Releases: ${releases.map((r) => r.name).join(", ")}`,
+	);
+}
 
 function optionId(field: Field, name: string) {
 	const option = field.options.find((candidate) => same(candidate.name, name));
@@ -365,11 +398,32 @@ async function create(
 async function show(ctx: Context, key: string) {
 	const { api, url, deps } = ctx;
 	const issue = await api.issue.find({ issueId: key });
-	const [states, members, fields] = await Promise.all([
+	const hasReleases =
+		issue.fixReleaseIds.length > 0 || issue.affectsReleaseIds.length > 0;
+	const [states, members, fields, releases] = await Promise.all([
 		api.states.find({ projectId: issue.projectId }),
 		api.projectMembers.find({ projectId: issue.projectId }),
 		api.customFields.find({ projectId: issue.projectId }),
+		hasReleases ? api.releases.find({ projectId: issue.projectId }) : [],
 	]);
+	const releaseNames = (ids: string[]) =>
+		ids
+			.map(
+				(id) =>
+					releases.find((release) => release.id === id)?.name ??
+					"a removed release",
+			)
+			.join(", ");
+	const releaseRows: string[][] = [];
+	if (issue.fixReleaseIds.length > 0) {
+		releaseRows.push(["Fix release:", releaseNames(issue.fixReleaseIds)]);
+	}
+	if (issue.affectsReleaseIds.length > 0) {
+		releaseRows.push([
+			"Affects release:",
+			releaseNames(issue.affectsReleaseIds),
+		]);
+	}
 	const state = states.find((candidate) => candidate.id === issue.state);
 	const assignee = members.find((member) => member.userId === issue.assignee);
 	const facts = [
@@ -392,7 +446,9 @@ async function show(ctx: Context, key: string) {
 			`${issue.id}  ${issue.title}`,
 			facts.join(" · "),
 			itemUrl(url, issue.workspaceId, issue.id),
-			...(setFields.length > 0 ? ["", table(setFields)] : []),
+			...(releaseRows.length + setFields.length > 0
+				? ["", table([...releaseRows, ...setFields])]
+				: []),
 			...(issue.description.trim() ? ["", issue.description.trim()] : []),
 		].join("\n"),
 	);

@@ -120,6 +120,8 @@ export function itemMarkdown(
 		`labels: ${yaml(item.labels)}`,
 		`cycle: ${yaml(item.cycle)}`,
 		`module: ${yaml(item.module)}`,
+		`fix_releases: ${yaml(item.fixReleases)}`,
+		`affects_releases: ${yaml(item.affectsReleases)}`,
 		`estimate: ${yaml(item.estimate)}`,
 		`due: ${yaml(item.dueDate)}`,
 		`created: ${yaml(item.createdAt)}`,

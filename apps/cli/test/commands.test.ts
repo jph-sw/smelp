@@ -37,6 +37,8 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 		workspaceId: "team",
 		projectId: "ABC",
 		customFields: {} as Record<string, unknown>,
+		fixReleaseIds: [] as string[],
+		affectsReleaseIds: [] as string[],
 	};
 	const calls: { update: unknown[]; create: unknown[]; git: string[][] } = {
 		update: [],
@@ -61,8 +63,18 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 			}),
 			find: async () => ({
 				items: [
-					{ id: "ABC-1", state: "s-backlog", title: "Open one" },
-					{ id: "ABC-2", state: "s-done", title: "Done one" },
+					{
+						id: "ABC-1",
+						state: "s-backlog",
+						title: "Open one",
+						fixReleaseIds: ["r-24"],
+					},
+					{
+						id: "ABC-2",
+						state: "s-done",
+						title: "Done one",
+						fixReleaseIds: ["r-25"],
+					},
 				],
 				next: null,
 			}),
@@ -75,6 +87,12 @@ function setup(overrides: { git?: (args: string[]) => GitResult } = {}) {
 			],
 		},
 		customFields: { find: async () => FIELDS },
+		releases: {
+			find: async () => [
+				{ id: "r-24", name: "2.4" },
+				{ id: "r-25", name: "2.5" },
+			],
+		},
 		issue: {
 			find: async ({ issueId }: { issueId: string }) => {
 				if (issueId !== issue.id) throw new Error(`unexpected ${issueId}`);
@@ -186,6 +204,28 @@ describe("smelp ls", () => {
 		await run(["ls", "ABC", "--all"], all.deps);
 		expect(all.output[0]?.split("\n")).toHaveLength(2);
 	});
+
+	test("--release keeps the items with that fix release", async () => {
+		const done = setup();
+		await run(["ls", "ABC", "--all", "--release", "2.5"], done.deps);
+		expect(done.output[0]).toBe("ABC-2  Done  Done one");
+
+		const open = setup();
+		await run(["ls", "ABC", "-r", "2.5"], open.deps);
+		expect(open.output[0]).toBe(
+			"ABC has no open work items with the fix release 2.5.",
+		);
+	});
+
+	test("--release refuses a name the project has no release for", async () => {
+		const { deps } = setup();
+		await expect(run(["ls", "ABC", "--release", "9"], deps)).rejects.toThrow(
+			'No release "9" in ABC. Releases: 2.4, 2.5',
+		);
+		await expect(run(["ls", "--release", "2.4"], deps)).rejects.toThrow(
+			"--release needs a project",
+		);
+	});
 });
 
 describe("smelp new, show and open", () => {
@@ -247,6 +287,27 @@ describe("smelp new, show and open", () => {
 				"Platforms:   Web, iOS",
 				"Reviewer:    vera",
 				"Signed off:  No",
+				"",
+				"Some detail",
+			].join("\n"),
+		);
+	});
+
+	test("show lists the item's fix and affected releases", async () => {
+		const { deps, output, issue } = setup();
+		issue.fixReleaseIds = ["r-25"];
+		issue.affectsReleaseIds = ["r-24", "r-gone"];
+		issue.customFields = { "f-customer": "Acme" };
+		await run(["show", "ABC-12"], deps);
+		expect(output[0]).toBe(
+			[
+				"ABC-12  Copy item key",
+				"story · Backlog · assigned to vera",
+				"https://smelp.test/team/browse/ABC-12",
+				"",
+				"Fix release:      2.5",
+				"Affects release:  2.4, a removed release",
+				"Customer:         Acme",
 				"",
 				"Some detail",
 			].join("\n"),

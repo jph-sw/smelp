@@ -44,6 +44,9 @@ export type Row = Pick<
 	cycleName: string | null;
 	moduleName: string | null;
 	labelNames: string | null;
+	/** JSON arrays of release names, in the project's release order. */
+	fixReleaseNames: string;
+	affectsReleaseNames: string;
 };
 
 export type ExportedItem = {
@@ -58,6 +61,10 @@ export type ExportedItem = {
 	labels: string[];
 	cycle: string | null;
 	module: string | null;
+	/** The releases that ship the item, by name. */
+	fixReleases: string[];
+	/** The releases a bug was found in, by name. */
+	affectsReleases: string[];
 	estimate: number | null;
 	dueDate: string | null;
 	createdAt: string;
@@ -81,6 +88,8 @@ const CSV_COLUMNS = [
 	"Labels",
 	"Cycle",
 	"Module",
+	"Fix release",
+	"Affects release",
 	"Estimate",
 	"Due date",
 	"Created",
@@ -126,6 +135,8 @@ function csvLine(item: ExportedItem, fields: ParsedCustomField[]) {
 		text(item.labels.join("; ")),
 		text(item.cycle),
 		text(item.module),
+		text(item.fixReleases.join("; ")),
+		text(item.affectsReleases.join("; ")),
 		item.estimate,
 		item.dueDate,
 		item.createdAt,
@@ -139,6 +150,16 @@ function csvLine(item: ExportedItem, fields: ParsedCustomField[]) {
 
 // Label names are joined with a control character no name can hold, then split again.
 const LABEL_SEPARATOR = "\u001f";
+
+// Release names can hold any character, so they travel as a JSON array.
+const releaseNames = (kind: "fix" | "affects") => sql`(
+	SELECT json_group_array(name) FROM (
+		SELECT release.name FROM issue_release
+		JOIN release ON release.id = issue_release.releaseId
+		WHERE issue_release.issueId = issue.id AND issue_release.kind = ${kind}
+		ORDER BY release.position, release.id
+	)
+)`;
 
 export async function pageOf(projectId: string, after: Row | undefined) {
 	const cursor = after
@@ -162,7 +183,9 @@ export async function pageOf(projectId: string, after: Row | undefined) {
 					WHERE issue_label.issueId = issue.id
 					ORDER BY label.name COLLATE NOCASE, label.id
 				)
-			) AS labelNames
+			) AS labelNames,
+			${releaseNames("fix")} AS fixReleaseNames,
+			${releaseNames("affects")} AS affectsReleaseNames
 		FROM issue
 		JOIN state ON state.id = issue.state
 		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
@@ -191,6 +214,8 @@ export const toItem =
 		labels: row.labelNames ? row.labelNames.split(LABEL_SEPARATOR) : [],
 		cycle: row.cycleName,
 		module: row.moduleName,
+		fixReleases: JSON.parse(row.fixReleaseNames) as string[],
+		affectsReleases: JSON.parse(row.affectsReleaseNames) as string[],
 		estimate: row.estimate,
 		dueDate: row.dueDate,
 		createdAt: new Date(row.createdAt).toISOString(),

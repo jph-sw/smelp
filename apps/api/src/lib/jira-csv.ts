@@ -61,6 +61,10 @@ export type JiraIssue = {
 	labels: string[];
 	/** Every sprint the item was in, in file order. Jira repeats the column per sprint. */
 	sprints: string[];
+	/** Fix Version/s, in file order. Jira repeats the column per version. */
+	fixVersions: string[];
+	/** Affects Version/s, in file order. */
+	affectsVersions: string[];
 	parentId: string | null;
 	parentKey: string | null;
 	comments: JiraComment[];
@@ -379,6 +383,14 @@ export function parseJiraCsv(text: string): ParsedJira {
 		parent: columns.one("parent"),
 		labels: columns.all("labels"),
 		sprints: columns.all("sprint"),
+		// Company-managed projects export "Fix Version/s", team-managed ones
+		// "Fix versions".
+		fixVersions: ["fix version/s", "fix versions"]
+			.flatMap(columns.all)
+			.sort((a, b) => a - b),
+		affectsVersions: ["affects version/s", "affects versions"]
+			.flatMap(columns.all)
+			.sort((a, b) => a - b),
 		comments: columns.all("comment"),
 		attachments: columns.all("attachment"),
 	};
@@ -531,6 +543,12 @@ export function parseJiraCsv(text: string): ParsedJira {
 				.flatMap((index) => cell(row, index).split(/\s+/))
 				.filter(Boolean),
 			sprints: col.sprints.map((index) => cell(row, index, 64)).filter(Boolean),
+			fixVersions: col.fixVersions
+				.map((index) => cell(row, index, 80))
+				.filter(Boolean),
+			affectsVersions: col.affectsVersions
+				.map((index) => cell(row, index, 80))
+				.filter(Boolean),
 			parentId: cell(row, col.parentId) || null,
 			parentKey: parentKey
 				? `${(parentKey[1] as string).toUpperCase()}-${Number(parentKey[2])}`

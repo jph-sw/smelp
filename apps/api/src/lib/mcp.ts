@@ -28,6 +28,7 @@ type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
 type IssueTemplate = Awaited<ReturnType<Api["issueTemplates"]["find"]>>[number];
 type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
 type Module = Awaited<ReturnType<Api["modules"]["find"]>>[number];
+type Release = Awaited<ReturnType<Api["releases"]["find"]>>[number];
 type GithubRef = Awaited<ReturnType<Api["githubRefs"]["find"]>>[number];
 type Field = Awaited<ReturnType<Api["customFields"]["find"]>>[number];
 type StoredFieldValue = string | number | boolean | string[];
@@ -206,6 +207,24 @@ function moduleNamed(modules: Module[], name: string, project: string) {
 			: `No module "${name}" in ${project}. Modules: ${modules.map((m) => m.name).join(", ")}`,
 	);
 }
+
+function releaseNamed(releases: Release[], name: string, project: string) {
+	const release = releases.find((candidate) => same(candidate.name, name));
+	if (release) return release;
+	throw invalid(
+		releases.length === 0
+			? `${project} has no releases. A project admin adds them with create_release or on the project's Releases page.`
+			: `No release "${name}" in ${project}. Releases: ${releases.map((r) => r.name).join(", ")}`,
+	);
+}
+
+const releasesNamed = (
+	releases: Release[],
+	names: string[],
+	project: string,
+) => [
+	...new Set(names.map((name) => releaseNamed(releases, name, project).id)),
+];
 
 const memberName = (members: Member[], userId: string | null) =>
 	userId === null
@@ -411,6 +430,14 @@ const moduleView = (module: Module) => ({
 
 const labelView = (label: Label) => ({ name: label.name, color: label.color });
 
+const releaseView = (release: Release) => ({
+	name: release.name,
+	status: release.status,
+	startDate: release.startDate,
+	releaseDate: release.releaseDate,
+	description: release.description,
+});
+
 const Key = z
 	.string()
 	.describe('A work item\'s key, its project key and number, like "ABC-12"');
@@ -447,6 +474,19 @@ const CycleName = z
 		'A cycle\'s name from list_cycles, or "current" for the cycle running today. "current" always means the running cycle, even when another cycle is named "current".',
 	);
 const ModuleName = z.string().describe("A module's name from list_modules");
+const ReleaseName = z.string().describe("A release's name from list_releases");
+const FixReleaseNames = z
+	.array(z.string())
+	.max(50)
+	.describe(
+		"The releases that ship the work, by name from list_releases. The list replaces the item's fix releases, and an empty list removes them all.",
+	);
+const AffectsReleaseNames = z
+	.array(z.string())
+	.max(50)
+	.describe(
+		"The releases a bug was found in, by name from list_releases. The list replaces the item's affected releases, and an empty list removes them all.",
+	);
 const IssueType = z
 	.enum(DEFAULTS.ISSUE_TYPES)
 	.describe(
@@ -499,6 +539,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			links,
 			refs,
 			fields,
+			releases,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -510,7 +551,11 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			api.links.find({ issueId: issue.id }),
 			api.githubRefs.find({ issueId: issue.id }),
 			api.customFields.find({ projectId: issue.projectId }),
+			api.releases.find({ projectId: issue.projectId }),
 		]);
+		const releaseName = new Map(
+			releases.map((release) => [release.id, release.name]),
+		);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
 		const stateName = (id: string) =>
 			states.find((state) => state.id === id)?.name ?? null;
@@ -534,6 +579,12 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			estimate: issue.estimate,
 			cycle: cycle?.name ?? null,
 			module: module?.name ?? null,
+			fixReleases: issue.fixReleaseIds.flatMap(
+				(id) => releaseName.get(id) ?? [],
+			),
+			affectsReleases: issue.affectsReleaseIds.flatMap(
+				(id) => releaseName.get(id) ?? [],
+			),
 			fields: fieldsView(fields, issue.customFields, members),
 			url: itemUrl(issue.workspaceId, issue.id),
 			createdBy: issue.createdByName,
@@ -785,6 +836,20 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 	);
 
 	server.registerTool(
+		"list_releases",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's releases (versions), in the order the project lists them. Status is unreleased, released or archived. Dates are YYYY-MM-DD, or null when not set. Work items take these names as fixReleases (the release that ships the work) and affectsReleases (where a bug was found), and list_work_items filters by them.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.releases.find({ projectId: project })).map(releaseView),
+			),
+	);
+
+	server.registerTool(
 		"list_members",
 		{
 			annotations: { readOnlyHint: true },
@@ -810,7 +875,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A project's work items in its backlog order, top first, a page at a time. Every filter you pass must match. Total counts the items that match the filters, and nextOffset is the offset of the next page, or null on the last one.",
+				"A project's work items in its backlog order, top first, a page at a time. Every filter you pass must match. Release matches an item's fix releases. Total counts the items that match the filters, and nextOffset is the offset of the next page, or null on the last one.",
 			inputSchema: {
 				project: ProjectKey,
 				state: StateName.optional(),
@@ -821,6 +886,11 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					),
 				cycle: CycleName.optional(),
 				module: ModuleName.optional(),
+				release: ReleaseName.nullable()
+					.optional()
+					.describe(
+						"A release's name from list_releases, for items with it as a fix release, or null for items with no fix release",
+					),
 				limit: z
 					.number()
 					.int()
@@ -842,11 +912,12 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			assignee,
 			cycle: cycleName,
 			module: moduleName,
+			release: releaseName,
 			limit = 50,
 			offset = 0,
 		}) =>
 			respond(async () => {
-				const [{ project, states, members }, cycles, modules, items] =
+				const [{ project, states, members }, cycles, modules, releases, items] =
 					await Promise.all([
 						projectContext(projectKey),
 						cycleName !== undefined
@@ -854,6 +925,9 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 							: [],
 						moduleName !== undefined
 							? api.modules.find({ projectId: projectKey })
+							: [],
+						typeof releaseName === "string"
+							? api.releases.find({ projectId: projectKey })
 							: [],
 						allPages(api.issues.find, { projectId: projectKey }),
 					]);
@@ -873,12 +947,20 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					moduleName === undefined
 						? undefined
 						: moduleNamed(modules, moduleName, project.id).id;
+				const releaseId =
+					typeof releaseName === "string"
+						? releaseNamed(releases, releaseName, project.id).id
+						: releaseName;
 				const matching = items.filter(
 					(item) =>
 						(stateId === undefined || item.state === stateId) &&
 						(assigneeId === undefined || item.assignee === assigneeId) &&
 						(cycleId === undefined || item.cycleId === cycleId) &&
-						(moduleId === undefined || item.moduleId === moduleId),
+						(moduleId === undefined || item.moduleId === moduleId) &&
+						(releaseId === undefined ||
+							(releaseId === null
+								? item.fixReleaseIds.length === 0
+								: item.fixReleaseIds.includes(releaseId))),
 				);
 				const end = offset + limit;
 				return {
@@ -988,7 +1070,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
+				"A work item with its parent, sub-items, labels, cycle, module, fix releases (the releases that ship it) and affected releases (where a bug was found), by name, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -998,7 +1080,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority, labels and field values apply wherever you don't pass your own. Fields sets custom field values by name.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle, module or release unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority, labels and field values apply wherever you don't pass your own. Fields sets custom field values by name. fixReleases and affectsReleases take release names from list_releases, archived ones included.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),
@@ -1012,6 +1094,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 				labels: LabelNames.optional(),
 				cycle: CycleName.optional(),
 				module: ModuleName.optional(),
+				fixReleases: FixReleaseNames.optional(),
+				affectsReleases: AffectsReleaseNames.optional(),
 				parent: Key.optional().describe(
 					'The key of the work item to put this one under, like an epic\'s, such as "ABC-7". It must be in the same project.',
 				),
@@ -1037,6 +1121,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			labels,
 			cycle,
 			module,
+			fixReleases,
+			affectsReleases,
 			parent,
 			template: templateName,
 			fields: fieldValues,
@@ -1077,6 +1163,16 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 							project.id,
 						).id
 					: undefined;
+				const releases =
+					fixReleases?.length || affectsReleases?.length
+						? await api.releases.find({ projectId: project.id })
+						: [];
+				const fixReleaseIds = fixReleases
+					? releasesNamed(releases, fixReleases, project.id)
+					: undefined;
+				const affectsReleaseIds = affectsReleases
+					? releasesNamed(releases, affectsReleases, project.id)
+					: undefined;
 				const customFields = {
 					...template?.customFields,
 					...(fieldValues
@@ -1105,6 +1201,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					moduleId,
 					parentId: parent,
 					customFields,
+					fixReleaseIds,
+					affectsReleaseIds,
 				});
 				if (labelIds.length > 0) {
 					await api.issue.setLabels({ id: created.id, labelIds });
@@ -1117,7 +1215,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -1151,6 +1249,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					.describe(
 						"A module's name from list_modules, or null to take the item out of its module",
 					),
+				fixReleases: FixReleaseNames.optional(),
+				affectsReleases: AffectsReleaseNames.optional(),
 				parent: Key.nullable()
 					.optional()
 					.describe(
@@ -1178,6 +1278,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			labels,
 			cycle,
 			module,
+			fixReleases,
+			affectsReleases,
 			parent,
 			before,
 			after,
@@ -1210,6 +1312,16 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 								module,
 								issue.projectId,
 							).id;
+				const releases =
+					fixReleases?.length || affectsReleases?.length
+						? await api.releases.find({ projectId: issue.projectId })
+						: [];
+				const fixReleaseIds = fixReleases
+					? releasesNamed(releases, fixReleases, issue.projectId)
+					: undefined;
+				const affectsReleaseIds = affectsReleases
+					? releasesNamed(releases, affectsReleases, issue.projectId)
+					: undefined;
 				const customFields = fieldValues
 					? fieldsInput(
 							await api.customFields.find({ projectId: issue.projectId }),
@@ -1240,6 +1352,8 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					before,
 					after,
 					customFields,
+					fixReleaseIds,
+					affectsReleaseIds,
 				});
 				if (labelIds !== undefined) {
 					await api.issue.setLabels({ id: issue.id, labelIds });
@@ -1466,6 +1580,10 @@ const NewModuleName = z
 	.string()
 	.describe("Up to 80 characters, unique in the project");
 const ModuleDescription = z.string().describe("Up to 2000 characters");
+const NewReleaseName = z
+	.string()
+	.describe("Up to 80 characters, unique in the project ignoring case");
+const ReleaseDescription = z.string().describe("Up to 2000 characters");
 const LeadName = AssigneeName.describe(
 	"The project member who leads the module: their display name, full name or email, as list_members gives them",
 );
@@ -1608,6 +1726,85 @@ function registerPlanningTools(server: McpServer, api: Api) {
 						targetDate,
 					}),
 				);
+			}),
+	);
+
+	server.registerTool(
+		"create_release",
+		{
+			description:
+				'Add a release (a version, like "2.4") to a project, at the end of its list and unreleased. Needs project admin. The start date is on or before the release date. Returns the release, the same as list_releases gives it.',
+			inputSchema: {
+				project: ProjectKey,
+				name: NewReleaseName,
+				description: ReleaseDescription.optional(),
+				startDate: Day.optional(),
+				releaseDate: Day.optional(),
+			},
+		},
+		({ project, name, description, startDate, releaseDate }) =>
+			respond(async () =>
+				releaseView(
+					await api.releases.create({
+						projectId: project,
+						name,
+						description,
+						startDate,
+						releaseDate,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		"update_release",
+		{
+			description:
+				"Change a project's release. Needs project admin. Only the fields you pass change, and null clears a date. Status released marks it released: its release date becomes the one you pass, or stays what it was, or becomes today (UTC) when it had none, and webhooks hear about it. Returns the release, the same as list_releases gives it.",
+			inputSchema: {
+				project: ProjectKey,
+				release: ReleaseName,
+				name: NewReleaseName.optional(),
+				description: ReleaseDescription.optional(),
+				startDate: Day.nullable()
+					.optional()
+					.describe("A day as YYYY-MM-DD, or null to clear it"),
+				releaseDate: Day.nullable()
+					.optional()
+					.describe("A day as YYYY-MM-DD, or null to clear it"),
+				status: z
+					.enum(DEFAULTS.RELEASE_STATUSES)
+					.optional()
+					.describe(
+						"unreleased, released or archived. Archived releases stay on their work items but leave the pickers.",
+					),
+			},
+		},
+		({
+			project,
+			release: releaseName,
+			name,
+			description,
+			startDate,
+			releaseDate,
+			status,
+		}) =>
+			respond(async () => {
+				const releases = await api.releases.find({ projectId: project });
+				const release = releaseNamed(releases, releaseName, project);
+				const releasing = status === "released";
+				let updated = await api.releases.update({
+					id: release.id,
+					name,
+					description,
+					startDate,
+					releaseDate,
+					status: releasing ? undefined : status,
+				});
+				if (releasing) {
+					updated = await api.releases.markReleased({ id: release.id });
+				}
+				return releaseView(updated);
 			}),
 	);
 

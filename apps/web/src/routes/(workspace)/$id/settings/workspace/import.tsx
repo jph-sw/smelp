@@ -611,10 +611,10 @@ function RouteComponent() {
 						<p className="text-xs/relaxed text-muted-foreground">
 							Upload a Jira CSV export ("Export Excel CSV (all fields)" in the
 							issue search). Projects, work items, sub-tasks, assignees, story
-							points, comments, issue links and sprints come across. Attachments
-							don't. The export has no sprint dates, so you give them when you
-							review the import. You'll see exactly what will be created before
-							anything is saved.
+							points, comments, issue links, sprints and fix and affected
+							versions come across. Attachments don't. The export has no sprint
+							dates, so you give them when you review the import. You'll see
+							exactly what will be created before anything is saved.
 						</p>
 					</div>
 					<label className="flex flex-col gap-1 text-xs font-medium">
@@ -823,6 +823,7 @@ function RouteComponent() {
 								{project.comments} comments, {project.relations} relations,{" "}
 								{project.labels} labels, {project.cycles} cycle(s),{" "}
 								{project.modules} module(s),{" "}
+								{project.releases > 0 && `${project.releases} release(s), `}
 								{project.customFields > 0 &&
 									`${project.customFields} custom field(s), `}
 								{project.members} member(s) added
@@ -945,6 +946,31 @@ function RouteComponent() {
 						with items in it. An item carried over between {sprintWord}s goes
 						into its last one. Those you leave off are skipped, and their items
 						come across without a cycle.
+					</p>
+				</section>
+			)}
+
+			{plan.releases.length > 0 && (
+				<section className="flex flex-col gap-2">
+					<SectionTitle>{sourceName} versions to releases</SectionTitle>
+					<ul className="flex flex-col gap-1">
+						{plan.releases.map((release) => (
+							<li
+								key={release.name}
+								className="flex items-baseline justify-between gap-3 text-sm"
+							>
+								<span className="min-w-0 [overflow-wrap:anywhere]">
+									{release.name}
+								</span>
+								<span className="shrink-0 text-xs text-muted-foreground">
+									{release.items} item(s)
+								</span>
+							</li>
+						))}
+					</ul>
+					<p className="text-xs text-muted-foreground">
+						Each version becomes an unreleased release in every project with
+						items in it, set on those items as their fix or affected release.
 					</p>
 				</section>
 			)}

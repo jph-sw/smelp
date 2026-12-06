@@ -492,6 +492,33 @@ describe("changing the priority", () => {
 	});
 });
 
+describe("releasing", () => {
+	test("shows the release by name to the members of its project", async () => {
+		for (const projectId of [PUBLIC_PROJECT, PRIVATE_PROJECT]) {
+			const release = await owner.client.releases.create({
+				projectId,
+				name: `Feed ${projectId}`,
+			});
+			await owner.client.releases.markReleased({
+				id: release.id,
+				releaseDate: "2026-11-30",
+			});
+		}
+		await settle();
+
+		const released = (events: Awaited<ReturnType<typeof feedTypes>>) =>
+			events
+				.filter((event) => event.type === "release.released")
+				.map((event) => [event.project?.id, event.details]);
+		expect(released(await feedTypes(member))).toEqual([
+			[PUBLIC_PROJECT, { name: `Feed ${PUBLIC_PROJECT}`, to: "2026-11-30" }],
+		]);
+		expect(released(await feedTypes(privateMember))).toEqual([
+			[PRIVATE_PROJECT, { name: `Feed ${PRIVATE_PROJECT}`, to: "2026-11-30" }],
+		]);
+	});
+});
+
 describe("archiving", () => {
 	test("shows like other project changes, and a private one only to its members", async () => {
 		await owner.client.project.archive({ projectId: PUBLIC_PROJECT });

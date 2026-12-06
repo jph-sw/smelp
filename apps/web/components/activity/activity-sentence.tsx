@@ -548,6 +548,12 @@ export function ActivitySentence({
 					deleted the module <Strong>{d.name}</Strong> in {project}
 				</>
 			);
+		case "release.released":
+			return (
+				<>
+					released <Strong>{d.name}</Strong> in {project}
+				</>
+			);
 		case "label.created":
 			return (
 				<>

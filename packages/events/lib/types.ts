@@ -326,6 +326,17 @@ export type DomainEvent =
 			"module.deleted",
 			{ projectId: string; projectName: string; name: string }
 	  >
+	// A release was marked released. The date is its release date then, as
+	// YYYY-MM-DD, or null when it was released without one.
+	| Event<
+			"release.released",
+			{
+				projectId: string;
+				projectName: string;
+				name: string;
+				releaseDate: string | null;
+			}
+	  >
 	| Event<
 			"label.created",
 			{ projectId: string; projectName: string; name: string }

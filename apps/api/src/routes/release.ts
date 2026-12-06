@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { DB, DEFAULTS, type tables } from "@smelp/db";
+import { eventBus } from "@smelp/events";
 import { SQL } from "bun";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
@@ -151,6 +152,28 @@ async function progressOf(releaseId: string): Promise<ReleaseProgress> {
 	};
 }
 
+// Only a change into "released" counts, so editing a released release's date
+// doesn't announce it again.
+async function emitReleased(headers: Headers, old: Release, release: Release) {
+	if (old.status === "released" || release.status !== "released") return;
+	const caller = await requireUser(headers);
+	const project = (
+		await sql`SELECT name, workspaceId FROM project WHERE id = ${release.projectId}`
+	)[0] as Pick<tables["project"], "name" | "workspaceId">;
+	eventBus.emit({
+		type: "release.released",
+		workspaceId: project.workspaceId,
+		actorId: caller.userId,
+		entityId: release.id,
+		payload: {
+			projectId: release.projectId,
+			projectName: project.name,
+			name: release.name,
+			releaseDate: release.releaseDate,
+		},
+	});
+}
+
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 
 export const findReleases = base
@@ -263,7 +286,9 @@ export const updateRelease = base
 			throw error;
 		}
 		if (written.length === 0) throw new ORPCError("NOT_FOUND");
-		return loadRelease(old.id);
+		const release = await loadRelease(old.id);
+		await emitReleased(context.headers, old, release);
+		return release;
 	});
 
 // Marks a release released. The release date becomes the day given, or stays
@@ -341,7 +366,9 @@ export const markReleased = base
 		for (const { issue, changes } of moved) {
 			emitReleaseChanges(issue, caller.userId, changes);
 		}
-		return loadRelease(old.id);
+		const release = await loadRelease(old.id);
+		await emitReleased(context.headers, old, release);
+		return release;
 	});
 
 type OpenItem = Pick<

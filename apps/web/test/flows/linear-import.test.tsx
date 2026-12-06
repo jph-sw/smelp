@@ -46,6 +46,7 @@ const dryRun = {
 			endDate: "2026-01-18",
 		},
 	],
+	releases: [],
 	customFields: [],
 	candidates: [{ id: me.id, displayName: me.displayName, email: me.email }],
 	totals: {
