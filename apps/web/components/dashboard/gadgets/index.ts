@@ -1,5 +1,10 @@
 import type { GadgetTypeName } from "@smelp/api";
+import { activityGadget } from "./activity";
+import { createdCompletedGadget } from "./created-completed";
+import { cycleGadget } from "./cycle";
+import { myWorkGadget } from "./my-work";
 import type { GadgetDefinition } from "./types";
+import { velocityGadget } from "./velocity";
 import { workItemsGadget } from "./work-items";
 
 /**
@@ -11,6 +16,11 @@ export const gadgetDefinitions: {
 	[T in GadgetTypeName]: GadgetDefinition<T>;
 } = {
 	workItems: workItemsGadget,
+	createdCompleted: createdCompletedGadget,
+	cycle: cycleGadget,
+	velocity: velocityGadget,
+	activity: activityGadget,
+	myWork: myWorkGadget,
 };
 
 export const GADGET_TYPES = Object.keys(gadgetDefinitions) as GadgetTypeName[];

@@ -120,8 +120,15 @@ export function averageVelocity(cycles: MeasuredCycle[]) {
 const lastCycles = (count: number) =>
 	count === 1 ? "the last cycle" : `the last ${count} cycles`;
 
-export function VelocityChart({ cycles }: { cycles: MeasuredCycle[] }) {
-	const shown = cycles.slice(-6);
+export function VelocityChart({
+	cycles,
+	limit = 6,
+}: {
+	cycles: MeasuredCycle[];
+	/** How many of the newest cycles get a bar. */
+	limit?: number;
+}) {
+	const shown = cycles.slice(-limit);
 	const average = averageVelocity(cycles);
 	const max = Math.max(
 		...shown.map((cycle) =>

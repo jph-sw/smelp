@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { cycleBurnupQueryOptions } from "#/lib/data/cycle";
 import { formatShortDay } from "#/lib/day";
+import type { orpc } from "#/lib/orpc";
 import { roundPoints } from "#/lib/points";
 
 const HEIGHT = 100;
@@ -53,6 +54,8 @@ function LineKey({
 	);
 }
 
+type Burnup = Awaited<ReturnType<typeof orpc.cycles.burnup>>;
+
 export function CycleBurnup({
 	cycle,
 }: {
@@ -61,6 +64,17 @@ export function CycleBurnup({
 	const { data } = useSuspenseQuery(
 		cycleBurnupQueryOptions({ cycleId: cycle.id }),
 	);
+	return <BurnupChart cycle={cycle} data={data} />;
+}
+
+/** The burn-up drawn from data already loaded, for the cycle page and dashboards. */
+export function BurnupChart({
+	cycle,
+	data,
+}: {
+	cycle: { startDate: string; endDate: string };
+	data: Burnup;
+}) {
 	const last = data.days.at(-1);
 	if (!last) return null;
 

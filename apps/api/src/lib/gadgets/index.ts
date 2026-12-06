@@ -1,5 +1,10 @@
 import type * as v from "valibot";
+import { activityGadget } from "./activity";
+import { createdCompletedGadget } from "./created-completed";
+import { cycleGadget } from "./cycle";
+import { myWorkGadget } from "./my-work";
 import type { AnyGadgetType } from "./types";
+import { velocityGadget } from "./velocity";
 import { workItemsGadget } from "./work-items";
 
 /**
@@ -9,6 +14,11 @@ import { workItemsGadget } from "./work-items";
  */
 export const gadgetTypes = {
 	workItems: workItemsGadget,
+	createdCompleted: createdCompletedGadget,
+	cycle: cycleGadget,
+	velocity: velocityGadget,
+	activity: activityGadget,
+	myWork: myWorkGadget,
 } satisfies Record<string, AnyGadgetType>;
 
 export type GadgetTypeName = keyof typeof gadgetTypes;
