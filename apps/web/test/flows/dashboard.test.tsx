@@ -218,4 +218,145 @@ describe("dashboards", () => {
 		expect(screen.queryByRole("button", { name: "Add gadget" })).toBeNull();
 		expect(screen.getByText(/Shared with the workspace/)).toBeTruthy();
 	});
+
+	test("a member duplicates a shared dashboard and opens the copy as home", async () => {
+		const teamBoard = {
+			id: "d-9",
+			workspaceId: "team",
+			userId: "someone-else",
+			name: "Team board",
+			shared: 1,
+			createdAt: 0,
+			updatedAt: 0,
+			canEdit: false,
+		};
+		const copy = {
+			...teamBoard,
+			id: "d-10",
+			userId: "user-1",
+			name: "Team board (copy)",
+			shared: 0,
+			canEdit: true,
+		};
+		const noHome = {
+			dashboard: null,
+			source: null,
+			overview: false,
+			workspaceDefault: null,
+		};
+		let home: Record<string, unknown> = noHome;
+		api = workspaceApi(
+			{ items: [] },
+			{
+				"dashboards/find": () => [teamBoard, copy],
+				"dashboards/get": (input) => ({
+					...((input as { id: string }).id === copy.id ? copy : teamBoard),
+					gadgets: [],
+				}),
+				"dashboards/duplicate": () => copy,
+				"issues/findMine": () => ({ items: [], next: null }),
+				"issues/findMyDue": () => ({ items: [], next: null }),
+				"dashboards/home": () => home,
+				"dashboards/setHome": (input) => {
+					const choice = (input as { home: unknown }).home;
+					home =
+						choice === "overview"
+							? { ...noHome, overview: true }
+							: typeof choice === "object"
+								? {
+										...noHome,
+										dashboard: { id: copy.id, name: copy.name },
+										source: "personal",
+									}
+								: noHome;
+					return home;
+				},
+			},
+		);
+		const { user, router } = await renderApp("/team/dashboards/d-9");
+		await screen.findByRole("heading", { name: "Team board" });
+		// The sidebar lists what's shared with the workspace.
+		const sharedNav = screen.getByRole("list", { name: "Shared dashboards" });
+		expect(
+			within(sharedNav).getByRole("link", { name: "Team board" }),
+		).toBeTruthy();
+
+		await user.click(
+			screen.getByRole("button", { name: "More for this dashboard" }),
+		);
+		expect(screen.queryByRole("menuitem", { name: /Rename/ })).toBeNull();
+		await user.click(
+			await screen.findByRole("menuitem", { name: /Duplicate/ }),
+		);
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/team/dashboards/d-10"),
+		);
+		expect(api.inputsTo("dashboards/duplicate")).toEqual([{ id: "d-9" }]);
+		await screen.findByRole("heading", { name: "Team board (copy)" });
+		expect(screen.getByText("Private")).toBeTruthy();
+
+		await user.click(
+			screen.getByRole("button", { name: "More for this dashboard" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: /Open as my home/ }),
+		);
+		await screen.findByText(/Your home page/);
+		expect(api.inputsTo("dashboards/setHome")).toEqual([
+			{ workspaceId: "team", home: { dashboardId: "d-10" } },
+		]);
+
+		// The workspace now opens on the copy, with a way back to the overview.
+		await user.click(screen.getByRole("link", { name: "Home" }));
+		await screen.findByRole("heading", { name: "Team board (copy)" });
+		expect(router.state.location.pathname).toBe("/team");
+		await user.click(
+			screen.getByRole("link", { name: "Go to the workspace overview" }),
+		);
+		await screen.findByRole("heading", { name: "Team" });
+		await user.click(
+			screen.getByRole("button", { name: "Make this page my home" }),
+		);
+		await waitFor(() =>
+			expect(api.inputsTo("dashboards/setHome")).toContainEqual({
+				workspaceId: "team",
+				home: "overview",
+			}),
+		);
+	});
+
+	test("the owner shares a private dashboard with the workspace", async () => {
+		const board = {
+			id: "d-3",
+			workspaceId: "team",
+			userId: "user-1",
+			name: "Mine",
+			shared: 0,
+			createdAt: 0,
+			updatedAt: 0,
+			canEdit: true,
+		};
+		api = workspaceApi(
+			{ items: [] },
+			{
+				"dashboards/get": () => ({ ...board, gadgets: [] }),
+				"dashboards/update": (input) => {
+					board.shared = (input as { shared: boolean }).shared ? 1 : 0;
+					return board;
+				},
+			},
+		);
+		const { user } = await renderApp("/team/dashboards/d-3");
+		await screen.findByText("Private");
+		await user.click(
+			screen.getByRole("button", { name: "More for this dashboard" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: /Share with workspace/ }),
+		);
+		await screen.findByText("Shared with the workspace");
+		expect(api.inputsTo("dashboards/update")).toEqual([
+			{ id: "d-3", shared: true },
+		]);
+	});
 });

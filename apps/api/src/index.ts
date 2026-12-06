@@ -100,6 +100,7 @@ export type { AppRouter } from "./router";
 export type {
 	Dashboard,
 	DashboardGadget,
+	DashboardHome,
 	DashboardWithGadgets,
 } from "./routes/dashboard";
 export type { Blocker, SubItemProgress } from "./routes/issues";

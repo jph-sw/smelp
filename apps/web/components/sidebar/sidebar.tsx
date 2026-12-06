@@ -19,6 +19,7 @@ import {
 import { useWorkspaceViewer } from "#/lib/workspace-viewer";
 import { openCreateIssueDialog } from "../issue/create-issue-dialog-store";
 import { Button } from "../ui/button";
+import { NavDashboards } from "./nav-dashboards";
 import { NavProjects } from "./nav-projects";
 import { NavSavedSearches } from "./nav-saved-searches";
 import { NavWorkspaces } from "./nav-workspaces";
@@ -126,34 +127,29 @@ export function AppSidebar({
 									Home
 								</SidebarMenuButton>
 							</SidebarMenuItem>
-							{/* Gadgets search as a member, so outside readers have none. */}
-							{!isPublic && (
-								<SidebarMenuItem>
-									<SidebarMenuButton
-										render={
-											<Link
-												to="/$id/dashboards"
-												params={{ id: workspace.id }}
-											/>
-										}
-										isActive={
-											!!matchRoute({
-												to: "/$id/dashboards",
-												params: { id: workspace.id },
-												fuzzy: true,
-											})
-										}
-									>
-										<HugeiconsIcon icon={DashboardSquare01Icon} />
-										Dashboards
-									</SidebarMenuButton>
-								</SidebarMenuItem>
-							)}
+							<SidebarMenuItem>
+								<SidebarMenuButton
+									render={
+										<Link to="/$id/dashboards" params={{ id: workspace.id }} />
+									}
+									isActive={
+										!!matchRoute({
+											to: "/$id/dashboards",
+											params: { id: workspace.id },
+											fuzzy: true,
+										})
+									}
+								>
+									<HugeiconsIcon icon={DashboardSquare01Icon} />
+									Dashboards
+								</SidebarMenuButton>
+							</SidebarMenuItem>
 						</SidebarMenu>
 					</SidebarGroupContent>
 				</SidebarGroup>
 				<NavWorkspaces workspace={workspace} />
 				<NavSavedSearches workspaceId={workspace.id} />
+				<NavDashboards workspaceId={workspace.id} />
 				<NavProjects
 					workspace={workspace}
 					projects={myProjects}

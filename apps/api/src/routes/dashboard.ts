@@ -1,7 +1,13 @@
 import { ORPCError } from "@orpc/server";
+import { roleHasPermission } from "@smelp/auth";
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
-import { requireUser, requireWorkspacePermission } from "../lib/access";
+import {
+	type Access,
+	requireWorkspacePermission,
+	resolveViewer,
+	type Viewer,
+} from "../lib/access";
 import { Day } from "../lib/day";
 import {
 	GADGET_TYPE_NAMES,
@@ -24,7 +30,8 @@ const MAX_GADGETS = 30;
 const MAX_CONFIG_LENGTH = 10_000;
 
 export type Dashboard = tables["dashboard"] & {
-	/** Whether the viewer may rename, rearrange or delete it: only its owner. */
+	/** Whether the viewer may rename, rearrange or delete it: its owner, or a
+	 *  workspace admin once it's shared. */
 	canEdit: boolean;
 };
 
@@ -79,42 +86,82 @@ function parseConfig(type: GadgetTypeName, config: unknown) {
 	return json;
 }
 
-// The owner sees their dashboard; workspace members see a shared one.
+// Like access.ts: a visitor is asked to sign in whether or not it exists, and
+// someone signed in who can't see it hears that it doesn't exist.
+const hidden = (viewer: Viewer) =>
+	new ORPCError(viewer.kind === "anonymous" ? "UNAUTHORIZED" : "NOT_FOUND");
+
+const managesWorkspace = (access: Access) =>
+	access.kind === "instanceAdmin" ||
+	(access.kind === "member" && roleHasPermission(access.role, "space:update"));
+
+// Its owner edits a dashboard. A shared one belongs to the team too, so the
+// workspace's admins can tidy it up or remove it. Reading from outside the
+// workspace never edits.
+function canEditDashboard(
+	viewer: Viewer,
+	access: Access,
+	dashboard: tables["dashboard"],
+) {
+	if (viewer.kind === "anonymous" || access.kind === "public") return false;
+	return (
+		dashboard.userId === viewer.userId ||
+		(dashboard.shared === 1 && managesWorkspace(access))
+	);
+}
+
+/**
+ * The owner sees their dashboard. A shared one is seen by workspace members,
+ * and on a public workspace by anyone, signed in or not, who reads it from
+ * outside.
+ */
 async function requireVisibleDashboard(headers: Headers, id: string) {
-	const caller = await requireUser(headers);
+	const viewer = await resolveViewer(headers);
 	const dashboard = (await sql`SELECT * FROM dashboard WHERE id = ${id}`)[0] as
 		| tables["dashboard"]
 		| undefined;
-	if (
-		!dashboard ||
-		(dashboard.shared === 0 && dashboard.userId !== caller.userId)
-	) {
-		throw new ORPCError("NOT_FOUND");
+	const isOwner = viewer.kind === "user" && dashboard?.userId === viewer.userId;
+	if (!dashboard || (dashboard.shared === 0 && !isOwner)) {
+		throw hidden(viewer);
 	}
-	const { workspace } = await requireWorkspacePermission(
+	const { access, workspace } = await requireWorkspacePermission(
 		headers,
 		dashboard.workspaceId,
 		"space:read",
+		{ public: true },
 	);
-	return { caller, dashboard, workspace };
+	// Someone who left the workspace no longer sees what they kept private.
+	if (access.kind === "public" && dashboard.shared === 0) {
+		throw hidden(viewer);
+	}
+	return {
+		viewer,
+		access,
+		dashboard,
+		workspace,
+		canEdit: canEditDashboard(viewer, access, dashboard),
+	};
 }
 
-async function requireOwnDashboard(headers: Headers, id: string) {
+async function requireEditableDashboard(headers: Headers, id: string) {
 	const found = await requireVisibleDashboard(headers, id);
-	if (found.dashboard.userId !== found.caller.userId) {
+	const { viewer } = found;
+	if (viewer.kind === "anonymous") throw new ORPCError("UNAUTHORIZED");
+	if (!found.canEdit) {
 		throw new ORPCError("FORBIDDEN", {
-			message: "Only the dashboard's owner can change it.",
+			message:
+				"Only the dashboard's owner, or a workspace admin once it's shared, can change it.",
 		});
 	}
-	return found;
+	return { ...found, caller: { userId: viewer.userId } };
 }
 
-async function requireOwnGadget(headers: Headers, id: string) {
+async function requireEditableGadget(headers: Headers, id: string) {
 	const gadget = (
 		await sql`SELECT * FROM dashboard_gadget WHERE id = ${id}`
 	)[0] as GadgetRow | undefined;
-	if (!gadget) throw new ORPCError("NOT_FOUND");
-	const found = await requireOwnDashboard(headers, gadget.dashboardId);
+	if (!gadget) throw hidden(await resolveViewer(headers));
+	const found = await requireEditableDashboard(headers, gadget.dashboardId);
 	return { ...found, gadget };
 }
 
@@ -130,39 +177,41 @@ const gadgetsOf = async (dashboardId: string) =>
 const touch = (dashboardId: string) =>
 	sql`UPDATE dashboard SET updatedAt = ${Date.now()} WHERE id = ${dashboardId}`;
 
-/** The dashboards the caller sees in a workspace: their own and every shared one. */
+/**
+ * The dashboards the caller sees in a workspace: their own and every shared
+ * one. Someone reading a public workspace from outside sees the shared ones.
+ */
 export const findDashboards = base
 	.input(v.object({ workspaceId: v.string() }))
 	.handler(async ({ input, context }): Promise<Dashboard[]> => {
-		const { caller } = await requireWorkspacePermission(
+		const { viewer, access } = await requireWorkspacePermission(
 			context.headers,
 			input.workspaceId,
 			"space:read",
+			{ public: true },
 		);
+		const userId =
+			viewer.kind === "user" && access.kind !== "public" ? viewer.userId : null;
 		const rows = (await sql`
 			SELECT * FROM dashboard
 			WHERE workspaceId = ${input.workspaceId}
-				AND (shared = 1 OR userId = ${caller.userId})
+				AND (shared = 1 OR userId = ${userId})
 			ORDER BY name COLLATE NOCASE, id
 		`) as tables["dashboard"][];
 		return rows.map((row) => ({
 			...row,
-			canEdit: row.userId === caller.userId,
+			canEdit: canEditDashboard(viewer, access, row),
 		}));
 	});
 
 export const getDashboard = base
 	.input(v.object({ id: NonEmpty }))
 	.handler(async ({ input, context }): Promise<DashboardWithGadgets> => {
-		const { caller, dashboard } = await requireVisibleDashboard(
+		const { dashboard, canEdit } = await requireVisibleDashboard(
 			context.headers,
 			input.id,
 		);
-		return {
-			...dashboard,
-			canEdit: dashboard.userId === caller.userId,
-			gadgets: await gadgetsOf(dashboard.id),
-		};
+		return { ...dashboard, canEdit, gadgets: await gadgetsOf(dashboard.id) };
 	});
 
 export const createDashboard = base
@@ -196,7 +245,10 @@ export const updateDashboard = base
 		}),
 	)
 	.handler(async ({ input, context }): Promise<Dashboard> => {
-		const { dashboard } = await requireOwnDashboard(context.headers, input.id);
+		const { viewer, access, dashboard } = await requireEditableDashboard(
+			context.headers,
+			input.id,
+		);
 		// Sharing puts the dashboard in front of the whole workspace, so it takes
 		// someone who can change the workspace's work, not a guest.
 		if (input.shared === true && dashboard.shared === 0) {
@@ -208,26 +260,263 @@ export const updateDashboard = base
 		}
 		const set = (field: "name" | "shared") =>
 			input[field] === undefined ? 0 : 1;
-		const row = (
-			(await sql`
-				UPDATE dashboard SET
-					name = CASE WHEN ${set("name")} = 1 THEN ${input.name ?? null} ELSE name END,
-					shared = CASE WHEN ${set("shared")} = 1 THEN ${input.shared ? 1 : 0} ELSE shared END,
-					updatedAt = ${Date.now()}
-				WHERE id = ${dashboard.id}
-				RETURNING *
-			`) as tables["dashboard"][]
-		)[0];
+		const row = await sql.begin(async (tx) => {
+			const row = (
+				(await tx`
+					UPDATE dashboard SET
+						name = CASE WHEN ${set("name")} = 1 THEN ${input.name ?? null} ELSE name END,
+						shared = CASE WHEN ${set("shared")} = 1 THEN ${input.shared ? 1 : 0} ELSE shared END,
+						updatedAt = ${Date.now()}
+					WHERE id = ${dashboard.id}
+					RETURNING *
+				`) as tables["dashboard"][]
+			)[0];
+			// A private dashboard can't be everyone's home. Clearing it here means
+			// sharing it again later doesn't quietly bring it back.
+			if (row?.shared === 0) {
+				await tx`
+					UPDATE workspace SET homeDashboardId = NULL
+					WHERE homeDashboardId = ${dashboard.id}
+				`;
+			}
+			return row;
+		});
 		if (!row) throw new ORPCError("NOT_FOUND");
-		return { ...row, canEdit: true };
+		return { ...row, canEdit: canEditDashboard(viewer, access, row) };
 	});
 
 export const deleteDashboard = base
 	.input(v.object({ id: NonEmpty }))
 	.handler(async ({ input, context }) => {
-		const { dashboard } = await requireOwnDashboard(context.headers, input.id);
+		const { dashboard } = await requireEditableDashboard(
+			context.headers,
+			input.id,
+		);
 		await sql`DELETE FROM dashboard WHERE id = ${dashboard.id}`;
 		return { id: dashboard.id };
+	});
+
+const COPY_SUFFIX = " (copy)";
+
+/**
+ * Copies a dashboard the caller sees, gadgets and layout included, into a new
+ * private dashboard of their own, so a member can start from a shared one.
+ */
+export const duplicateDashboard = base
+	.input(v.object({ id: NonEmpty, name: v.optional(Name) }))
+	.handler(async ({ input, context }): Promise<Dashboard> => {
+		const { viewer, access, dashboard } = await requireVisibleDashboard(
+			context.headers,
+			input.id,
+		);
+		// Only members keep dashboards in a workspace.
+		if (viewer.kind === "anonymous") throw new ORPCError("UNAUTHORIZED");
+		if (access.kind === "public") throw new ORPCError("FORBIDDEN");
+		const name =
+			input.name ??
+			`${dashboard.name.slice(0, 60 - COPY_SUFFIX.length)}${COPY_SUFFIX}`;
+		const now = Date.now();
+		const row: tables["dashboard"] = {
+			id: crypto.randomUUID(),
+			workspaceId: dashboard.workspaceId,
+			userId: viewer.userId,
+			name,
+			shared: 0,
+			createdAt: now,
+			updatedAt: now,
+		};
+		await sql.begin(async (tx) => {
+			await tx`INSERT INTO dashboard ${tx(row)}`;
+			const gadgets = (await tx`
+				SELECT * FROM dashboard_gadget WHERE dashboardId = ${dashboard.id}
+			`) as GadgetRow[];
+			// Rows are copied as stored, so a gadget this version can't read still
+			// comes along for a newer version to show.
+			for (const gadget of gadgets) {
+				await tx`INSERT INTO dashboard_gadget ${tx({
+					...gadget,
+					id: crypto.randomUUID(),
+					dashboardId: row.id,
+					createdAt: now,
+					updatedAt: now,
+				})}`;
+			}
+		});
+		return { ...row, canEdit: true };
+	});
+
+type HomeDashboard = Pick<tables["dashboard"], "id" | "name">;
+
+export type DashboardHome = {
+	/** What the workspace's home page opens on for the caller, or null for the
+	 *  regular workspace page. */
+	dashboard: HomeDashboard | null;
+	/** Whether that is the caller's own choice or the workspace's default. */
+	source: "personal" | "workspace" | null;
+	/** The caller chose the regular workspace page over the workspace default. */
+	overview: boolean;
+	/** The workspace's default home, when one is set and still shared. */
+	workspaceDefault: HomeDashboard | null;
+};
+
+// A choice of a dashboard the caller can no longer see (it went private, or
+// the caller lost access) falls through to the workspace default, and a default
+// that isn't shared any more counts as none.
+async function resolveHome(
+	userId: string,
+	workspace: tables["workspace"],
+): Promise<DashboardHome> {
+	const workspaceDefault =
+		workspace.homeDashboardId === null
+			? undefined
+			: ((
+					await sql`
+						SELECT id, name FROM dashboard
+						WHERE id = ${workspace.homeDashboardId} AND shared = 1
+					`
+				)[0] as HomeDashboard | undefined);
+	const choice = (
+		await sql`
+			SELECT dashboard_home.dashboardId, dashboard.name
+			FROM dashboard_home
+			LEFT JOIN dashboard ON dashboard.id = dashboard_home.dashboardId
+				AND dashboard.workspaceId = dashboard_home.workspaceId
+				AND (dashboard.shared = 1 OR dashboard.userId = ${userId})
+			WHERE dashboard_home.workspaceId = ${workspace.id}
+				AND dashboard_home.userId = ${userId}
+		`
+	)[0] as { dashboardId: string | null; name: string | null } | undefined;
+	const base = { workspaceDefault: workspaceDefault ?? null };
+	if (choice?.dashboardId === null) {
+		return { ...base, dashboard: null, source: null, overview: true };
+	}
+	if (choice?.dashboardId && choice.name !== null) {
+		return {
+			...base,
+			dashboard: { id: choice.dashboardId, name: choice.name },
+			source: "personal",
+			overview: false,
+		};
+	}
+	return {
+		...base,
+		dashboard: workspaceDefault ?? null,
+		source: workspaceDefault ? "workspace" : null,
+		overview: false,
+	};
+}
+
+/**
+ * What the workspace home opens on for the caller. Only members have a home
+ * dashboard; anyone reading from outside gets the regular page.
+ */
+export const getHome = base
+	.input(v.object({ workspaceId: NonEmpty }))
+	.handler(async ({ input, context }): Promise<DashboardHome> => {
+		const { viewer, access, workspace } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
+			"space:read",
+			{ public: true },
+		);
+		if (viewer.kind === "anonymous" || access.kind === "public") {
+			return {
+				dashboard: null,
+				source: null,
+				overview: false,
+				workspaceDefault: null,
+			};
+		}
+		return resolveHome(viewer.userId, workspace);
+	});
+
+/**
+ * The caller's own home in a workspace: a dashboard they see, "overview" for
+ * the regular workspace page, or "default" to follow the workspace's default.
+ */
+export const setHome = base
+	.input(
+		v.object({
+			workspaceId: NonEmpty,
+			home: v.union([
+				v.picklist(["default", "overview"]),
+				v.object({ dashboardId: NonEmpty }),
+			]),
+		}),
+	)
+	.handler(async ({ input, context }): Promise<DashboardHome> => {
+		const { caller, workspace } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
+			"space:read",
+		);
+		const { home } = input;
+		if (home === "default") {
+			await sql`
+				DELETE FROM dashboard_home
+				WHERE workspaceId = ${workspace.id} AND userId = ${caller.userId}
+			`;
+			return resolveHome(caller.userId, workspace);
+		}
+		let dashboardId: string | null = null;
+		if (home !== "overview") {
+			const { dashboard } = await requireVisibleDashboard(
+				context.headers,
+				home.dashboardId,
+			);
+			if (dashboard.workspaceId !== workspace.id) {
+				throw new ORPCError("NOT_FOUND");
+			}
+			dashboardId = dashboard.id;
+		}
+		const row: tables["dashboard_home"] = {
+			workspaceId: workspace.id,
+			userId: caller.userId,
+			dashboardId,
+			updatedAt: Date.now(),
+		};
+		await sql`
+			INSERT INTO dashboard_home ${sql(row)}
+			ON CONFLICT (workspaceId, userId) DO UPDATE SET
+				dashboardId = excluded.dashboardId,
+				updatedAt = excluded.updatedAt
+		`;
+		return resolveHome(caller.userId, workspace);
+	});
+
+/**
+ * The home of members who haven't chosen their own, set by a workspace admin:
+ * a shared dashboard of the workspace, or null for the regular page.
+ */
+export const setWorkspaceHome = base
+	.input(v.object({ workspaceId: NonEmpty, dashboardId: v.nullable(NonEmpty) }))
+	.handler(async ({ input, context }) => {
+		const { workspace } = await requireWorkspacePermission(
+			context.headers,
+			input.workspaceId,
+			"space:update",
+		);
+		if (input.dashboardId !== null) {
+			const dashboard = (
+				await sql`
+					SELECT id FROM dashboard
+					WHERE id = ${input.dashboardId}
+						AND workspaceId = ${workspace.id}
+						AND shared = 1
+				`
+			)[0];
+			if (!dashboard) {
+				throw new ORPCError("BAD_REQUEST", {
+					message:
+						"Only a dashboard shared with the workspace can be its home.",
+				});
+			}
+		}
+		await sql`
+			UPDATE workspace SET homeDashboardId = ${input.dashboardId}
+			WHERE id = ${workspace.id}
+		`;
+		return { homeDashboardId: input.dashboardId };
 	});
 
 /** Adds a gadget at the end of the dashboard, in its type's default size. */
@@ -241,7 +530,7 @@ export const addGadget = base
 		}),
 	)
 	.handler(async ({ input, context }): Promise<DashboardGadget> => {
-		const { dashboard } = await requireOwnDashboard(
+		const { dashboard } = await requireEditableDashboard(
 			context.headers,
 			input.dashboardId,
 		);
@@ -287,7 +576,7 @@ export const updateGadget = base
 		}),
 	)
 	.handler(async ({ input, context }): Promise<DashboardGadget> => {
-		const { gadget } = await requireOwnGadget(context.headers, input.id);
+		const { gadget } = await requireEditableGadget(context.headers, input.id);
 		let config: string | null = null;
 		if (input.config !== undefined) {
 			if (!isGadgetTypeName(gadget.type)) {
@@ -315,7 +604,7 @@ export const updateGadget = base
 export const removeGadget = base
 	.input(v.object({ id: NonEmpty }))
 	.handler(async ({ input, context }) => {
-		const { gadget } = await requireOwnGadget(context.headers, input.id);
+		const { gadget } = await requireEditableGadget(context.headers, input.id);
 		await sql`DELETE FROM dashboard_gadget WHERE id = ${gadget.id}`;
 		await touch(gadget.dashboardId);
 		return { id: gadget.id };
@@ -337,7 +626,7 @@ export const arrangeGadgets = base
 		}),
 	)
 	.handler(async ({ input, context }): Promise<DashboardGadget[]> => {
-		const { dashboard } = await requireOwnDashboard(
+		const { dashboard } = await requireEditableDashboard(
 			context.headers,
 			input.dashboardId,
 		);
@@ -384,7 +673,7 @@ export const runGadget = base
 			await sql`SELECT * FROM dashboard_gadget WHERE id = ${input.id}`
 		)[0] as GadgetRow | undefined;
 		if (!row) throw new ORPCError("NOT_FOUND");
-		const { caller, workspace } = await requireVisibleDashboard(
+		const { viewer, access, workspace } = await requireVisibleDashboard(
 			context.headers,
 			row.dashboardId,
 		);
@@ -395,7 +684,12 @@ export const runGadget = base
 			});
 		}
 		const gadgetContext = {
-			userId: caller.userId,
+			// Someone reading from outside the workspace reads as a visitor, so
+			// gadgets show them public projects only, even when they're signed in.
+			userId:
+				viewer.kind === "user" && access.kind !== "public"
+					? viewer.userId
+					: null,
 			workspace,
 			today: input.today ?? new Date().toISOString().slice(0, 10),
 		};

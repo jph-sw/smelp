@@ -1,8 +1,13 @@
 import type { GadgetTypeName } from "@smelp/api";
+import { activityGadget } from "./activity";
 import { breakdownGadget } from "./breakdown";
 import { countGadget } from "./count";
+import { createdCompletedGadget } from "./created-completed";
+import { cycleGadget } from "./cycle";
+import { myWorkGadget } from "./my-work";
 import { twoWayTableGadget } from "./two-way-table";
 import type { GadgetDefinition } from "./types";
+import { velocityGadget } from "./velocity";
 import { workItemsGadget } from "./work-items";
 
 /**
@@ -14,6 +19,11 @@ export const gadgetDefinitions: {
 	[T in GadgetTypeName]: GadgetDefinition<T>;
 } = {
 	workItems: workItemsGadget,
+	createdCompleted: createdCompletedGadget,
+	cycle: cycleGadget,
+	velocity: velocityGadget,
+	activity: activityGadget,
+	myWork: myWorkGadget,
 	count: countGadget,
 	breakdown: breakdownGadget,
 	twoWayTable: twoWayTableGadget,

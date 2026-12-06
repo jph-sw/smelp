@@ -107,7 +107,7 @@ function Count({ n }: { n: number }) {
 	return <span className="text-muted-foreground tabular-nums">{n}</span>;
 }
 
-function IssuesByProject({
+export function IssuesByProject({
 	workspaceId,
 	issues,
 	empty,

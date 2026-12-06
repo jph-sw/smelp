@@ -14,6 +14,7 @@ import {
 import { fieldConditions, fieldMatchError } from "../lib/custom-field-search";
 import { customFieldValuesOfIssues } from "../lib/custom-field-values";
 import { Day } from "../lib/day";
+import { isInstancePublic } from "../lib/instance";
 import { movedIssueIds } from "../lib/issue-redirect";
 import { releaseIdsByIssue } from "../lib/issue-releases";
 import { labelIdsByIssue } from "../lib/labels";
@@ -214,7 +215,39 @@ const isWatching = (userId: string) => sql`EXISTS (
 	WHERE issue_watcher.issueId = issue.id AND issue_watcher.userId = ${userId}
 )`;
 
-const MY_ISSUE_LISTS = ["assigned", "created", "watching"] as const;
+export const MY_ISSUE_LISTS = ["assigned", "created", "watching"] as const;
+
+/** A page of the user's open items on one My work list, newest first. */
+export async function findMyIssuePage(
+	userId: string,
+	workspaceId: string,
+	list: (typeof MY_ISSUE_LISTS)[number],
+	options: { after?: v.InferOutput<typeof UpdatedCursor>; limit?: number } = {},
+) {
+	const limit = options.limit ?? MY_ISSUES_PAGE_SIZE;
+	const whose = {
+		assigned: sql`issue.assignee = ${userId}`,
+		created: sql`issue.createdBy = ${userId}`,
+		// Filing or being assigned an item watches it, so those two lists would
+		// swamp this one. It keeps to items someone else filed and owns.
+		watching: sql`${isWatching(userId)}
+			AND issue.assignee IS NOT ${userId}
+			AND issue.createdBy IS NOT ${userId}`,
+	}[list];
+	// Newest first, so the rest of the list sorts below the cursor.
+	const afterCursor = options.after
+		? sql`AND (issue.updatedAt, issue.id) < (${options.after.updatedAt}, ${options.after.id})`
+		: sql``;
+	const rows = (await myOpenIssues(
+		workspaceId,
+		userId,
+		whose,
+		sql`${afterCursor}
+		ORDER BY issue.updatedAt DESC, issue.id DESC
+		LIMIT ${limit + 1}`,
+	)) as MyIssue[];
+	return toPage(rows, limit, ({ updatedAt, id }) => ({ updatedAt, id }));
+}
 
 export const findMyIssues = base
 	.input(
@@ -230,32 +263,9 @@ export const findMyIssues = base
 			input.workspaceId,
 			"space:read",
 		);
-
-		const whose = {
-			assigned: sql`issue.assignee = ${caller.userId}`,
-			created: sql`issue.createdBy = ${caller.userId}`,
-			// Filing or being assigned an item watches it, so those two lists would
-			// swamp this one. It keeps to items someone else filed and owns.
-			watching: sql`${isWatching(caller.userId)}
-				AND issue.assignee IS NOT ${caller.userId}
-				AND issue.createdBy IS NOT ${caller.userId}`,
-		}[input.list];
-		// Newest first, so the rest of the list sorts below the cursor.
-		const afterCursor = input.after
-			? sql`AND (issue.updatedAt, issue.id) < (${input.after.updatedAt}, ${input.after.id})`
-			: sql``;
-		const rows = (await myOpenIssues(
-			input.workspaceId,
-			caller.userId,
-			whose,
-			sql`${afterCursor}
-			ORDER BY issue.updatedAt DESC, issue.id DESC
-			LIMIT ${MY_ISSUES_PAGE_SIZE + 1}`,
-		)) as MyIssue[];
-		return toPage(rows, MY_ISSUES_PAGE_SIZE, ({ updatedAt, id }) => ({
-			updatedAt,
-			id,
-		}));
+		return findMyIssuePage(caller.userId, input.workspaceId, input.list, {
+			after: input.after,
+		});
 	});
 
 const DueCursor = v.object({ dueDate: v.string(), id: v.string() });
@@ -335,8 +345,22 @@ export type SearchResult = Pick<
 // Members of a project, in any role, find its issues. Being in the workspace alone
 // isn't enough. Instance admins also find public projects' issues, but never a
 // private project's unless they're in it: searching shouldn't reach past that.
+// With no userId, the reader is outside the workspace: they find only public
+// projects' issues, and only while the workspace and the instance are public.
 // Returned in an object: a bare query is a thenable, so awaiting it would run it.
-async function readableProject(workspaceId: string, userId: string) {
+async function readableProject(workspaceId: string, userId: string | null) {
+	if (userId === null) {
+		const instancePublic = (await isInstancePublic()) ? 1 : 0;
+		return {
+			readable: sql`project.workspaceId = ${workspaceId}
+			AND project.access = 'public'
+			AND ${instancePublic} = 1
+			AND EXISTS (
+				SELECT 1 FROM workspace
+				WHERE workspace.id = project.workspaceId AND workspace.public = 1
+			)`,
+		};
+	}
 	const isInstanceAdmin = (await auth.isInstanceAdmin(userId)) ? 1 : 0;
 	return {
 		readable: sql`project.workspaceId = ${workspaceId}
@@ -603,7 +627,8 @@ const membersNamed = (workspaceSpaceId: string, name: string) => sql`
 
 type FilterContext = {
 	workspaceSpaceId: string;
-	userId: string;
+	// null for a reader outside the workspace, whom "me" never matches.
+	userId: string | null;
 	today: string;
 };
 
@@ -986,7 +1011,7 @@ export type IssueSearchInput = {
  * letters of text), which finds nothing.
  */
 export async function prepareIssueSearch(
-	userId: string,
+	userId: string | null,
 	workspace: tables["workspace"],
 	input: IssueSearchInput,
 ) {
@@ -1072,10 +1097,12 @@ export async function prepareIssueSearch(
 
 /**
  * searchIssues for a person who has already been let into the workspace, so a
- * job with no request, like a saved search's email, searches as them.
+ * job with no request, like a saved search's email, searches as them. A null
+ * userId searches as a reader from outside, such as a signed-out visitor on a
+ * shared dashboard: only the public projects of a public workspace.
  */
 export async function runIssueSearch(
-	userId: string,
+	userId: string | null,
 	workspace: tables["workspace"],
 	input: IssueSearchInput & { order?: "updated" | "rank" },
 ) {

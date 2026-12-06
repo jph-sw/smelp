@@ -320,6 +320,194 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 	};
 }
 
+type FeedCursor = v.InferOutput<typeof Cursor>;
+
+/**
+ * A page of the workspace's activity that the user may see, newest first, or
+ * null for a guest: the feed is for the people doing the work.
+ */
+export async function workspaceFeed(
+	userId: string,
+	workspace: tables["workspace"],
+	options: { before?: FeedCursor; projectIds?: string[]; limit?: number } = {},
+): Promise<{ events: FeedEvent[]; next: FeedCursor | null } | null> {
+	const limit = options.limit ?? PAGE_SIZE;
+	const isInstanceAdmin = await auth.isInstanceAdmin(userId);
+	const membership = (
+		await sql`SELECT role FROM auth_space_member WHERE spaceId = ${workspace.spaceId} AND userId = ${userId}`
+	)[0] as Pick<tables["auth_space_member"], "role"> | undefined;
+	const role = membership?.role ?? null;
+	// Guests don't get the feed: it's for the people doing the work.
+	if (!isInstanceAdmin && role !== "member" && role !== "admin") {
+		return null;
+	}
+	const canSeeInviteEmails = isInstanceAdmin || role === "admin";
+
+	// A row value lets SQLite seek activity_logs_feed to the cursor. An OR of
+	// the two comparisons, or an "IS NULL OR" for the first page, makes it read
+	// the workspace's whole history.
+	const afterCursor = options.before
+		? sql`AND (a.createdAt, a.rowid) < (${options.before.createdAt}, ${options.before.seq})`
+		: sql``;
+	// Only events of these projects, when asked. Workspace events have none.
+	const ofProjects = options.projectIds
+		? options.projectIds.length === 0
+			? sql`AND 0`
+			: sql`AND p.id IN ${sql(options.projectIds)}`
+		: sql``;
+
+	// kind says whose rules apply: "project" events follow access to their
+	// project, "members" events are for the workspace's members and admins.
+	// projectKey finds the project. New events carry its id; older ones get it
+	// from the issue, or from the issue id, which is "<projectId>-<n>".
+	const rows = (await sql`
+		SELECT ev.*, p.name AS projectName
+		FROM (
+			SELECT
+				a.rowid AS seq, a.id, a.entityType, a.entityId, a.action, a.actorId,
+				a.field, a.oldValue, a.newValue, a.metadata, a.createdAt,
+				COALESCE(
+					actor.displayName,
+					json_extract(a.metadata, '$.githubLogin')
+				) AS actorName,
+				actor.image AS actorImage,
+				COALESCE(i.title, ci.title) AS issueTitle,
+				(
+					(i.id IS NOT NULL AND i.deletedAt IS NULL)
+					OR (ci.id IS NOT NULL AND ci.deletedAt IS NULL)
+				) AS issueExists,
+				oldState.name AS oldStateName,
+				newState.name AS newStateName,
+				oldUser.displayName AS oldUserName,
+				newUser.displayName AS newUserName,
+				COALESCE(json_extract(a.metadata, '$.userId'), m.userId) AS memberUserId,
+				memberUser.displayName AS memberUserName,
+				CASE WHEN a.action IN ('issue.relation_added', 'issue.relation_removed')
+					AND EXISTS (
+						SELECT 1 FROM issue ri
+						JOIN project rp ON rp.id = ri.projectId
+						JOIN auth_space_member rm ON rm.spaceId = rp.spaceId
+						WHERE ri.id = json_extract(a.metadata, '$.relatedId')
+							AND ri.deletedAt IS NULL
+							AND rm.userId = ${userId}
+					)
+					THEN json_extract(a.metadata, '$.relatedId')
+				END AS relatedVisibleId,
+				CASE
+					WHEN a.entityType = 'auth' THEN 'hidden'
+					-- Reports are visitors' words; the triage queue is where they're read.
+					WHEN a.entityType = 'intake_report' THEN 'hidden'
+					WHEN json_extract(a.metadata, '$.projectId') IS NOT NULL
+						OR a.entityType IN ('project', 'issue', 'comment', 'state')
+						OR (m.spaceId IS NOT NULL AND m.spaceId <> ${workspace.spaceId})
+						THEN 'project'
+					WHEN a.action IN (
+						'workspace.created',
+						'workspace.member_invited',
+						'workspace.member_role_changed'
+					) THEN 'members'
+					-- Older join and leave events were also used for projects. One
+					-- whose membership is gone can't be told apart, so it stays hidden.
+					WHEN a.action IN ('workspace.member_joined', 'workspace.member_removed')
+						AND (
+							json_type(a.metadata, '$.userName') IS NOT NULL
+							OR m.spaceId = ${workspace.spaceId}
+						)
+						THEN 'members'
+					ELSE 'unknown'
+				END AS kind,
+				CASE
+					WHEN json_extract(a.metadata, '$.projectId') IS NOT NULL
+						THEN json_extract(a.metadata, '$.projectId')
+					WHEN a.entityType = 'project' THEN a.entityId
+					WHEN a.entityType = 'issue' THEN COALESCE(
+						i.projectId,
+						substr(a.entityId, 1, length(rtrim(a.entityId, '0123456789')) - 1)
+					)
+					WHEN a.entityType = 'comment' THEN COALESCE(
+						ci.projectId,
+						substr(
+							json_extract(a.metadata, '$.issueId'),
+							1,
+							length(rtrim(json_extract(a.metadata, '$.issueId'), '0123456789')) - 1
+						)
+					)
+					WHEN m.spaceId IS NOT NULL AND m.spaceId <> ${workspace.spaceId}
+						THEN (SELECT id FROM project WHERE spaceId = m.spaceId)
+				END AS projectKey
+			FROM activity_logs a
+			LEFT JOIN auth_user actor ON actor.id = a.actorId
+			LEFT JOIN issue i ON a.entityType = 'issue' AND i.id = a.entityId
+			LEFT JOIN issue ci ON a.entityType = 'comment'
+				AND ci.id = json_extract(a.metadata, '$.issueId')
+			LEFT JOIN state oldState
+				ON a.action = 'status_changed' AND oldState.id = a.oldValue
+			LEFT JOIN state newState
+				ON a.action = 'status_changed' AND newState.id = a.newValue
+			LEFT JOIN auth_user oldUser
+				ON a.action = 'assigned' AND oldUser.id = a.oldValue
+			LEFT JOIN auth_user newUser
+				ON a.action = 'assigned' AND newUser.id = a.newValue
+			LEFT JOIN auth_space_member m ON a.entityType = 'workspace'
+				AND a.action IN (
+					'workspace.member_joined',
+					'workspace.member_removed',
+					'workspace.member_role_changed'
+				)
+				AND m.id = a.entityId
+			LEFT JOIN auth_user memberUser
+				ON memberUser.id = COALESCE(json_extract(a.metadata, '$.userId'), m.userId)
+			WHERE a.workspaceId = ${workspace.id}
+				${afterCursor}
+		) ev
+		-- A project id can be used again after a delete, so a project only owns
+		-- the events from after it was created.
+		LEFT JOIN project p ON p.id = ev.projectKey
+			AND p.workspaceId = ${workspace.id}
+			AND p.createdAt <= ev.createdAt
+		WHERE ev.kind <> 'hidden' ${ofProjects} AND (
+			${isInstanceAdmin ? 1 : 0} = 1
+			OR ev.kind = 'members'
+			OR (ev.kind = 'project' AND p.id IS NOT NULL AND (
+				EXISTS (
+					SELECT 1 FROM auth_space_member pm
+					WHERE pm.spaceId = p.spaceId AND pm.userId = ${userId}
+				)
+				-- Everyone in the workspace sees public projects in the list.
+				OR (
+					ev.action IN (
+						'project.created',
+						'project.updated',
+						'project.archived',
+						'project.unarchived'
+					)
+					AND p.access = 'public'
+				)
+			))
+			-- A deleted project can't be checked, so its event says who could see it.
+			OR (ev.action = 'project.deleted' AND p.id IS NULL AND (
+				json_extract(ev.metadata, '$.access') = 'public'
+				OR EXISTS (
+					SELECT 1 FROM json_each(ev.metadata, '$.memberIds')
+					WHERE json_each.value = ${userId}
+				)
+			))
+		)
+		ORDER BY ev.createdAt DESC, ev.seq DESC
+		LIMIT ${limit + 1}
+	`) as FeedRow[];
+
+	const page = rows.slice(0, limit);
+	const last = page.at(-1);
+	return {
+		events: page.map((row) => toFeedEvent(row, canSeeInviteEmails)),
+		next:
+			rows.length > limit && last
+				? { createdAt: last.createdAt, seq: last.seq }
+				: null,
+	};
+}
+
 export const findWorkspaceActivity = base
 	.input(v.object({ workspaceId: v.string(), before: v.optional(Cursor) }))
 	.handler(async ({ input, context }) => {
@@ -328,173 +516,9 @@ export const findWorkspaceActivity = base
 			input.workspaceId,
 			"space:read",
 		);
-		const userId = caller.userId;
-		const isInstanceAdmin = await auth.isInstanceAdmin(userId);
-		const membership = (
-			await sql`SELECT role FROM auth_space_member WHERE spaceId = ${workspace.spaceId} AND userId = ${userId}`
-		)[0] as Pick<tables["auth_space_member"], "role"> | undefined;
-		const role = membership?.role ?? null;
-		// Guests don't get the feed: it's for the people doing the work.
-		if (!isInstanceAdmin && role !== "member" && role !== "admin") {
-			throw new ORPCError("FORBIDDEN");
-		}
-		const canSeeInviteEmails = isInstanceAdmin || role === "admin";
-
-		// A row value lets SQLite seek activity_logs_feed to the cursor. An OR of
-		// the two comparisons, or an "IS NULL OR" for the first page, makes it read
-		// the workspace's whole history.
-		const afterCursor = input.before
-			? sql`AND (a.createdAt, a.rowid) < (${input.before.createdAt}, ${input.before.seq})`
-			: sql``;
-
-		// kind says whose rules apply: "project" events follow access to their
-		// project, "members" events are for the workspace's members and admins.
-		// projectKey finds the project. New events carry its id; older ones get it
-		// from the issue, or from the issue id, which is "<projectId>-<n>".
-		const rows = (await sql`
-			SELECT ev.*, p.name AS projectName
-			FROM (
-				SELECT
-					a.rowid AS seq, a.id, a.entityType, a.entityId, a.action, a.actorId,
-					a.field, a.oldValue, a.newValue, a.metadata, a.createdAt,
-					COALESCE(
-						actor.displayName,
-						json_extract(a.metadata, '$.githubLogin')
-					) AS actorName,
-					actor.image AS actorImage,
-					COALESCE(i.title, ci.title) AS issueTitle,
-					(
-						(i.id IS NOT NULL AND i.deletedAt IS NULL)
-						OR (ci.id IS NOT NULL AND ci.deletedAt IS NULL)
-					) AS issueExists,
-					oldState.name AS oldStateName,
-					newState.name AS newStateName,
-					oldUser.displayName AS oldUserName,
-					newUser.displayName AS newUserName,
-					COALESCE(json_extract(a.metadata, '$.userId'), m.userId) AS memberUserId,
-					memberUser.displayName AS memberUserName,
-					CASE WHEN a.action IN ('issue.relation_added', 'issue.relation_removed')
-						AND EXISTS (
-							SELECT 1 FROM issue ri
-							JOIN project rp ON rp.id = ri.projectId
-							JOIN auth_space_member rm ON rm.spaceId = rp.spaceId
-							WHERE ri.id = json_extract(a.metadata, '$.relatedId')
-								AND ri.deletedAt IS NULL
-								AND rm.userId = ${userId}
-						)
-						THEN json_extract(a.metadata, '$.relatedId')
-					END AS relatedVisibleId,
-					CASE
-						WHEN a.entityType = 'auth' THEN 'hidden'
-						-- Reports are visitors' words; the triage queue is where they're read.
-						WHEN a.entityType = 'intake_report' THEN 'hidden'
-						WHEN json_extract(a.metadata, '$.projectId') IS NOT NULL
-							OR a.entityType IN ('project', 'issue', 'comment', 'state')
-							OR (m.spaceId IS NOT NULL AND m.spaceId <> ${workspace.spaceId})
-							THEN 'project'
-						WHEN a.action IN (
-							'workspace.created',
-							'workspace.member_invited',
-							'workspace.member_role_changed'
-						) THEN 'members'
-						-- Older join and leave events were also used for projects. One
-						-- whose membership is gone can't be told apart, so it stays hidden.
-						WHEN a.action IN ('workspace.member_joined', 'workspace.member_removed')
-							AND (
-								json_type(a.metadata, '$.userName') IS NOT NULL
-								OR m.spaceId = ${workspace.spaceId}
-							)
-							THEN 'members'
-						ELSE 'unknown'
-					END AS kind,
-					CASE
-						WHEN json_extract(a.metadata, '$.projectId') IS NOT NULL
-							THEN json_extract(a.metadata, '$.projectId')
-						WHEN a.entityType = 'project' THEN a.entityId
-						WHEN a.entityType = 'issue' THEN COALESCE(
-							i.projectId,
-							substr(a.entityId, 1, length(rtrim(a.entityId, '0123456789')) - 1)
-						)
-						WHEN a.entityType = 'comment' THEN COALESCE(
-							ci.projectId,
-							substr(
-								json_extract(a.metadata, '$.issueId'),
-								1,
-								length(rtrim(json_extract(a.metadata, '$.issueId'), '0123456789')) - 1
-							)
-						)
-						WHEN m.spaceId IS NOT NULL AND m.spaceId <> ${workspace.spaceId}
-							THEN (SELECT id FROM project WHERE spaceId = m.spaceId)
-					END AS projectKey
-				FROM activity_logs a
-				LEFT JOIN auth_user actor ON actor.id = a.actorId
-				LEFT JOIN issue i ON a.entityType = 'issue' AND i.id = a.entityId
-				LEFT JOIN issue ci ON a.entityType = 'comment'
-					AND ci.id = json_extract(a.metadata, '$.issueId')
-				LEFT JOIN state oldState
-					ON a.action = 'status_changed' AND oldState.id = a.oldValue
-				LEFT JOIN state newState
-					ON a.action = 'status_changed' AND newState.id = a.newValue
-				LEFT JOIN auth_user oldUser
-					ON a.action = 'assigned' AND oldUser.id = a.oldValue
-				LEFT JOIN auth_user newUser
-					ON a.action = 'assigned' AND newUser.id = a.newValue
-				LEFT JOIN auth_space_member m ON a.entityType = 'workspace'
-					AND a.action IN (
-						'workspace.member_joined',
-						'workspace.member_removed',
-						'workspace.member_role_changed'
-					)
-					AND m.id = a.entityId
-				LEFT JOIN auth_user memberUser
-					ON memberUser.id = COALESCE(json_extract(a.metadata, '$.userId'), m.userId)
-				WHERE a.workspaceId = ${workspace.id}
-					${afterCursor}
-			) ev
-			-- A project id can be used again after a delete, so a project only owns
-			-- the events from after it was created.
-			LEFT JOIN project p ON p.id = ev.projectKey
-				AND p.workspaceId = ${workspace.id}
-				AND p.createdAt <= ev.createdAt
-			WHERE ev.kind <> 'hidden' AND (
-				${isInstanceAdmin ? 1 : 0} = 1
-				OR ev.kind = 'members'
-				OR (ev.kind = 'project' AND p.id IS NOT NULL AND (
-					EXISTS (
-						SELECT 1 FROM auth_space_member pm
-						WHERE pm.spaceId = p.spaceId AND pm.userId = ${userId}
-					)
-					-- Everyone in the workspace sees public projects in the list.
-					OR (
-						ev.action IN (
-							'project.created',
-							'project.updated',
-							'project.archived',
-							'project.unarchived'
-						)
-						AND p.access = 'public'
-					)
-				))
-				-- A deleted project can't be checked, so its event says who could see it.
-				OR (ev.action = 'project.deleted' AND p.id IS NULL AND (
-					json_extract(ev.metadata, '$.access') = 'public'
-					OR EXISTS (
-						SELECT 1 FROM json_each(ev.metadata, '$.memberIds')
-						WHERE json_each.value = ${userId}
-					)
-				))
-			)
-			ORDER BY ev.createdAt DESC, ev.seq DESC
-			LIMIT ${PAGE_SIZE + 1}
-		`) as FeedRow[];
-
-		const page = rows.slice(0, PAGE_SIZE);
-		const last = page.at(-1);
-		return {
-			events: page.map((row) => toFeedEvent(row, canSeeInviteEmails)),
-			next:
-				rows.length > PAGE_SIZE && last
-					? { createdAt: last.createdAt, seq: last.seq }
-					: null,
-		};
+		const feed = await workspaceFeed(caller.userId, workspace, {
+			before: input.before,
+		});
+		if (!feed) throw new ORPCError("FORBIDDEN");
+		return feed;
 	});

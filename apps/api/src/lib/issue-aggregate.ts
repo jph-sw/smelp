@@ -183,7 +183,7 @@ type Row = Record<string, string | number | null>;
  * An unknown name in the query throws BAD_REQUEST, as the search does.
  */
 export async function countIssues(
-	userId: string,
+	userId: string | null,
 	workspace: Parameters<typeof prepareIssueSearch>[1],
 	input: IssueSearchInput & {
 		groupBy?: GroupField[];
