@@ -228,6 +228,8 @@ import { findProjects } from "./routes/projects";
 import {
 	createRelease,
 	deleteRelease,
+	findRelease,
+	findReleaseNotes,
 	findReleases,
 	markReleased,
 	reorderReleases,
@@ -486,6 +488,8 @@ export const router = {
 	},
 	releases: {
 		find: findReleases,
+		get: findRelease,
+		notes: findReleaseNotes,
 		create: createRelease,
 		update: updateRelease,
 		reorder: reorderReleases,
