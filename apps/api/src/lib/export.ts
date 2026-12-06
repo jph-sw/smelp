@@ -3,6 +3,13 @@ import { DB, type tables } from "@smelp/db";
 import { requireProjectPermission } from "./access";
 import { appUrl } from "./app-url";
 import { csvRow, inertCsvText } from "./csv";
+import {
+	customFieldsOfProject,
+	type ParsedCustomField,
+	type ReadableCustomFields,
+	type ReadableCustomFieldValue,
+	readableCustomFieldsOfIssues,
+} from "./custom-field-values";
 import { markdownZipStream } from "./export-markdown";
 import { readBody } from "./read-body";
 
@@ -58,6 +65,8 @@ export type ExportedItem = {
 	createdBy: string | null;
 	url: string;
 	description: string;
+	/** Every custom field of the project by name, null where the item has no value. */
+	fields: ReadableCustomFields;
 };
 
 const CSV_COLUMNS = [
@@ -81,7 +90,28 @@ const CSV_COLUMNS = [
 	"Description",
 ];
 
-function csvLine(item: ExportedItem) {
+// A field named like a built-in column gets a prefix, so every header is told apart.
+function csvColumns(fields: ParsedCustomField[]) {
+	const taken = new Set(CSV_COLUMNS.map((column) => column.toLowerCase()));
+	return [
+		...CSV_COLUMNS,
+		...fields.map((field) =>
+			inertCsvText(
+				taken.has(field.name.toLowerCase())
+					? `Field: ${field.name}`
+					: field.name,
+			),
+		),
+	];
+}
+
+function csvFieldValue(value: ReadableCustomFieldValue | null) {
+	if (value === null || typeof value === "number") return value;
+	if (typeof value === "boolean") return value ? "Yes" : "No";
+	return inertCsvText(Array.isArray(value) ? value.join("; ") : value);
+}
+
+function csvLine(item: ExportedItem, fields: ParsedCustomField[]) {
 	const text = (value: string | null) =>
 		value === null ? null : inertCsvText(value);
 	return csvRow([
@@ -103,6 +133,7 @@ function csvLine(item: ExportedItem) {
 		text(item.createdBy),
 		item.url,
 		text(item.description),
+		...fields.map((field) => csvFieldValue(item.fields[field.name] ?? null)),
 	]);
 }
 
@@ -148,7 +179,7 @@ export async function pageOf(projectId: string, after: Row | undefined) {
 
 export const toItem =
 	(baseUrl: string, workspaceId: string) =>
-	(row: Row): ExportedItem => ({
+	(row: Row, fields: ReadableCustomFields): ExportedItem => ({
 		key: row.id,
 		title: row.title,
 		type: row.type,
@@ -167,7 +198,21 @@ export const toItem =
 		createdBy: row.createdByName,
 		url: `${baseUrl}/${encodeURIComponent(workspaceId)}/browse/${encodeURIComponent(row.id)}`,
 		description: row.description,
+		fields,
 	});
+
+/** A page of rows as items, with their custom field values read as words. */
+export async function itemsOf(
+	rows: Row[],
+	fields: ParsedCustomField[],
+	item: ReturnType<typeof toItem>,
+) {
+	const read = await readableCustomFieldsOfIssues(
+		fields,
+		rows.map((row) => row.id),
+	);
+	return rows.map((row) => item(row, read(row.id)));
+}
 
 /** Like exportStream's rows, as pages of items for the Markdown bundle. */
 async function* itemPages(
@@ -176,10 +221,15 @@ async function* itemPages(
 	keys: Set<string> | null,
 ) {
 	const item = toItem(baseUrl, project.workspaceId);
+	const fields = await customFieldsOfProject(project.id);
 	let rows: Row[] = [];
 	do {
 		rows = await pageOf(project.id, rows.at(-1));
-		yield rows.filter((row) => !keys || keys.has(row.id)).map(item);
+		yield await itemsOf(
+			rows.filter((row) => !keys || keys.has(row.id)),
+			fields,
+			item,
+		);
 	} while (rows.length === PAGE_SIZE);
 }
 
@@ -192,6 +242,7 @@ function exportStream(
 ) {
 	const encoder = new TextEncoder();
 	const item = toItem(baseUrl, project.workspaceId);
+	let fields: ParsedCustomField[] = [];
 	let last: Row | undefined;
 	let started = false;
 	let written = 0;
@@ -200,17 +251,22 @@ function exportStream(
 			let text = "";
 			if (!started) {
 				started = true;
+				fields = await customFieldsOfProject(project.id);
 				// The byte order mark tells Excel the file is UTF-8.
-				text = format === "csv" ? `﻿${csvRow(CSV_COLUMNS)}` : "[";
+				text = format === "csv" ? `﻿${csvRow(csvColumns(fields))}` : "[";
 			}
 			const rows = await pageOf(project.id, last);
 			last = rows.at(-1);
-			for (const row of rows) {
-				if (keys && !keys.has(row.id)) continue;
+			const items = await itemsOf(
+				rows.filter((row) => !keys || keys.has(row.id)),
+				fields,
+				item,
+			);
+			for (const exported of items) {
 				if (format === "csv") {
-					text += csvLine(item(row));
+					text += csvLine(exported, fields);
 				} else {
-					text += `${written === 0 ? "\n" : ",\n"}${JSON.stringify(item(row))}`;
+					text += `${written === 0 ? "\n" : ",\n"}${JSON.stringify(exported)}`;
 				}
 				written += 1;
 			}

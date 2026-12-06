@@ -7,7 +7,12 @@ import {
 } from "./access";
 import { appUrl } from "./app-url";
 import {
+	customFieldsOfProject,
+	type ParsedCustomField,
+} from "./custom-field-values";
+import {
 	type ExportedItem,
+	itemsOf,
 	PAGE_SIZE,
 	pageOf,
 	type Row,
@@ -71,7 +76,11 @@ export type ExportedFullItem = ExportedItem & {
 	attachments: ExportedAttachment[];
 };
 
-async function projectHead(project: tables["project"], baseUrl: string) {
+async function projectHead(
+	project: tables["project"],
+	baseUrl: string,
+	fields: ParsedCustomField[],
+) {
 	const [people] = (await sql`
 		SELECT lead.displayName AS lead, assignee.displayName AS defaultAssignee
 		FROM project
@@ -130,6 +139,11 @@ async function projectHead(project: tables["project"], baseUrl: string) {
 		labels,
 		cycles,
 		modules,
+		fields: fields.map((field) => ({
+			name: field.name,
+			type: field.type,
+			options: field.options.map((option) => option.name),
+		})),
 	};
 }
 
@@ -282,6 +296,7 @@ function fullExportStream(
 ) {
 	const encoder = new TextEncoder();
 	const item = toItem(baseUrl, project.workspaceId);
+	let fields: ParsedCustomField[] = [];
 	let last: Row | undefined;
 	let started = false;
 	let written = 0;
@@ -290,8 +305,9 @@ function fullExportStream(
 			let text = "";
 			if (!started) {
 				started = true;
+				fields = await customFieldsOfProject(project.id);
 				const head = JSON.stringify(
-					await projectHead(project, baseUrl),
+					await projectHead(project, baseUrl, fields),
 					null,
 					"\t",
 				);
@@ -304,8 +320,11 @@ function fullExportStream(
 				baseUrl,
 				viewer,
 			);
-			for (const row of rows) {
-				const full: ExportedFullItem = { ...item(row), ...details(row.id) };
+			for (const exported of await itemsOf(rows, fields, item)) {
+				const full: ExportedFullItem = {
+					...exported,
+					...details(exported.key),
+				};
 				text += `${written === 0 ? "\n" : ",\n"}\t\t${JSON.stringify(full)}`;
 				written += 1;
 			}
