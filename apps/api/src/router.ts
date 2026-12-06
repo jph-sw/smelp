@@ -105,6 +105,18 @@ import {
 	updateCycle,
 } from "./routes/cycle";
 import {
+	addGadget,
+	arrangeGadgets,
+	createDashboard,
+	deleteDashboard,
+	findDashboards,
+	getDashboard,
+	removeGadget,
+	runGadget,
+	updateDashboard,
+	updateGadget,
+} from "./routes/dashboard";
+import {
 	connectGithubRepo,
 	disconnectGithubRepo,
 	findGithubRefs,
@@ -524,6 +536,20 @@ export const router = {
 		delete: deleteSavedSearch,
 		subscribe: subscribeSavedSearch,
 		unsubscribe: unsubscribeSavedSearch,
+	},
+	dashboards: {
+		find: findDashboards,
+		get: getDashboard,
+		create: createDashboard,
+		update: updateDashboard,
+		delete: deleteDashboard,
+		gadgets: {
+			add: addGadget,
+			update: updateGadget,
+			remove: removeGadget,
+			arrange: arrangeGadgets,
+			run: runGadget,
+		},
 	},
 	issueTemplates: {
 		find: findIssueTemplates,
