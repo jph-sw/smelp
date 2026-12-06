@@ -379,11 +379,15 @@ describe("exporting a project's work items", () => {
 			affectsReleases: string[];
 		}[];
 		expect(
-			items.map((item) => [item.key, item.fixReleases, item.affectsReleases]),
+			items.map(({ key, fixReleases, affectsReleases }) => ({
+				key,
+				fixReleases,
+				affectsReleases,
+			})),
 		).toEqual([
-			[keys[0], [], []],
-			[key, ["2.4", "2.5; beta"], ["2.4"]],
-			[keys[2], [], []],
+			{ key: keys[0] as string, fixReleases: [], affectsReleases: [] },
+			{ key, fixReleases: ["2.4", "2.5; beta"], affectsReleases: ["2.4"] },
+			{ key: keys[2] as string, fixReleases: [], affectsReleases: [] },
 		]);
 
 		const [header, ...body] = parseCsv(
