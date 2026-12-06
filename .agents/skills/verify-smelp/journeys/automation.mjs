@@ -1,8 +1,10 @@
-// Feature: features/automation.md (`automation-build`, `automation-run`, `automation-log`, `automation-toggle`, `automation-broken`, `automation-starting-points`).
+// Feature: features/automation.md (`automation-build`, `automation-run`, `automation-log`, `automation-toggle`, `automation-broken`, `automation-starting-points`, `automation-relations`, `automation-schedule`).
 // Builds "when an item is created, if type:bug priority:urgent, add label hot"
 // in project settings, creates a matching bug and a non-matching task from the
 // dialog, and checks the label, the timeline and the rule's run log. Then the
 // label is deleted, the rule shows as broken, and the next bug is skipped.
+// Then "Complete the parent" from its starting point completes a parent when
+// its last sub-item is done, and a weekly notify rule is built and read back.
 export default async ({ page, seed, step, shot, aria, expect }) => {
 	const suffix = Date.now();
 	const ruleName = `Hot bugs ${suffix}`;
@@ -30,6 +32,8 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 		"Assign on state change",
 		"Label urgent bugs",
 		"Comment when moved to Done",
+		"Complete the parent when all sub-items are done",
+		"Start the parent when a sub-item starts",
 	]) {
 		expect(
 			(await starting.getByRole("button", { name: new RegExp(name) }).count()) === 1,
@@ -224,6 +228,174 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 		`the rule skipped ${second.id}`,
 	);
 
+	step("Setup, not under test: a parent with one done and one open sub-item");
+	const states = await rpc("states/find", { projectId: seed.projectId });
+	const stateId = (name) => states.find((state) => state.name === name).id;
+	const newItem = async (title, state, parentId) => {
+		const created = await rpc("issue/create", {
+			title,
+			description: "",
+			state: stateId(state),
+			type: "task",
+			workspaceId: seed.workspaceId,
+			projectId: seed.projectId,
+		});
+		if (parentId) await rpc("issue/update", { id: created.id, parentId });
+		return created;
+	};
+	const parent = await newItem(`Launch page ${suffix}`, "Todo");
+	await newItem(`Write the copy ${suffix}`, "Done", parent.id);
+	const lastSub = await newItem(`Pick the photos ${suffix}`, "Todo", parent.id);
+
+	step('Build "Complete the parent" from its starting point');
+	await page.goto(`${settings}/automation`);
+	await page
+		.getByRole("list", { name: "Starting points" })
+		.getByRole("button", {
+			name: /Complete the parent when all sub-items are done/,
+		})
+		.click();
+	const editorRegion = page.getByRole("region", { name: "Add a rule" });
+	expect(
+		(
+			await editorRegion.getByRole("combobox", { name: "Trigger" }).innerText()
+		).includes("A sub-item changes state"),
+		"it waits for a sub-item to change state",
+	);
+	expect(
+		(await editorRegion
+			.getByRole("checkbox", { name: "All its sub-items are done" })
+			.getAttribute("aria-checked")) === "true",
+		"it checks that all sub-items are done",
+	);
+	expect(
+		(
+			await editorRegion
+				.getByRole("combobox", { name: "State", exact: true })
+				.innerText()
+		).includes("Done"),
+		"it moves the item to Done",
+	);
+	expect(
+		(
+			await editorRegion
+				.getByRole("combobox", { name: "Which items step 1 changes" })
+				.innerText()
+		).includes("This item"),
+		"it acts on the item the sub-item belongs to",
+	);
+	await shot("complete-parent-editor");
+	await editorRegion.getByRole("button", { name: "Add rule" }).click();
+	const parentCard = page.getByRole("region", { name: "Complete the parent" });
+	await parentCard.waitFor();
+	expect(
+		(await parentCard.innerText()).includes(
+			"When one of an item's sub-items changes state, if all its sub-items are done: move it to Done.",
+		),
+		"the card describes the rule",
+	);
+
+	step(`Complete the last sub-item ${lastSub.id} with the State combobox`);
+	await page.goto(`/${seed.workspaceId}/browse/${lastSub.id}`);
+	await page.getByRole("combobox", { name: "State" }).click();
+	await page.getByRole("option", { name: "Done", exact: true }).click();
+	let parentState;
+	for (let i = 0; i < 40 && parentState !== stateId("Done"); i++) {
+		await page.waitForTimeout(150);
+		parentState = (await rpc("issue/find", { issueId: parent.id }))?.state;
+	}
+	expect(
+		parentState === stateId("Done"),
+		`the parent ${parent.id} moved to Done`,
+	);
+	await page.goto(`/${seed.workspaceId}/browse/${parent.id}`);
+	const parentActivity = page.getByRole("region", { name: "Activity" });
+	await parentActivity
+		.getByText("Automation: Complete the parent")
+		.first()
+		.waitFor();
+	expect(
+		(await parentActivity.innerText()).includes(
+			"Automation: Complete the parent",
+		),
+		"the parent's timeline names the rule",
+	);
+	await shot("parent-completed");
+	await aria("parent-activity", parentActivity);
+
+	step("Build a weekly scheduled rule that notifies vera");
+	const weeklyName = `Friday nudge ${suffix}`;
+	await page.goto(`${settings}/automation`);
+	await page.getByRole("button", { name: "Blank rule" }).click();
+	await editorRegion
+		.getByRole("textbox", { name: "Rule name" })
+		.fill(weeklyName);
+	await editorRegion.getByRole("combobox", { name: "Trigger" }).click();
+	await page.getByRole("option", { name: "On a schedule" }).click();
+	expect(
+		(await editorRegion.innerText()).includes(
+			"The hour is in the server's time zone.",
+		),
+		"the form says the hour is the server's",
+	);
+	await editorRegion.getByRole("combobox", { name: "How often" }).click();
+	await page.getByRole("option", { name: "Every week" }).click();
+	await editorRegion.getByRole("combobox", { name: "Weekday" }).click();
+	await page.getByRole("option", { name: "Friday" }).click();
+	await editorRegion
+		.getByRole("combobox", { name: "Hour, in the server's time zone" })
+		.click();
+	await page.getByRole("option", { name: "16:00" }).click();
+	await editorRegion
+		.getByRole("combobox", { name: "Search the item must match" })
+		.fill("is:open");
+	await editorRegion.getByRole("combobox", { name: "Action 1" }).click();
+	await page.getByRole("option", { name: "Send to a webhook" }).click();
+	expect(
+		(await editorRegion.innerText()).includes(
+			"This project has no webhooks yet.",
+		),
+		"send to a webhook says the project has none",
+	);
+	expect(
+		(await editorRegion
+			.getByRole("link", { name: "Webhooks" })
+			.getAttribute("href")) === `${settings}/webhooks`,
+		"and links to the Webhooks page",
+	);
+	await editorRegion.getByRole("combobox", { name: "Action 1" }).click();
+	await page.getByRole("option", { name: "Notify someone" }).click();
+	await editorRegion.getByRole("combobox", { name: "Who to notify" }).click();
+	await page.getByRole("option", { name: "vera" }).click();
+	await shot("weekly-editor");
+	await aria("weekly-editor", editorRegion);
+	await editorRegion.getByRole("button", { name: "Add rule" }).click();
+	const weeklyCard = page.getByRole("region", { name: weeklyName });
+	await weeklyCard.waitFor();
+	expect(
+		(await weeklyCard.innerText()).includes(
+			"When it's 16:00 server time on a Friday, if it matches is:open: notify vera about it.",
+		),
+		"the card describes the weekly rule",
+	);
+	await page.reload();
+	await weeklyCard.waitFor();
+	const [weekly] = (
+		await rpc("automationRules/find", { projectId: seed.projectId })
+	).filter((rule) => rule.name === weeklyName);
+	expect(
+		weekly.trigger.type === "schedule" &&
+			weekly.trigger.frequency === "weekly" &&
+			weekly.trigger.weekday === 5 &&
+			weekly.trigger.hour === 16 &&
+			weekly.actions.length === 1 &&
+			weekly.actions[0].type === "notify" &&
+			weekly.actions[0].to === "user" &&
+			weekly.conditions.query === "is:open",
+		`stored as weekly on Friday at 16 with a notify action: ${JSON.stringify(weekly.trigger)} ${JSON.stringify(weekly.actions)}`,
+	);
+	await shot("weekly-added");
+
 	step("Phone width and dark mode");
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.emulateMedia({ colorScheme: "dark" });
@@ -244,6 +416,19 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 		"type:bug colour:red",
 	);
 	await shot("phone-dark-new-rule");
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await weeklyCard.getByRole("button", { name: "Edit" }).click();
+	expect(
+		!(await page.evaluate(
+			() => document.documentElement.scrollWidth > window.innerWidth,
+		)),
+		"no sideways scroll with the schedule editor open at 375px",
+	);
+	await shot("phone-dark-schedule-editor");
+	await weeklyCard
+		.getByRole("listitem", { name: "Then" })
+		.scrollIntoViewIfNeeded();
+	await shot("phone-dark-schedule-actions");
 	await page.emulateMedia({ colorScheme: "light" });
 	await page.setViewportSize({ width: 1280, height: 900 });
 };
