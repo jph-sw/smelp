@@ -1,9 +1,14 @@
 import type {
 	AutomationAction,
 	AutomationConditions,
+	AutomationRelationCondition,
+	AutomationRuleAction,
+	AutomationTarget,
 	AutomationTrigger,
 } from "@smelp/db";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import {
 	Select,
@@ -25,6 +30,9 @@ export type RuleContext = {
 	members: { userId: string; displayName: string }[];
 	cycles: { id: string; name: string }[];
 	modules: { id: string; name: string }[];
+	webhooks: { id: string; url: string; active: boolean }[];
+	workspaceId: string;
+	projectId: string;
 };
 
 export type FormProps<T> = {
@@ -48,11 +56,43 @@ export type TriggerEntry<T> = {
 	Form?: (props: FormProps<T>) => ReactNode;
 };
 
+/** How a step names the items an action changes. */
+export type Subject = {
+	/** "it", or "its parent". */
+	it: string;
+	/** "its", or "its parent's". */
+	its: string;
+	/** Follows a step that doesn't name the item, like " on its parent". Empty for the item itself. */
+	on: string;
+};
+
+export const SUBJECTS: Record<AutomationTarget, Subject & { label: string }> = {
+	item: { label: "This item", it: "it", its: "its", on: "" },
+	parent: {
+		label: "Its parent",
+		it: "its parent",
+		its: "its parent's",
+		on: " on its parent",
+	},
+	sub_items: {
+		label: "Its sub-items",
+		it: "its sub-items",
+		its: "its sub-items'",
+		on: " on its sub-items",
+	},
+	blocked_items: {
+		label: "Items it blocks",
+		it: "the items it blocks",
+		its: "the blocked items'",
+		on: " on the items it blocks",
+	},
+};
+
 export type ActionEntry<T> = {
 	label: string;
 	create: (context: RuleContext) => T;
-	/** Reads as a step, like "add label hot". */
-	describe: (value: T, context: RuleContext) => string;
+	/** Reads as a step, like "add label hot" or "move its parent to Done". */
+	describe: (value: T, context: RuleContext, subject: Subject) => string;
 	/** Whether everything it names exists, so the rule can be saved. */
 	complete: (value: T, context: RuleContext) => boolean;
 	Form?: (props: FormProps<T>) => ReactNode;
@@ -157,6 +197,48 @@ const stateOptions = (context: RuleContext) =>
 const labelOptions = (context: RuleContext) =>
 	context.labels.map((label) => ({ value: label.id, label: label.name }));
 
+export const WEEKDAYS = [
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday",
+];
+
+const hourLabel = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
+
+function HourChoice({
+	hour,
+	onChange,
+}: {
+	hour: number;
+	onChange: (hour: number) => void;
+}) {
+	return (
+		<Labelled label="At (server time)">
+			<Choice
+				label="Hour, in the server's time zone"
+				value={String(hour)}
+				options={Array.from({ length: 24 }, (_, index) => ({
+					value: String(index),
+					label: hourLabel(index),
+				}))}
+				onChange={(next) => next !== null && onChange(Number(next))}
+			/>
+		</Labelled>
+	);
+}
+
+function ServerTimeHint({ children }: { children: ReactNode }) {
+	return (
+		<p className="text-xs text-muted-foreground">
+			The hour is in the server's time zone. {children}
+		</p>
+	);
+}
+
 function LabelTriggerForm<K extends "label_added" | "label_removed">({
 	value,
 	onChange,
@@ -253,6 +335,186 @@ export const TRIGGERS: { [K in TriggerType]: TriggerEntry<TriggerOf<K>> } = {
 		create: () => ({ type: "comment_added" }),
 		describe: () => "someone comments on an item",
 	},
+	sub_item_state_changed: {
+		label: "A sub-item changes state",
+		create: () => ({ type: "sub_item_state_changed", toStateId: null }),
+		describe: (value, context) =>
+			value.toStateId
+				? `one of an item's sub-items moves to ${nameIn(context.states, value.toStateId, "state")}`
+				: "one of an item's sub-items changes state",
+		complete: (value, context) => has(context.states, value.toStateId),
+		Form: ({ value, onChange, context }) => (
+			<Labelled label="To">
+				<Choice
+					label="Sub-item's new state"
+					value={value.toStateId}
+					options={stateOptions(context)}
+					anyLabel="Any state"
+					onChange={(toStateId) => onChange({ ...value, toStateId })}
+				/>
+			</Labelled>
+		),
+	},
+	blocker_completed: {
+		label: "A blocking item is done",
+		create: () => ({ type: "blocker_completed" }),
+		describe: () => "an item that blocks it is completed or cancelled",
+	},
+	schedule: {
+		label: "On a schedule",
+		create: () => ({ type: "schedule", frequency: "daily", hour: 9 }),
+		describe: (value) =>
+			value.frequency === "daily"
+				? `it's ${hourLabel(value.hour)} server time, every day`
+				: `it's ${hourLabel(value.hour)} server time on a ${WEEKDAYS[value.weekday] ?? "day"}`,
+		Form: ({ value, onChange }) => (
+			<div className="flex flex-col gap-2">
+				<div className="flex flex-wrap gap-3">
+					<Labelled label="How often">
+						<Choice
+							label="How often"
+							value={value.frequency}
+							options={[
+								{ value: "daily", label: "Every day" },
+								{ value: "weekly", label: "Every week" },
+							]}
+							onChange={(frequency) =>
+								onChange(
+									frequency === "weekly"
+										? {
+												type: "schedule",
+												frequency: "weekly",
+												weekday: 1,
+												hour: value.hour,
+											}
+										: {
+												type: "schedule",
+												frequency: "daily",
+												hour: value.hour,
+											},
+								)
+							}
+						/>
+					</Labelled>
+					{value.frequency === "weekly" && (
+						<Labelled label="On">
+							<Choice
+								label="Weekday"
+								value={String(value.weekday)}
+								options={WEEKDAYS.map((day, index) => ({
+									value: String(index),
+									label: day,
+								}))}
+								onChange={(weekday) =>
+									weekday !== null &&
+									onChange({ ...value, weekday: Number(weekday) })
+								}
+							/>
+						</Labelled>
+					)}
+					<HourChoice
+						hour={value.hour}
+						onChange={(hour) => onChange({ ...value, hour })}
+					/>
+				</div>
+				<ServerTimeHint>
+					It acts on every item that matches the search in step 2.
+				</ServerTimeHint>
+			</div>
+		),
+	},
+	due_date: {
+		label: "A due date comes up",
+		create: () => ({ type: "due_date", days: 1, when: "before", hour: 9 }),
+		describe: (value) => {
+			const at = `at ${hourLabel(value.hour)} server time`;
+			if (value.days === 0) return `an item is due today, ${at}`;
+			const days = `${value.days} ${value.days === 1 ? "day" : "days"}`;
+			return value.when === "before"
+				? `an item is due in ${days}, ${at}`
+				: `an item is ${days} past its due date, ${at}`;
+		},
+		Form: ({ value, onChange }) => (
+			<div className="flex flex-col gap-2">
+				<div className="flex flex-wrap gap-3">
+					<Labelled label="Days">
+						<Input
+							aria-label="Days"
+							type="number"
+							min={0}
+							max={365}
+							className="w-24"
+							value={String(value.days)}
+							onValueChange={(days) =>
+								onChange({
+									...value,
+									days: Math.max(0, Math.min(365, Number(days) || 0)),
+								})
+							}
+						/>
+					</Labelled>
+					<Labelled label="Before or after">
+						<Choice
+							label="Before or after"
+							value={value.when}
+							options={[
+								{ value: "before", label: "Before the due date" },
+								{ value: "after", label: "After the due date" },
+							]}
+							onChange={(when) =>
+								(when === "before" || when === "after") &&
+								onChange({ ...value, when })
+							}
+						/>
+					</Labelled>
+					<HourChoice
+						hour={value.hour}
+						onChange={(hour) => onChange({ ...value, hour })}
+					/>
+				</div>
+				<ServerTimeHint>
+					It runs once per item for each due date.
+				</ServerTimeHint>
+			</div>
+		),
+	},
+};
+
+const RELATION_CHECKS: {
+	type: AutomationRelationCondition["type"];
+	label: string;
+	describe: string;
+}[] = [
+	{
+		type: "all_sub_items_completed",
+		label: "All its sub-items are done",
+		describe: "all its sub-items are done",
+	},
+	{
+		type: "any_sub_item_started",
+		label: "One of its sub-items has started",
+		describe: "one of its sub-items has started",
+	},
+	{
+		type: "has_open_blocker",
+		label: "Something still blocks it",
+		describe: "something still blocks it",
+	},
+	{
+		type: "no_open_blocker",
+		label: "Nothing blocks it any more",
+		describe: "nothing blocks it any more",
+	},
+];
+
+const OPPOSITE: Partial<
+	Record<
+		AutomationRelationCondition["type"],
+		AutomationRelationCondition["type"]
+	>
+> = {
+	has_open_blocker: "no_open_blocker",
+	no_open_blocker: "has_open_blocker",
 };
 
 export const CONDITIONS: ConditionEntry[] = [
@@ -268,6 +530,53 @@ export const CONDITIONS: ConditionEntry[] = [
 				members={context.members.map((member) => member.displayName)}
 			/>
 		),
+	},
+	{
+		key: "relations",
+		label: "Sub-items and blockers",
+		describe: (value) => {
+			const checks = RELATION_CHECKS.filter((check) =>
+				value.relations?.some((relation) => relation.type === check.type),
+			).map((check) => check.describe);
+			return checks.length > 0 ? checks.join(" and ") : null;
+		},
+		Form: ({ value, onChange }) => {
+			const checked = new Set(
+				value.relations?.map((relation) => relation.type),
+			);
+			const toggle = (
+				type: AutomationRelationCondition["type"],
+				on: boolean,
+			) => {
+				const next = new Set(checked);
+				if (on) {
+					next.add(type);
+					const opposite = OPPOSITE[type];
+					if (opposite) next.delete(opposite);
+				} else next.delete(type);
+				const relations = RELATION_CHECKS.filter((check) =>
+					next.has(check.type),
+				).map((check) => ({ type: check.type }));
+				const { relations: _, ...rest } = value;
+				onChange(relations.length > 0 ? { ...rest, relations } : rest);
+			};
+			return (
+				<fieldset className="flex flex-col gap-2">
+					<legend className="mb-1 text-xs text-muted-foreground">
+						Only when
+					</legend>
+					{RELATION_CHECKS.map((check) => (
+						<label key={check.type} className="flex items-center gap-2 text-sm">
+							<Checkbox
+								checked={checked.has(check.type)}
+								onCheckedChange={(on) => toggle(check.type, on === true)}
+							/>
+							{check.label}
+						</label>
+					))}
+				</fieldset>
+			);
+		},
 	},
 ];
 
@@ -295,8 +604,8 @@ const labelAction = <K extends "add_label" | "remove_label">(
 	label: type === "add_label" ? "Add a label" : "Remove a label",
 	create: (context) =>
 		({ type, labelId: context.labels[0]?.id ?? "" }) as ActionOf<K>,
-	describe: (value, context) =>
-		`${type === "add_label" ? "add" : "remove"} ${named(context.labels, value.labelId, "label")}`,
+	describe: (value, context, { on }) =>
+		`${type === "add_label" ? "add" : "remove"} ${named(context.labels, value.labelId, "label")}${on}`,
 	complete: (value, context) =>
 		value.labelId !== "" && has(context.labels, value.labelId),
 	Form: LabelActionForm<K>,
@@ -313,8 +622,8 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 			type: "set_state",
 			stateId: context.states[0]?.id ?? "",
 		}),
-		describe: (value, context) =>
-			`move it to ${nameIn(context.states, value.stateId, "state")}`,
+		describe: (value, context, { it }) =>
+			`move ${it} to ${nameIn(context.states, value.stateId, "state")}`,
 		complete: (value, context) =>
 			value.stateId !== "" && has(context.states, value.stateId),
 		Form: ({ value, onChange, context }) => (
@@ -332,10 +641,10 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 			type: "set_assignee",
 			userId: context.members[0]?.userId ?? null,
 		}),
-		describe: (value, context) =>
+		describe: (value, context, { it }) =>
 			value.userId === null
-				? "unassign it"
-				: `assign it to ${memberName(context, value.userId)}`,
+				? `unassign ${it}`
+				: `assign ${it} to ${memberName(context, value.userId)}`,
 		complete: (value, context) => hasMember(context, value.userId),
 		Form: ({ value, onChange, context }) => (
 			<Choice
@@ -353,8 +662,8 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 	set_priority: {
 		label: "Set the priority",
 		create: () => ({ type: "set_priority", priority: "high" }),
-		describe: (value) =>
-			`set priority to ${ISSUE_PRIORITY_INFO[value.priority].label.toLowerCase()}`,
+		describe: (value, _context, { on }) =>
+			`set priority to ${ISSUE_PRIORITY_INFO[value.priority].label.toLowerCase()}${on}`,
 		complete: () => true,
 		Form: ({ value, onChange }) => (
 			<Choice
@@ -377,12 +686,12 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 	set_due_date: {
 		label: "Set the due date",
 		create: () => ({ type: "set_due_date", inDays: 7 }),
-		describe: (value) =>
+		describe: (value, _context, { it, its }) =>
 			"inDays" in value
-				? `make it due in ${value.inDays} ${value.inDays === 1 ? "day" : "days"}`
+				? `make ${it} due in ${value.inDays} ${value.inDays === 1 ? "day" : "days"}`
 				: value.dueDate === null
-					? "clear its due date"
-					: `make it due on ${value.dueDate}`,
+					? `clear ${its} due date`
+					: `make ${it} due on ${value.dueDate}`,
 		complete: (value) => "inDays" in value || value.dueDate !== "",
 		Form: ({ value, onChange }) => {
 			const mode = dueMode(value);
@@ -442,10 +751,10 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 			type: "set_cycle",
 			cycleId: context.cycles[0]?.id ?? null,
 		}),
-		describe: (value, context) =>
+		describe: (value, context, { it }) =>
 			value.cycleId === null
-				? "take it out of its cycle"
-				: `put it in ${named(context.cycles, value.cycleId, "cycle")}`,
+				? `take ${it} out of its cycle`
+				: `put ${it} in ${named(context.cycles, value.cycleId, "cycle")}`,
 		complete: (value, context) => has(context.cycles, value.cycleId),
 		Form: ({ value, onChange, context }) => (
 			<Choice
@@ -466,10 +775,10 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 			type: "set_module",
 			moduleId: context.modules[0]?.id ?? null,
 		}),
-		describe: (value, context) =>
+		describe: (value, context, { it }) =>
 			value.moduleId === null
-				? "take it out of its module"
-				: `put it in ${named(context.modules, value.moduleId, "module")}`,
+				? `take ${it} out of its module`
+				: `put ${it} in ${named(context.modules, value.moduleId, "module")}`,
 		complete: (value, context) => has(context.modules, value.moduleId),
 		Form: ({ value, onChange, context }) => (
 			<Choice
@@ -489,7 +798,8 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 	add_comment: {
 		label: "Add a comment",
 		create: () => ({ type: "add_comment", body: "" }),
-		describe: (value) => `comment “${value.body.trim()}”`,
+		describe: (value, _context, { on }) =>
+			`comment “${value.body.trim()}”${on}`,
 		complete: (value) => value.body.trim() !== "",
 		Form: ({ value, onChange }) => (
 			<Textarea
@@ -501,6 +811,80 @@ export const ACTIONS: { [K in ActionType]: ActionEntry<ActionOf<K>> } = {
 				onValueChange={(body) => onChange({ ...value, body })}
 			/>
 		),
+	},
+	notify: {
+		label: "Notify someone",
+		create: () => ({ type: "notify", to: "assignee" }),
+		describe: (value, context, { it, its }) =>
+			value.to === "user"
+				? `notify ${memberName(context, value.userId)} about ${it}`
+				: `notify ${its} ${value.to}`,
+		complete: (value, context) =>
+			value.to !== "user" || hasMember(context, value.userId),
+		Form: ({ value, onChange, context }) => (
+			<Choice
+				label="Who to notify"
+				value={value.to === "user" ? `user:${value.userId}` : value.to}
+				options={[
+					{ value: "assignee", label: "Its assignee" },
+					{ value: "reporter", label: "Its reporter" },
+					{ value: "watchers", label: "Its watchers" },
+					...context.members.map((member) => ({
+						value: `user:${member.userId}`,
+						label: member.displayName,
+					})),
+				]}
+				onChange={(to) => {
+					if (to === "assignee" || to === "reporter" || to === "watchers")
+						onChange({ type: "notify", to });
+					else if (to?.startsWith("user:"))
+						onChange({ type: "notify", to: "user", userId: to.slice(5) });
+				}}
+			/>
+		),
+	},
+	send_webhook: {
+		label: "Send to a webhook",
+		create: (context) => ({
+			type: "send_webhook",
+			webhookId: context.webhooks[0]?.id ?? "",
+		}),
+		describe: (value, context, { it }) => {
+			const url = context.webhooks.find(
+				(webhook) => webhook.id === value.webhookId,
+			)?.url;
+			return url === undefined
+				? `send ${it} to a deleted webhook`
+				: `send ${it} to ${url}`;
+		},
+		complete: (value, context) =>
+			value.webhookId !== "" && has(context.webhooks, value.webhookId),
+		Form: ({ value, onChange, context }) =>
+			context.webhooks.length === 0 ? (
+				<p className="self-center text-sm text-muted-foreground">
+					This project has no webhooks yet. Add one in{" "}
+					<Link
+						to="/$id/settings/projects/$projectId/webhooks"
+						params={{ id: context.workspaceId, projectId: context.projectId }}
+						className="underline underline-offset-2"
+					>
+						Webhooks
+					</Link>
+					.
+				</p>
+			) : (
+				<Choice
+					label="Webhook"
+					value={value.webhookId}
+					options={context.webhooks.map((webhook) => ({
+						value: webhook.id,
+						label: webhook.active ? webhook.url : `${webhook.url} (paused)`,
+					}))}
+					onChange={(webhookId) =>
+						webhookId && onChange({ ...value, webhookId })
+					}
+				/>
+			),
 	},
 };
 
@@ -516,6 +900,11 @@ export const describeTrigger = (
 ) => triggerEntry(trigger).describe(trigger, context);
 
 export const describeAction = (
-	action: AutomationAction,
+	action: AutomationRuleAction,
 	context: RuleContext,
-) => actionEntry(action).describe(action, context);
+) =>
+	actionEntry(action).describe(
+		action,
+		context,
+		SUBJECTS[action.target ?? "item"],
+	);

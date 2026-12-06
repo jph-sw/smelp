@@ -3,6 +3,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type {
 	AutomationAction,
 	AutomationConditions,
+	AutomationRuleAction,
+	AutomationTarget,
 	AutomationTrigger,
 } from "@smelp/db";
 import { type ReactNode, useId, useState } from "react";
@@ -14,6 +16,7 @@ import {
 	Choice,
 	CONDITIONS,
 	type RuleContext,
+	SUBJECTS,
 	TRIGGERS,
 	triggerEntry,
 } from "./registry";
@@ -24,10 +27,10 @@ export type RuleDraft = {
 	name: string;
 	trigger: AutomationTrigger;
 	conditions: AutomationConditions;
-	actions: AutomationAction[];
+	actions: AutomationRuleAction[];
 };
 
-type KeyedAction = { key: string; action: AutomationAction };
+type KeyedAction = { key: string; action: AutomationRuleAction };
 
 const triggerOptions = Object.entries(TRIGGERS).map(([value, entry]) => ({
 	value,
@@ -37,6 +40,21 @@ const actionOptions = Object.entries(ACTIONS).map(([value, entry]) => ({
 	value,
 	label: entry.label,
 }));
+const targetOptions = Object.entries(SUBJECTS).map(([value, subject]) => ({
+	value,
+	label: subject.label,
+}));
+
+const withTarget = (
+	action: AutomationAction,
+	target: AutomationTarget | undefined,
+): AutomationRuleAction =>
+	target && target !== "item" ? { ...action, target } : action;
+
+const splitTarget = ({ target, ...action }: AutomationRuleAction) => ({
+	action: action as AutomationAction,
+	target,
+});
 
 function Step({
 	number,
@@ -109,7 +127,7 @@ export function RuleEditor({
 					? "Finish every action: pick what it sets, or write the comment."
 					: null;
 
-	const setAction = (key: string, action: AutomationAction) =>
+	const setAction = (key: string, action: AutomationRuleAction) =>
 		setActions((current) =>
 			current.map((entry) => (entry.key === key ? { key, action } : entry)),
 		);
@@ -170,7 +188,8 @@ export function RuleEditor({
 				</Step>
 				<Step number={3} title="Then" hint="what it does, in order">
 					<ul className="flex flex-col gap-3">
-						{actions.map(({ key, action }, index) => {
+						{actions.map(({ key, action: stored }, index) => {
+							const { action, target } = splitTarget(stored);
 							const ActionForm = actionEntry(action).Form;
 							return (
 								<li
@@ -185,16 +204,33 @@ export function RuleEditor({
 											type &&
 											setAction(
 												key,
-												ACTIONS[type as AutomationAction["type"]].create(
-													context,
+												withTarget(
+													ACTIONS[type as AutomationAction["type"]].create(
+														context,
+													),
+													target,
 												),
+											)
+										}
+									/>
+									<Choice
+										label={`Action ${index + 1} acts on`}
+										value={target ?? "item"}
+										options={targetOptions}
+										onChange={(next) =>
+											next &&
+											setAction(
+												key,
+												withTarget(action, next as AutomationTarget),
 											)
 										}
 									/>
 									{ActionForm && (
 										<ActionForm
 											value={action}
-											onChange={(next) => setAction(key, next)}
+											onChange={(next) =>
+												setAction(key, withTarget(next, target))
+											}
 											context={context}
 										/>
 									)}

@@ -107,6 +107,36 @@ export const STARTING_POINTS: StartingPoint[] = [
 			],
 		}),
 	},
+	{
+		name: "Complete the parent when all sub-items are done",
+		description: "When the last sub-item is done, complete its parent.",
+		build: (context) => ({
+			name: "Complete the parent",
+			trigger: { type: "sub_item_state_changed" },
+			conditions: { relations: [{ type: "all_sub_items_completed" }] },
+			actions: [
+				{
+					type: "set_state",
+					stateId: firstInGroup(context, "completed") ?? "",
+				},
+			],
+		}),
+	},
+	{
+		name: "Start the parent when a sub-item starts",
+		description: "When a sub-item starts, start its parent too.",
+		build: (context) => {
+			const started = firstInGroup(context, "started");
+			return {
+				name: "Start the parent",
+				trigger: { type: "state_changed", toStateId: started },
+				conditions: {},
+				actions: [
+					{ type: "set_state", stateId: started ?? "", target: "parent" },
+				],
+			};
+		},
+	},
 ];
 
 const BLANK: RuleDraft = {
@@ -252,8 +282,12 @@ export function Automation({
 					timeline as “Automation” with the rule's name.
 				</p>
 				<p>
-					A rule that names a state, label or person that's gone shows as broken
-					and doesn't run until it's fixed.
+					Scheduled and due-date rules run at their hour in the server's time
+					zone, on the items that match their search.
+				</p>
+				<p>
+					A rule that names a state, label, person or webhook that's gone shows
+					as broken and doesn't run until it's fixed.
 				</p>
 			</div>
 		</div>
@@ -401,7 +435,7 @@ function RuleCard({
 	);
 }
 
-function RunLog({
+export function RunLog({
 	projectId,
 	ruleId,
 	workspaceId,
@@ -448,6 +482,11 @@ function RunLog({
 						{run.error && (
 							<p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
 								{run.error}
+							</p>
+						)}
+						{run.note && (
+							<p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
+								<span className="font-medium">Note:</span> {run.note}
 							</p>
 						)}
 					</li>

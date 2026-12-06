@@ -13,6 +13,7 @@ import {
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { statesQueryOptions } from "#/lib/data/state";
+import { webhooksQueryOptions } from "#/lib/data/webhook";
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/settings/projects/$projectId/automation",
@@ -20,7 +21,7 @@ export const Route = createFileRoute(
 	component: RouteComponent,
 	loader: async ({
 		context: { queryClient, viewer },
-		params: { projectId },
+		params: { id: workspaceId, projectId },
 	}) => {
 		const data = () =>
 			Promise.all([
@@ -29,6 +30,9 @@ export const Route = createFileRoute(
 				queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
 				queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(
+					webhooksQueryOptions({ workspaceId, projectId }),
+				),
 			]);
 		// Only project admins can read the rules, as with webhooks.
 		if (viewer.mode === "instanceAdmin") {
@@ -93,7 +97,19 @@ function Rules({
 	const { data: modules } = useSuspenseQuery(
 		modulesQueryOptions({ projectId }),
 	);
-	const context: RuleContext = { states, labels, members, cycles, modules };
+	const {
+		data: { webhooks },
+	} = useSuspenseQuery(webhooksQueryOptions({ workspaceId, projectId }));
+	const context: RuleContext = {
+		states,
+		labels,
+		members,
+		cycles,
+		modules,
+		webhooks: webhooks.map(({ id, url, active }) => ({ id, url, active })),
+		workspaceId,
+		projectId,
+	};
 	return (
 		<Automation
 			projectId={projectId}
