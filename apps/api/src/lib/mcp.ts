@@ -29,6 +29,8 @@ type IssueTemplate = Awaited<ReturnType<Api["issueTemplates"]["find"]>>[number];
 type Cycle = Awaited<ReturnType<Api["cycles"]["find"]>>[number];
 type Module = Awaited<ReturnType<Api["modules"]["find"]>>[number];
 type GithubRef = Awaited<ReturnType<Api["githubRefs"]["find"]>>[number];
+type Field = Awaited<ReturnType<Api["customFields"]["find"]>>[number];
+type StoredFieldValue = string | number | boolean | string[];
 
 // The header tells an MCP client where to start signing in with OAuth (RFC 9728).
 const unauthorized = (base: string, tokenSent: boolean) =>
@@ -226,6 +228,132 @@ function memberNamed(members: Member[], name: string, project: string) {
 	);
 }
 
+// Values as people read them: option names, member names, and the stored value otherwise.
+function fieldValue(
+	field: Field,
+	value: StoredFieldValue | undefined,
+	members: Member[],
+) {
+	if (value === undefined) return null;
+	const optionName = (id: string) =>
+		field.options.find((option) => option.id === id)?.name;
+	switch (field.type) {
+		case "select":
+			return optionName(value as string) ?? null;
+		case "multi_select": {
+			const names = (value as string[]).flatMap((id) => optionName(id) ?? []);
+			return names.length === 0 ? null : names;
+		}
+		case "person":
+			return memberName(members, value as string);
+		default:
+			return value;
+	}
+}
+
+function fieldsView(
+	fields: Field[],
+	values: Record<string, StoredFieldValue>,
+	members: Member[],
+) {
+	return Object.fromEntries(
+		fields.map((field) => [
+			field.name,
+			fieldValue(field, values[field.id], members),
+		]),
+	);
+}
+
+const fieldView = (field: Field) => ({
+	name: field.name,
+	type: field.type,
+	options: field.options.map((option) => option.name),
+});
+
+type FieldInput = string | number | boolean | string[] | null;
+
+function optionNamed(field: Field, name: string) {
+	const option = field.options.find(
+		(candidate) => same(candidate.name, name) || candidate.id === name,
+	);
+	if (option) return option.id;
+	throw invalid(
+		`${field.name}: no option "${name}". Options: ${field.options.map((o) => o.name).join(", ")}`,
+	);
+}
+
+// Turns one value given by name into what the API stores, so agents never handle ids.
+function fieldInput(
+	field: Field,
+	value: FieldInput,
+	members: Member[],
+	project: string,
+): StoredFieldValue | null {
+	if (value === null) return null;
+	const expected = (what: string) => invalid(`${field.name}: expected ${what}`);
+	switch (field.type) {
+		case "number":
+			if (typeof value === "string" && value.trim() !== "") {
+				const number = Number(value);
+				if (Number.isFinite(number)) return number;
+			}
+			if (typeof value !== "number") throw expected("a number");
+			return value;
+		case "checkbox":
+			if (typeof value === "string") {
+				if (["true", "yes"].includes(value.trim().toLowerCase())) return true;
+				if (["false", "no"].includes(value.trim().toLowerCase())) return false;
+			}
+			if (typeof value !== "boolean") throw expected("true or false");
+			return value;
+		case "select":
+			if (typeof value !== "string") throw expected("an option's name");
+			return value.trim() === "" ? null : optionNamed(field, value);
+		case "multi_select": {
+			const names = typeof value === "string" ? [value] : value;
+			if (!Array.isArray(names)) throw expected("a list of option names");
+			return names
+				.filter((name) => name.trim() !== "")
+				.map((name) => optionNamed(field, name));
+		}
+		case "person":
+			if (typeof value !== "string") {
+				throw expected("a member's name or email");
+			}
+			return value.trim() === ""
+				? null
+				: memberNamed(members, value, project).userId;
+		default:
+			if (typeof value === "number" && field.type === "text") {
+				return String(value);
+			}
+			if (typeof value !== "string") throw expected("text");
+			return value;
+	}
+}
+
+/** Field values by name, as agents pass them, turned into values by field id. */
+function fieldsInput(
+	fields: Field[],
+	input: Record<string, FieldInput>,
+	members: Member[],
+	project: string,
+) {
+	const byId: Record<string, StoredFieldValue | null> = {};
+	for (const [name, value] of Object.entries(input)) {
+		const field = fields.find((candidate) => same(candidate.name, name));
+		if (!field) {
+			throw invalid(
+				fields.length === 0
+					? `${project} has no fields. A project admin adds them in project settings.`
+					: `No field "${name}" in ${project}. Fields: ${fields.map((f) => f.name).join(", ")}`,
+			);
+		}
+		byId[field.id] = fieldInput(field, value, members, project);
+	}
+	return byId;
+}
+
 const date = (timestamp: number) => new Date(timestamp).toISOString();
 
 // An item can collect a commit for every push that names it, so only the latest
@@ -324,6 +452,20 @@ const IssueType = z
 	.describe(
 		"The kind of work item. New items are tasks unless you say otherwise.",
 	);
+const FieldValues = z
+	.record(
+		z.string(),
+		z.union([
+			z.string(),
+			z.number(),
+			z.boolean(),
+			z.array(z.string()),
+			z.null(),
+		]),
+	)
+	.describe(
+		'Custom field values by field name, as list_fields gives them, like {"Customer": "Acme", "Score": 3}. Text, url and date (YYYY-MM-DD) fields take text, a number field a number, a checkbox true or false, a select an option\'s name, a multi select a list of option names, and a person field a project member\'s display name, full name or email. Null clears a field.',
+	);
 const IssuePriority = z
 	.enum(DEFAULTS.ISSUE_PRIORITIES)
 	.describe(
@@ -356,6 +498,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			children,
 			links,
 			refs,
+			fields,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -366,6 +509,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			api.issues.findChildren({ issueId: issue.id }),
 			api.links.find({ issueId: issue.id }),
 			api.githubRefs.find({ issueId: issue.id }),
+			api.customFields.find({ projectId: issue.projectId }),
 		]);
 		const labelName = new Map(labels.map((label) => [label.id, label.name]));
 		const stateName = (id: string) =>
@@ -390,6 +534,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			estimate: issue.estimate,
 			cycle: cycle?.name ?? null,
 			module: module?.name ?? null,
+			fields: fieldsView(fields, issue.customFields, members),
 			url: itemUrl(issue.workspaceId, issue.id),
 			createdBy: issue.createdByName,
 			createdAt: date(issue.createdAt),
@@ -563,6 +708,20 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		({ project }) =>
 			respond(async () =>
 				(await api.labels.find({ projectId: project })).map(labelView),
+			),
+	);
+
+	server.registerTool(
+		"list_fields",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's custom fields, in the order the project lists them, with their type: text, number, date, select, multi_select, person, url or checkbox. Options are the choices of a select or multi select field, and empty for other types. get_work_item shows an item's values under fields, and create_work_item and update_work_item take values by field name. Project admins add fields in project settings.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.customFields.find({ projectId: project })).map(fieldView),
 			),
 	);
 
@@ -829,7 +988,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest.",
+				"A work item with its parent, sub-items, labels, cycle, module, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -839,7 +998,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority and labels apply wherever you don't pass your own.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle or module unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority, labels and field values apply wherever you don't pass your own. Fields sets custom field values by name.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),
@@ -862,6 +1021,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					.describe(
 						"A work item template's name, as set in the project's settings. An unknown name fails with the project's template names.",
 					),
+				fields: FieldValues.optional(),
 			},
 		},
 		({
@@ -879,6 +1039,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			module,
 			parent,
 			template: templateName,
+			fields: fieldValues,
 		}) =>
 			respond(async () => {
 				const { project, states, members } = await projectContext(projectKey);
@@ -916,6 +1077,17 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 							project.id,
 						).id
 					: undefined;
+				const customFields = {
+					...template?.customFields,
+					...(fieldValues
+						? fieldsInput(
+								await api.customFields.find({ projectId: project.id }),
+								fieldValues,
+								members,
+								project.id,
+							)
+						: {}),
+				};
 				const created = await api.issue.create({
 					projectId: project.id,
 					workspaceId: project.workspaceId,
@@ -932,6 +1104,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					cycleId,
 					moduleId,
 					parentId: parent,
+					customFields,
 				});
 				if (labelIds.length > 0) {
 					await api.issue.setLabels({ id: created.id, labelIds });
@@ -944,7 +1117,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -989,6 +1162,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 				after: Key.optional().describe(
 					"Put this item directly below this other item's key in the project's backlog order. Pass before or after, not both.",
 				),
+				fields: FieldValues.optional(),
 			},
 		},
 		({
@@ -1007,6 +1181,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			parent,
 			before,
 			after,
+			fields: fieldValues,
 		}) =>
 			respond(async () => {
 				const issue = await api.issue.find({ issueId: key });
@@ -1035,6 +1210,14 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 								module,
 								issue.projectId,
 							).id;
+				const customFields = fieldValues
+					? fieldsInput(
+							await api.customFields.find({ projectId: issue.projectId }),
+							fieldValues,
+							members,
+							issue.projectId,
+						)
+					: undefined;
 				await api.issue.update({
 					id: issue.id,
 					title,
@@ -1056,6 +1239,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					parentId: parent,
 					before,
 					after,
+					customFields,
 				});
 				if (labelIds !== undefined) {
 					await api.issue.setLabels({ id: issue.id, labelIds });
