@@ -23,7 +23,7 @@ const utils = new Utils();
 
 /**
  * The events a webhook can be sent: everything that happens to a work item,
- * and a report reaching the project's triage queue.
+ * a report reaching the project's triage queue, and a release going out.
  */
 export const WEBHOOK_EVENT_TYPES = [
 	"issue.created",
@@ -46,9 +46,12 @@ export const WEBHOOK_EVENT_TYPES = [
 	"issue.pull_request_linked",
 	"issue.pull_request_merged",
 	"issue.pull_request_unlinked",
+	"issue.release_added",
+	"issue.release_removed",
 	"comment.created",
 	"comment.updated",
 	"intake_report.created",
+	"release.released",
 ] as const satisfies readonly DomainEventType[];
 
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];

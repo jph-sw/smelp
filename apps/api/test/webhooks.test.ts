@@ -434,6 +434,115 @@ describe("reports", () => {
 	});
 });
 
+describe("releases", () => {
+	const ADMIN = "wh-admin-1";
+
+	test("a release going out reaches the project's webhook once, and a chat says so", async () => {
+		await reset();
+		const json = await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["release.released"],
+		});
+		await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: `${listenerUrl}?chat`,
+			events: ["release.released"],
+			format: "slack",
+		});
+		const release = await admin.client.releases.create({
+			projectId: PROJECT,
+			name: "3.0",
+		});
+
+		await admin.client.releases.markReleased({
+			id: release.id,
+			releaseDate: "2026-12-01",
+		});
+		// Already released: a new date doesn't announce it again.
+		await admin.client.releases.markReleased({
+			id: release.id,
+			releaseDate: "2026-12-02",
+		});
+		await admin.client.releases.update({ id: release.id, name: "3.0.0" });
+		await settle();
+
+		expect(received).toHaveLength(2);
+		const raw = received.find((r) => !r.url.includes("chat")) as Received;
+		expect(verify(json.secret, raw)).toBe(true);
+		expect(raw.headers.get("x-smelp-event")).toBe("release.released");
+		expect(JSON.parse(raw.body)).toMatchObject({
+			type: "release.released",
+			projectId: PROJECT,
+			entityId: release.id,
+			actorId: admin.id,
+			payload: {
+				projectId: PROJECT,
+				projectName: "Webhooks",
+				name: "3.0",
+				releaseDate: "2026-12-01",
+			},
+		});
+		const chat = JSON.parse(
+			(received.find((r) => r.url.includes("chat")) as Received).body,
+		);
+		expect(chat.text).toBe(`${ADMIN} released 3.0 in Webhooks`);
+		expect(chat.blocks[0].text.text).toContain(
+			`/${WORKSPACE}/projects/${PROJECT}/releases|3.0>`,
+		);
+
+		// Setting the status by hand counts as releasing it too.
+		await admin.client.releases.update({
+			id: release.id,
+			status: "unreleased",
+		});
+		await admin.client.releases.update({ id: release.id, status: "released" });
+		await settle();
+		expect(received).toHaveLength(4);
+	});
+
+	test("a release set on or taken off an item is sent, in words for a chat", async () => {
+		await reset();
+		await admin.client.webhooks.create({
+			workspaceId: WORKSPACE,
+			projectId: PROJECT,
+			url: listenerUrl,
+			events: ["issue.release_added", "issue.release_removed"],
+			format: "mattermost",
+		});
+		const release = await admin.client.releases.create({
+			projectId: PROJECT,
+			name: "3.1",
+		});
+		const issueId = await newItem();
+		await admin.client.issue.update({
+			id: issueId,
+			fixReleaseIds: [release.id],
+			affectsReleaseIds: [release.id],
+		});
+		await admin.client.issue.update({ id: issueId, fixReleaseIds: [] });
+		await admin.client.releases.delete({ id: release.id });
+		await settle();
+
+		const texts = received.map((r) => JSON.parse(r.body).text as string);
+		expect(texts).toHaveLength(4);
+		expect(texts).toContainEqual(
+			`**${ADMIN}** added the fix release "3.1" to [${issueId} Hooked item](http://localhost/${WORKSPACE}/browse/${issueId})`,
+		);
+		expect(texts).toContainEqual(
+			expect.stringContaining('added the affected release "3.1" to'),
+		);
+		expect(texts).toContainEqual(
+			expect.stringContaining('removed the fix release "3.1" from'),
+		);
+		expect(texts).toContainEqual(
+			expect.stringContaining('deleted the release "3.1", taking it off'),
+		);
+	});
+});
+
 describe("chat presets", () => {
 	// The names chat messages use: display names, as createUser sets them.
 	const ADMIN = "wh-admin-1";

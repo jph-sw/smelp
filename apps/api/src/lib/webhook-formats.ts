@@ -202,6 +202,31 @@ function describe(event: StoredEvent): Pick<ChatMessage, "action" | "detail"> {
 				action: `unlinked ${pullRequest(p, p.oldValue)} from`,
 				detail: "",
 			};
+		case "issue.release_added":
+		case "issue.release_removed": {
+			const kind =
+				field === "affectsRelease" ? "affected release" : "fix release";
+			if (event.type === "issue.release_added") {
+				return {
+					action: `added the ${kind} ${quoted(p.newValue)} to`,
+					detail: "",
+				};
+			}
+			const name = quoted(p.oldValue);
+			if (p.reason === "deleted") {
+				return {
+					action: `deleted the release ${name}, taking it off`,
+					detail: "",
+				};
+			}
+			if (p.reason === "moved") {
+				return {
+					action: `dropped the ${kind} ${name} from`,
+					detail: "in the move",
+				};
+			}
+			return { action: `removed the ${kind} ${name} from`, detail: "" };
+		}
 		case "comment.created":
 			return { action: "commented on", detail: "" };
 		case "comment.updated":
@@ -223,6 +248,8 @@ export async function chatMessage(
 	const names = await userNames(event.actorId ? [event.actorId] : []);
 	if (event.type === "intake_report.created")
 		return reportMessage(event, appUrl, names);
+	if (event.type === "release.released")
+		return releaseMessage(event, appUrl, names);
 	const githubLogin = text(event.payload.githubLogin);
 	const actor =
 		(event.actorId && names.get(event.actorId)) ||
@@ -274,6 +301,28 @@ function reportMessage(
 			url: `${appUrl}/${encodeURIComponent(event.workspaceId)}/projects/${encodeURIComponent(projectId)}#triage`,
 		},
 		detail: projectName ? `to ${projectName}` : "",
+		excerpt: null,
+	};
+}
+
+// "Ana released 2.4 in Website", linking the project's releases: the release
+// is named in place of an item key.
+function releaseMessage(
+	event: StoredEvent,
+	appUrl: string,
+	names: Map<string, string>,
+): ChatMessage {
+	const projectId = text(event.payload.projectId) ?? "";
+	const projectName = text(event.payload.projectName);
+	return {
+		actor: (event.actorId && names.get(event.actorId)) || "Someone",
+		action: "released",
+		item: {
+			key: clip(text(event.payload.name) ?? "", TITLE_MAX),
+			title: "",
+			url: `${appUrl}/${encodeURIComponent(event.workspaceId)}/projects/${encodeURIComponent(projectId)}/releases`,
+		},
+		detail: projectName ? `in ${projectName}` : "",
 		excerpt: null,
 	};
 }

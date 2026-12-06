@@ -248,6 +248,10 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 		case "label.deleted":
 			details = { name: text("name") };
 			break;
+		case "release.released":
+			// The release's name and the release date it went out with.
+			details = { name: text("name"), to: text("releaseDate") };
+			break;
 		case "module.updated":
 		case "label.updated":
 			details = {
