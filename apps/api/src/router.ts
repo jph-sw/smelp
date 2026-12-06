@@ -226,6 +226,14 @@ import {
 } from "./routes/project-members";
 import { findProjects } from "./routes/projects";
 import {
+	createRelease,
+	deleteRelease,
+	findReleases,
+	markReleased,
+	reorderReleases,
+	updateRelease,
+} from "./routes/release";
+import {
 	createSavedView,
 	deleteSavedView,
 	findSavedViews,
@@ -475,6 +483,14 @@ export const router = {
 		create: createModule,
 		update: updateModule,
 		delete: deleteModule,
+	},
+	releases: {
+		find: findReleases,
+		create: createRelease,
+		update: updateRelease,
+		reorder: reorderReleases,
+		markReleased: markReleased,
+		delete: deleteRelease,
 	},
 	intake: {
 		open: openReportForm,
