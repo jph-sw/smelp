@@ -7,7 +7,7 @@ export type DonutSegment = {
 };
 
 const SIZE = 120;
-const RADIUS = 52;
+const RADIUS = 50;
 const THICKNESS = 18;
 // The surface gap between neighbouring segments, in px along the ring.
 const GAP = 2;
@@ -45,7 +45,6 @@ export function Donut({
 					offset += length;
 					return (
 						// biome-ignore lint/a11y/noStaticElementInteractions: the legend holds the same action for keyboards and screen readers
-						// biome-ignore lint/a11y/useKeyWithClickEvents: as above
 						<circle
 							key={segment.key}
 							cx={SIZE / 2}

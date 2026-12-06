@@ -37,6 +37,18 @@ const value = (key: string | null, label: string, filter: string | null) => ({
 });
 
 const RESULTS: Record<string, unknown> = {
+	"g-4": {
+		type: "breakdown",
+		data: {
+			query: "is:open",
+			savedSearchName: null,
+			total: 4,
+			segments: [
+				{ ...value("bug", "bug", "type:bug"), count: 3 },
+				{ ...value(null, "No label", null), count: 1 },
+			],
+		},
+	},
 	"g-1": {
 		type: "count",
 		data: {
@@ -113,6 +125,13 @@ function serve() {
 						{ rows: "priority", columns: "state" },
 						2,
 					),
+					gadget(
+						"g-4",
+						"breakdown",
+						"By type",
+						{ groupBy: "type", chart: "bar" },
+						3,
+					),
 				],
 			}),
 			"dashboards/gadgets/run": (input) =>
@@ -177,6 +196,22 @@ describe("chart gadgets", () => {
 			expect(router.state.location.search).toEqual({
 				q: '(type:bug OR type:story) priority:high state:"Todo"',
 			}),
+		);
+	});
+
+	test("a bar breakdown links each bar, and leaves a value search can't name as text", async () => {
+		serve();
+		const { user, router } = await renderApp("/team/dashboards/d-1");
+		const bars = await screen.findByRole("listitem", { name: "By type" });
+		await within(bars).findByText("No label");
+		expect(within(bars).queryByRole("link", { name: /No label/ })).toBeNull();
+		await user.click(
+			within(bars).getByRole("link", {
+				name: "Bug: 3 work items, open in search",
+			}),
+		);
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ q: "is:open type:bug" }),
 		);
 	});
 });

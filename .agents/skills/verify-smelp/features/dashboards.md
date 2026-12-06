@@ -1,6 +1,6 @@
 # Dashboards
 
-A member builds pages of gadgets in a workspace. Each gadget runs a search as the person viewing, so a dashboard only ever shows what that person can read. The first gadget type, Work items, lists the work items a search query (or a saved search) finds, with a row limit and chosen columns, in the same table as the search results page.
+A member builds pages of gadgets in a workspace. Each gadget runs a search as the person viewing, so a dashboard only ever shows what that person can read. Work items lists the work items a search query (or a saved search) finds, with a row limit and chosen columns, in the same table as the search results page. Count, Breakdown and Two-way table count every match through `issues/count` (no 50-item cap).
 
 ## Sub-features
 
@@ -11,6 +11,9 @@ A member builds pages of gadgets in a workspace. Each gadget runs a search as th
 - `dash-persist`: a reload shows the same order and sizes, and each gadget runs its query again.
 - `dash-grid`: four columns when the page is at least 56rem wide, two from 42rem, one below. A gadget's width is clamped to the columns there are. Narrow gadgets drop the Project, Assignee and Updated columns first (container queries).
 - `dash-phone`: at phone width, one column, a 16px gutter inside the app's pane, gadgets as tall as their content, no horizontal scroll.
+- `dash-count`: Type `Count`. One number for a query, `N work items`, and with `Show how many were created in the last 7 days` on (the default) `<n> created since <day>`: the matches created today or in the 6 days before. It doesn't claim what matched a week ago.
+- `dash-breakdown`: Type `Breakdown`, with `combobox "Group by"` (State, Assignee, Priority, Type, Label, Project, Cycle, Module) and `combobox "Chart"` (Donut, Bars). The donut has `list "Work items by <field>"` as its legend: a swatch, the value, `count · percent`, each a link named `<value>: <n> work items, open in search`. Clicking a ring segment or a legend link opens `/<workspace>/search?q=<query> <filter>`, like `is:open assignee:"vera"`. Past 7 values the rest fold into `<n> more` (grey, not a link). Bars show up to 12 rows. A value search can't name (`No label`) is text, not a link.
+- `dash-table`: Type `Two-way table`, with `combobox "Rows"` and `combobox "Columns"` (picking the other's field swaps them). A table with row headers, column headers and a Total column; each non-zero count links to the search with both values added. An OR query is wrapped in parentheses first.
 - `dash-shared`: a shared dashboard (the API's `dashboards/update` with `shared: true`; the sharing controls come with SMELP-331) opens read-only for other members: no `Edit`, no `Add gadget`, and a `Shared with the workspace` note. Their gadgets show only what they can read.
 
 ## How to get to it (user POV)
@@ -27,12 +30,14 @@ Preconditions:
 
 Steps:
 
-- **Proven journey.** `journeys/dashboards.mjs` creates a dashboard from the sidebar, adds two Work items gadgets with different queries, moves one earlier and makes the other wider and taller, adds an item through the API, reloads, and checks the same order and sizes, the new item in its gadget, the stored layout through `rpc dashboards/get`, and the phone layout at 375px.
+- **Proven journey.** `journeys/dashboards.mjs` creates a dashboard from the sidebar, adds two Work items gadgets with different queries, moves one earlier and makes the other wider and taller, adds an item through the API, reloads, and checks the same order and sizes, the new item in its gadget, the stored layout through `rpc dashboards/get`, and the phone layout at 375px. It then adds a Count of `type:bug is:open`, a Breakdown donut of `is:open` by assignee and a Two-way table, checks them against `rpc issues/count`, clicks vera's ring segment (computed from the circle's dash offset) through to the search, and compares the series colour in dark mode.
 - **Saved search.** Save a search on the results page first; `combobox "Show"` then appears in the Add gadget dialog. A gadget pointing at a saved search the viewer can't see shows `The saved search this gadget shows is gone or not shared.`
-- **Read back.** `smelp-verify rpc dashboards/find '{"workspaceId":"verify_team"}'`, `rpc dashboards/get '{"id":"<id>"}'`, `rpc dashboards/gadgets/run '{"id":"<gadget id>"}'`, or `sql "select title, position, width, height from dashboard_gadget"`.
+- **Read back.** `smelp-verify rpc dashboards/find '{"workspaceId":"verify_team"}'`, `rpc dashboards/get '{"id":"<id>"}'`, `rpc dashboards/gadgets/run '{"id":"<gadget id>"}'`, `rpc issues/count '{"workspaceId":"verify_team","query":"is:open","groupBy":["assignee"]}'`, or `sql "select title, position, width, height from dashboard_gadget"`.
 
 ## Gotchas
 
 - `getByRole("button", { name: "Edit" })` also matches `Edit <gadget title>`; pass `exact: true`.
 - The arrange toolbar is a roving tab stop: only one of its buttons is in the tab order at a time. Click by name rather than tabbing.
 - Gutters measured from the window include the app pane's 8px inset and 1px border on phones; measure from the pane.
+- The dashboard page scrolls inside the app pane, so a gadget low on the page is off screen for `page.mouse.click`: `scrollIntoViewIfNeeded()` first. The donut's ring is a stroked circle with an empty middle, so aim at the stroke, not the SVG's centre.
+- The count's number also appears in `<n> created since`; take `.first()` of a `getByText`.

@@ -40,7 +40,14 @@ function CountView({ workspaceId, data }: GadgetViewProps<"count">) {
 	return (
 		<div className="flex min-h-0 flex-1 flex-col justify-between gap-2">
 			<div className="flex flex-col gap-1">
-				<p className="text-4xl font-semibold tabular-nums">{data.total}</p>
+				<p className="flex items-baseline gap-2">
+					<span className="text-4xl font-semibold tabular-nums">
+						{data.total}
+					</span>
+					<span className="text-sm text-muted-foreground">
+						{data.total === 1 ? "work item" : "work items"}
+					</span>
+				</p>
 				{data.createdThisWeek !== null && (
 					<p className="text-sm text-muted-foreground">
 						<span className="font-medium text-foreground tabular-nums">
@@ -51,7 +58,7 @@ function CountView({ workspaceId, data }: GadgetViewProps<"count">) {
 				)}
 			</div>
 			<GadgetFooter workspaceId={workspaceId} query={data.query}>
-				{data.total === 1 ? "work item" : "work items"}
+				{data.savedSearchName}
 			</GadgetFooter>
 		</div>
 	);

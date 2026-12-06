@@ -1,8 +1,12 @@
 // Feature: features/dashboards.md (`dash-create`, `dash-gadget-add`,
-// `dash-arrange`, `dash-persist`, `dash-phone`).
+// `dash-arrange`, `dash-persist`, `dash-phone`, `dash-count`, `dash-breakdown`,
+// `dash-table`).
 // Creates a dashboard from the sidebar, adds two Work items gadgets with
 // different queries, moves and resizes them, reloads to see the same layout
-// with current results, and checks the single column at phone width.
+// with current results, and checks the single column at phone width. Then adds
+// a count of open bugs, a donut of open items by assignee and a two-way table,
+// clicks a donut segment through to the matching search, and looks at the
+// charts in dark mode.
 const stamp = Date.now();
 const alpha = `Alpha${stamp}`;
 const beta = `Beta${stamp}`;
@@ -132,4 +136,128 @@ export default async ({ page, seed, step, shot, aria, expect }) => {
 	expect(phone.lefts.every((x) => x === 16) && phone.rights.every((x) => x === 16), `16px gutters (left ${phone.lefts}, right ${phone.rights})`);
 	await shot("phone");
 	await aria("phone", page.getByRole("main"));
+
+	step("Chart gadgets: setup, open bugs (two for vera, one unassigned) and a closed one");
+	await page.setViewportSize({ width: 1280, height: 900 });
+	const veraId = (await rpc("auth/me", {})).user.id;
+	const done = (await rpc("states/find", { projectId: seed.projectId })).find((s) => s.name === "Done");
+	const bug = (title, extra = {}) =>
+		rpc("issue/create", {
+			title,
+			description: "",
+			state: state.id,
+			workspaceId: seed.workspaceId,
+			projectId: seed.projectId,
+			type: "bug",
+			assignee: null,
+			...extra,
+		});
+	const before = (await rpc("issues/count", { workspaceId: seed.workspaceId, query: "type:bug is:open" })).total;
+	await bug(`Bug ${stamp} a`, { assignee: veraId });
+	await bug(`Bug ${stamp} b`, { assignee: veraId });
+	await bug(`Bug ${stamp} c`);
+	await bug(`Bug ${stamp} closed`, { state: done.id, assignee: veraId });
+
+	const addChart = async (type, title, query, choices = {}) => {
+		await page.getByRole("button", { name: "Add gadget" }).first().click();
+		const dialog = page.getByRole("dialog", { name: "Add gadget" });
+		await dialog.waitFor();
+		await dialog.getByRole("combobox", { name: "Type" }).click();
+		await page.getByRole("option", { name: type, exact: true }).click();
+		await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+		await dialog.getByRole("textbox", { name: "Search query" }).fill(query);
+		for (const [box, option] of Object.entries(choices)) {
+			await dialog.getByRole("combobox", { name: box, exact: true }).click();
+			await page.getByRole("option", { name: option, exact: true }).click();
+		}
+		await shot(`add-${type.toLowerCase().replace(/\W+/g, "-")}`);
+		await dialog.getByRole("button", { name: "Add gadget" }).click();
+		await dialog.waitFor({ state: "hidden" });
+	};
+	step("Add Count, Breakdown (donut by assignee) and Two-way table gadgets in the Add gadget dialog");
+	await page.reload();
+	await page.getByRole("button", { name: "Edit", exact: true }).click();
+	await addChart("Count", "Open bugs", "type:bug is:open");
+	await addChart("Breakdown", "Open by assignee", "is:open", { "Group by": "Assignee", Chart: "Donut" });
+	await addChart("Two-way table", "Assignee by type", "is:open", { Rows: "Assignee", Columns: "Type" });
+	await page.getByRole("button", { name: "Done" }).click();
+	await page.getByRole("button", { name: "Edit", exact: true }).waitFor();
+
+	step("The count shows the open bugs, all of them counted by the API");
+	const expected = await rpc("issues/count", { workspaceId: seed.workspaceId, query: "type:bug is:open" });
+	const count = gadgets.getByRole("listitem", { name: "Open bugs" });
+	await count.getByText(String(expected.total), { exact: true }).first().waitFor();
+	expect(expected.total === before + 3, `issues/count says ${before} + 3 open bugs (${expected.total})`);
+	expect((await count.textContent()).includes(`${expected.total} created since`), "the count compares with bugs created in the last 7 days");
+
+	step("The donut's legend matches the API's counts by assignee");
+	const byAssignee = await rpc("issues/count", { workspaceId: seed.workspaceId, query: "is:open", groupBy: ["assignee"] });
+	const donut = gadgets.getByRole("listitem", { name: "Open by assignee" });
+	const legend = donut.getByRole("list", { name: "Work items by assignee" });
+	await legend.waitFor();
+	const legendText = await legend.getByRole("listitem").allTextContents();
+	const want = byAssignee.rows.map((r) => `${r.values[0].label}${r.count}`);
+	expect(
+		JSON.stringify(legendText.map((t) => t.replace(/ · \d+%$/, ""))) === JSON.stringify(want),
+		`legend ${JSON.stringify(legendText)} matches ${JSON.stringify(want)}`,
+	);
+	await aria("charts", page.getByRole("main"));
+	await donut.scrollIntoViewIfNeeded();
+	await shot("charts-light");
+
+	const table = gadgets.getByRole("listitem", { name: "Assignee by type" });
+	await table.getByRole("table").waitFor();
+	const cells = await rpc("issues/count", { workspaceId: seed.workspaceId, query: "is:open", groupBy: ["assignee", "type"] });
+	const veraBugs = cells.rows.find((r) => r.values[0].label === "vera" && r.values[1].key === "bug").count;
+	expect(
+		await table.getByRole("link", { name: `vera, Bug: ${veraBugs} work items, open in search` }).isVisible(),
+		`the table links vera's ${veraBugs} open bugs, as issues/count has them`,
+	);
+
+	step("Click vera's segment of the donut itself: the search opens narrowed to vera");
+	const veraIndex = byAssignee.rows.findIndex((r) => r.values[0].label === "vera");
+	await donut.locator("svg").scrollIntoViewIfNeeded();
+	const point = await donut.locator("svg circle").nth(veraIndex).evaluate((circle) => {
+		const svg = circle.ownerSVGElement;
+		const box = svg.getBoundingClientRect();
+		const r = Number(circle.getAttribute("r"));
+		const [dash] = circle.getAttribute("stroke-dasharray").split(" ").map(Number);
+		const start = -Number(circle.getAttribute("stroke-dashoffset"));
+		// The ring starts at the top and runs clockwise; aim at the segment's middle.
+		const angle = ((start + dash / 2) / (2 * Math.PI * r)) * 2 * Math.PI;
+		const scale = box.width / svg.viewBox.baseVal.width;
+		const cx = box.left + box.width / 2;
+		const cy = box.top + box.height / 2;
+		return { x: cx + Math.sin(angle) * r * scale, y: cy - Math.cos(angle) * r * scale };
+	});
+	await page.mouse.click(point.x, point.y);
+	await page.waitForURL(/\/search\?/);
+	const url = new URL(page.url());
+	expect(url.searchParams.get("q") === 'is:open assignee:"vera"', `search query is ${url.searchParams.get("q")}`);
+	const veraOpen = byAssignee.rows[veraIndex].count;
+	await page.getByRole("link", { name: `Bug ${stamp} a` }).waitFor();
+	await page.getByRole("link", { name: `Bug ${stamp} b` }).waitFor();
+	expect(await page.getByRole("link", { name: `Bug ${stamp} closed` }).count() === 0, "the closed bug isn't in the drilled search");
+	expect(await page.getByRole("link", { name: `Bug ${stamp} c` }).count() === 0, "the unassigned bug isn't in it either");
+	await shot("drilled-search");
+	step(`(vera has ${veraOpen} open items by the API)`);
+
+	step("Dark mode: same charts, series colours from the dark tokens");
+	await page.goBack();
+	await legend.waitFor();
+	const lightStroke = await donut.locator("svg circle").first().evaluate((c) => getComputedStyle(c).stroke);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await page.reload();
+	await legend.waitFor();
+	expect(await page.evaluate(() => document.documentElement.classList.contains("dark")), "the page is in dark mode");
+	const dark = await donut.evaluate((el) => {
+		const circle = el.querySelector("svg circle");
+		const text = el.querySelector("ul span.truncate");
+		return { stroke: getComputedStyle(circle).stroke, text: getComputedStyle(text).color, bg: getComputedStyle(document.body).backgroundColor };
+	});
+	expect(dark.stroke !== lightStroke, `segment colour changes for dark (${lightStroke} → ${dark.stroke})`);
+	step(`dark legend text ${dark.text} on ${dark.bg}`);
+	await donut.scrollIntoViewIfNeeded();
+	await shot("charts-dark");
+	await page.emulateMedia({ colorScheme: "light" });
 };
