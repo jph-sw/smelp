@@ -202,6 +202,7 @@ test("lists the tools an agent works with", async () => {
 		"create_label",
 		"create_module",
 		"create_project",
+		"create_release",
 		"create_work_item",
 		"create_workspace",
 		"get_work_item",
@@ -217,6 +218,7 @@ test("lists the tools an agent works with", async () => {
 		"list_my_work_items",
 		"list_notifications",
 		"list_projects",
+		"list_releases",
 		"list_states",
 		"list_work_items",
 		"list_workspaces",
@@ -228,6 +230,7 @@ test("lists the tools an agent works with", async () => {
 		"search_work_items",
 		"update_cycle",
 		"update_module",
+		"update_release",
 		"update_work_item",
 		"whoami",
 	]);
@@ -1805,6 +1808,175 @@ describe("creating cycles, modules and labels", () => {
 		expect(await value(leadAgent, "list_labels", { project: PLAN })).toEqual([
 			{ name: "Backend", color: "#3b82f6" },
 		]);
+	});
+});
+
+describe("releases", () => {
+	const REL = "MCPR";
+	let owner: User;
+	let ownerAgent: Client;
+	let helper: User;
+	let helperAgent: Client;
+
+	beforeAll(async () => {
+		owner = await createUser("Rhiannon");
+		helper = await createUser("Tamsin");
+		ownerAgent = await connect(owner.token, "198.18.5.9");
+		helperAgent = await connect(helper.token, "198.18.5.9");
+		const workspace = await value(ownerAgent, "create_workspace", {
+			name: "Release plans",
+		});
+		await value(ownerAgent, "create_project", {
+			workspace: workspace.id,
+			key: REL,
+			name: "Releases",
+		});
+		for (const spaceId of [workspace.id, REL]) {
+			await sql`INSERT INTO auth_space_member ${sql({
+				id: crypto.randomUUID(),
+				spaceId,
+				userId: helper.id,
+				role: "member",
+				createdAt: Date.now(),
+			})}`;
+		}
+	});
+
+	test("lists releases and sets them on items by name", async () => {
+		const created = await value(ownerAgent, "create_release", {
+			project: REL,
+			name: "2.4",
+			description: "Spring",
+			releaseDate: "2027-04-01",
+		});
+		expect(created).toEqual({
+			name: "2.4",
+			status: "unreleased",
+			startDate: null,
+			releaseDate: "2027-04-01",
+			description: "Spring",
+		});
+		await value(ownerAgent, "create_release", { project: REL, name: "2.5" });
+		expect(
+			(await value(helperAgent, "list_releases", { project: REL })).map(
+				(release: { name: string }) => release.name,
+			),
+		).toEqual(["2.4", "2.5"]);
+
+		const item = await value(helperAgent, "create_work_item", {
+			project: REL,
+			title: "Crash on save",
+			type: "bug",
+			fixReleases: ["2.5"],
+			affectsReleases: ["2.4", "2.4"],
+		});
+		expect([item.fixReleases, item.affectsReleases]).toEqual([
+			["2.5"],
+			["2.4"],
+		]);
+		const other = await value(helperAgent, "create_work_item", {
+			project: REL,
+			title: "No release yet",
+		});
+		expect([other.fixReleases, other.affectsReleases]).toEqual([[], []]);
+
+		const changed = await value(helperAgent, "update_work_item", {
+			key: item.key,
+			fixReleases: ["2.4", "2.5"],
+		});
+		expect([changed.fixReleases, changed.affectsReleases]).toEqual([
+			["2.4", "2.5"],
+			["2.4"],
+		]);
+		const listed = async (release: string | null) =>
+			(
+				await value(helperAgent, "list_work_items", { project: REL, release })
+			).items.map((entry: { key: string }) => entry.key);
+		expect(await listed("2.4")).toEqual([item.key]);
+		expect(await listed(null)).toEqual([other.key]);
+
+		const cleared = await value(helperAgent, "update_work_item", {
+			key: item.key,
+			affectsReleases: [],
+		});
+		expect([cleared.fixReleases, cleared.affectsReleases]).toEqual([
+			["2.4", "2.5"],
+			[],
+		]);
+	});
+
+	test("an unknown release names the project's releases and changes nothing", async () => {
+		const refused = await call(helperAgent, "create_work_item", {
+			project: REL,
+			title: "Never made",
+			fixReleases: ["9.9"],
+		});
+		expect(refused).toEqual({
+			isError: true,
+			text: 'No release "9.9" in MCPR. Releases: 2.4, 2.5',
+		});
+		const filter = await call(helperAgent, "list_work_items", {
+			project: REL,
+			release: "9.9",
+		});
+		expect(filter.isError).toBe(true);
+		const { items } = await value(helperAgent, "list_work_items", {
+			project: REL,
+		});
+		expect(
+			items.some((entry: { title: string }) => entry.title === "Never made"),
+		).toBe(false);
+	});
+
+	test("update_release renames and marks a release released", async () => {
+		const renamed = await value(ownerAgent, "update_release", {
+			project: REL,
+			release: "2.5",
+			name: "2.5.0",
+			startDate: "2027-05-01",
+		});
+		expect(renamed).toMatchObject({ name: "2.5.0", startDate: "2027-05-01" });
+
+		const released = await value(ownerAgent, "update_release", {
+			project: REL,
+			release: "2.4",
+			status: "released",
+		});
+		expect(released).toMatchObject({
+			status: "released",
+			releaseDate: "2027-04-01",
+		});
+		const dated = await value(ownerAgent, "update_release", {
+			project: REL,
+			release: "2.5.0",
+			releaseDate: "2027-06-01",
+			status: "released",
+		});
+		expect(dated).toMatchObject({
+			status: "released",
+			releaseDate: "2027-06-01",
+		});
+		const logged = (await sql`
+			SELECT json_extract(metadata, '$.name') AS name FROM activity_logs
+			WHERE action = 'release.released'
+				AND json_extract(metadata, '$.projectId') = ${REL}
+			ORDER BY rowid
+		`) as { name: string }[];
+		expect(logged.map((row) => row.name)).toEqual(["2.4", "2.5.0"]);
+	});
+
+	test("a member who isn't a project admin can't change releases", async () => {
+		for (const [tool, args] of [
+			["create_release", { project: REL, name: "Rogue" }],
+			["update_release", { project: REL, release: "2.4", name: "Rogue" }],
+		] as const) {
+			expect((await call(helperAgent, tool, args)).isError).toBe(true);
+		}
+		expect(
+			(await value(helperAgent, "list_releases", { project: REL })).map(
+				(release: { name: string }) => release.name,
+			),
+		).toEqual(["2.4", "2.5.0"]);
 	});
 });
 
