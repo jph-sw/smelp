@@ -49,17 +49,22 @@ function serve(saved: Saved[] = []) {
 			],
 			"savedSearches/find": () => saved,
 			"savedSearches/create": (input) => {
+				const { shared, ...fields } = input as {
+					name: string;
+					query: string;
+					shared: boolean;
+				};
 				const created = {
 					id: "s-1",
 					workspaceId: "team",
 					userId: "me",
-					shared: 0,
+					shared: shared ? 1 : 0,
 					createdAt: 0,
 					updatedAt: 0,
 					canEdit: true,
-					...(input as { name: string; query: string; shared: boolean }),
+					...fields,
 				};
-				saved.push({ ...created, shared: created.shared ? 1 : 0 });
+				saved.push(created);
 				return created;
 			},
 		},
