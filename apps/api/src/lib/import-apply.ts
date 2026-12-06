@@ -213,6 +213,12 @@ export async function applyPlan(
 				for (const rows of chunks(write.issueLabels, 1000)) {
 					await tx`INSERT INTO issue_label ${tx(rows)}`;
 				}
+				for (const rows of chunks(write.releases, 400)) {
+					await tx`INSERT INTO release ${tx(rows)}`;
+				}
+				for (const rows of chunks(write.issueReleases, 1000)) {
+					await tx`INSERT INTO issue_release ${tx(rows)}`;
+				}
 				await writeCustomFields(tx, write);
 				// Everyone on an item watches it: its author, its assignee and its commenters.
 				const watchers = new Map<string, Set<string>>();

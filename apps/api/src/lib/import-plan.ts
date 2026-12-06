@@ -74,6 +74,10 @@ export type ImportIssue = {
 	sprints: string[];
 	/** A milestone or similar grouping, which becomes a module. */
 	milestone?: string | null;
+	/** Versions that ship the item, which become its fix releases. */
+	fixVersions?: string[];
+	/** Versions a bug was found in, which become its affected releases. */
+	affectsVersions?: string[];
 	/** The item's page in the source, added as a link on the imported item. */
 	url?: string | null;
 	parentId: string | null;
@@ -205,6 +209,7 @@ export type DryRunProject = {
 	members: number;
 	cycles: number;
 	modules: number;
+	releases: number;
 	customFields: number;
 };
 
@@ -231,6 +236,11 @@ export type DryRun = {
 		startDate: string | null;
 		endDate: string | null;
 	}[];
+	/**
+	 * Releases the import creates from versions, ignoring case, in the order the
+	 * file first names them. Each project that uses one gets its own.
+	 */
+	releases: { name: string; items: number }[];
 	/** Custom field columns that have a value in the included projects. */
 	customFields: {
 		name: string;
@@ -255,6 +265,7 @@ export type DryRun = {
 		relations: number;
 		cycles: number;
 		modules: number;
+		releases: number;
 		customFields: number;
 	};
 	warnings: string[];
@@ -270,6 +281,8 @@ export type ProjectWrite = {
 	states: tables["state"][];
 	cycles: tables["cycle"][];
 	modules: tables["module"][];
+	releases: tables["release"][];
+	issueReleases: tables["issue_release"][];
 	record: tables["import_record"];
 	issues: tables["issue"][];
 	comments: tables["comment"][];
@@ -307,6 +320,8 @@ const FOOTER_MAX = 2_000;
 const LABEL_NAME_MAX = 32;
 const MODULE_NAME_MAX = 80;
 const MODULE_DESCRIPTION_MAX = 2_000;
+const RELEASE_NAME_MAX = 80;
+const RELEASES_PER_KIND_MAX = 50;
 // Labels without a color in the source, so each one gets the next of these in turn.
 const LABEL_COLORS = [
 	"#3b82f6",
@@ -759,6 +774,31 @@ export function buildPlan<I extends ImportIssue>(
 		);
 	}
 
+	// ---- Releases ---------------------------------------------------------------
+	// A version name, as a release takes it. Names that differ only in case are one
+	// release, and the first spelling wins.
+	const releaseName = (raw: string) =>
+		clip(raw.trim(), RELEASE_NAME_MAX).trim();
+	const versionsOf = (issue: I) => ({
+		fix: issue.fixVersions ?? [],
+		affects: issue.affectsVersions ?? [],
+	});
+	const releaseItems = new Map<string, { name: string; items: number }>();
+	for (const issue of items) {
+		const { fix, affects } = versionsOf(issue);
+		const keys = new Set<string>();
+		for (const raw of [...fix, ...affects]) {
+			const name = releaseName(raw);
+			if (!name) continue;
+			const key = name.toLowerCase();
+			if (!releaseItems.has(key)) releaseItems.set(key, { name, items: 0 });
+			keys.add(key);
+		}
+		for (const key of keys) {
+			(releaseItems.get(key) as { items: number }).items++;
+		}
+	}
+
 	// ---- Custom fields ----------------------------------------------------------
 	// Someone the import already knows by account id or name, and who they map to.
 	const sourcePerson = (raw: string) =>
@@ -895,6 +935,32 @@ export function buildPlan<I extends ImportIssue>(
 				modules.set(key, module);
 			}
 			return module.id;
+		};
+
+		const releases = new Map<string, tables["release"]>();
+		const issueReleases: tables["issue_release"][] = [];
+		const releaseOf = (raw: string) => {
+			const name = releaseName(raw);
+			if (!name) return null;
+			const key = name.toLowerCase();
+			let release = releases.get(key);
+			if (!release) {
+				release = {
+					id: crypto.randomUUID(),
+					projectId: p.id,
+					name,
+					description: "",
+					startDate: null,
+					releaseDate: null,
+					status: "unreleased",
+					position: releases.size,
+					createdAt: ctx.now,
+					createdBy: importerId,
+					updatedAt: ctx.now,
+				};
+				releases.set(key, release);
+			}
+			return release;
 		};
 
 		const memberIds = new Set<string>();
@@ -1047,6 +1113,18 @@ export function buildPlan<I extends ImportIssue>(
 				});
 			}
 
+			const versions = versionsOf(issue);
+			for (const kind of ["fix", "affects"] as const) {
+				const onList = new Set<string>();
+				for (const raw of versions[kind]) {
+					const release = releaseOf(raw);
+					if (!release || onList.has(release.id)) continue;
+					if (onList.size >= RELEASES_PER_KIND_MAX) break;
+					onList.add(release.id);
+					issueReleases.push({ issueId: id, releaseId: release.id, kind });
+				}
+			}
+
 			const onItem = new Set<string>();
 			for (const sourceLabel of issue.labels) {
 				const name = clip(sourceLabel.trim(), LABEL_NAME_MAX).trim();
@@ -1138,6 +1216,8 @@ export function buildPlan<I extends ImportIssue>(
 			states,
 			cycles: byStart,
 			modules: [...modules.values()],
+			releases: [...releases.values()],
+			issueReleases,
 			record: {
 				id: crypto.randomUUID(),
 				workspaceId: ctx.workspaceId,
@@ -1205,6 +1285,7 @@ export function buildPlan<I extends ImportIssue>(
 			members: write ? write.members.length : 0,
 			cycles: write?.cycles.length ?? 0,
 			modules: write?.modules.length ?? 0,
+			releases: write?.releases.length ?? 0,
 			customFields: write?.customFields.length ?? 0,
 		};
 	});
@@ -1238,6 +1319,7 @@ export function buildPlan<I extends ImportIssue>(
 			startDate: mapping.sprints?.[name]?.startDate ?? null,
 			endDate: mapping.sprints?.[name]?.endDate ?? null,
 		})),
+		releases: [...releaseItems.values()],
 		customFields: columns.map((column) => ({
 			name: column.name,
 			items: column.items,
@@ -1264,6 +1346,7 @@ export function buildPlan<I extends ImportIssue>(
 			relations: relations.length,
 			cycles: writes.reduce((n, w) => n + w.cycles.length, 0),
 			modules: writes.reduce((n, w) => n + w.modules.length, 0),
+			releases: writes.reduce((n, w) => n + w.releases.length, 0),
 			customFields: writes.reduce((n, w) => n + w.customFields.length, 0),
 		},
 		warnings,

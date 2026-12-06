@@ -47,6 +47,7 @@ const dryRun = (overrides: Record<string, unknown> = {}) => ({
 		},
 	],
 	sprints: [],
+	releases: [],
 	customFields: [],
 	candidates: [{ id: me.id, displayName: me.displayName, email: me.email }],
 	totals: {
@@ -192,6 +193,19 @@ describe("Jira import", () => {
 				mapping: { customFields: { Customer: "skip" } },
 			}),
 		);
+	});
+
+	test("the review lists the releases made from versions", async () => {
+		serve("admin", {
+			"jiraImport/preview": () =>
+				dryRun({ releases: [{ name: "2.4 beta", items: 3 }] }),
+		});
+		const { user } = await openImport();
+		await upload(user);
+
+		expect(screen.getByText("Jira versions to releases")).toBeTruthy();
+		const row = screen.getByText("2.4 beta").closest("li") as HTMLElement;
+		expect(within(row).getByText("3 item(s)")).toBeTruthy();
 	});
 
 	test("errors in the file keep the import button off", async () => {
