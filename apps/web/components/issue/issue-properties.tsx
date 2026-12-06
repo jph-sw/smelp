@@ -29,6 +29,7 @@ import {
 } from "#/lib/data/issue";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
+import type { Release } from "#/lib/data/release";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
 import { type IssuePriority, isIssuePriority } from "#/lib/issue-priorities";
@@ -70,6 +71,7 @@ import {
 	QUIET_TRIGGER,
 	REVEAL_ON_ROW_HOVER,
 } from "./property-group";
+import { ReleaseSelect } from "./release-select";
 import { StateDot } from "./state-dot";
 
 const NO_MODULE = "none";
@@ -82,6 +84,8 @@ const QUIET_INPUT =
 type IssueDetail = tables["issue"] & {
 	labelIds: string[];
 	customFields: Record<string, CustomFieldValue>;
+	fixReleaseIds: string[];
+	affectsReleaseIds: string[];
 	createdByName: string | null;
 	updatedByName: string | null;
 };
@@ -295,6 +299,7 @@ export function IssueProperties({
 	modules,
 	cycles,
 	labels,
+	releases,
 	customFields,
 	onUpdate,
 }: {
@@ -310,6 +315,8 @@ export function IssueProperties({
 	/** The project's cycles, for the Cycle selector. */
 	cycles: { id: string; name: string }[];
 	labels: Label[];
+	/** The project's releases, in their list order. */
+	releases: Release[];
 	/** The project's custom fields, in their list order. */
 	customFields: CustomField[];
 	onUpdate: (changes: {
@@ -323,6 +330,8 @@ export function IssueProperties({
 		dueDate?: string | null;
 		estimate?: number | null;
 		customFields?: Record<string, CustomFieldValue | null>;
+		fixReleaseIds?: string[];
+		affectsReleaseIds?: string[];
 	}) => void;
 }) {
 	const navigate = useNavigate();
@@ -529,6 +538,34 @@ export function IssueProperties({
 					disabled={!canWrite}
 					onChange={(estimate) => onUpdate({ estimate })}
 				/>
+				{/* A project that doesn't use releases isn't shown empty pickers. */}
+				{(releases.length > 0 || issue.fixReleaseIds.length > 0) && (
+					<PropertyRow label="Fix release">
+						<ReleaseSelect
+							label="Fix release"
+							value={issue.fixReleaseIds}
+							releases={releases}
+							disabled={!canWrite}
+							className={QUIET_TRIGGER}
+							onChange={(fixReleaseIds) => onUpdate({ fixReleaseIds })}
+						/>
+					</PropertyRow>
+				)}
+				{issue.type === "bug" &&
+					(releases.length > 0 || issue.affectsReleaseIds.length > 0) && (
+						<PropertyRow label="Affects release">
+							<ReleaseSelect
+								label="Affects release"
+								value={issue.affectsReleaseIds}
+								releases={releases}
+								disabled={!canWrite}
+								className={QUIET_TRIGGER}
+								onChange={(affectsReleaseIds) =>
+									onUpdate({ affectsReleaseIds })
+								}
+							/>
+						</PropertyRow>
+					)}
 			</PropertyGroup>
 
 			<PropertyGroup title="Organization">

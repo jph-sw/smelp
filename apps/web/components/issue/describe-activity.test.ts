@@ -145,3 +145,33 @@ describe("pull request activity", () => {
 		expect(merged("gitea")).toBe("merged pull request #12 on Gitea or Forgejo");
 	});
 });
+
+describe("release changes", () => {
+	const release = (
+		action: string,
+		field: string,
+		oldValue: string | null,
+		newValue: string | null,
+		reason: string | null = null,
+	) => describeActivity({ action, field, oldValue, newValue, reason }, [], []);
+
+	test("names the list and the release", () => {
+		expect(release("issue.release_added", "fixRelease", null, "2.4")).toBe(
+			"added the fix release 2.4",
+		);
+		expect(
+			release("issue.release_removed", "affectsRelease", "2.3", null),
+		).toBe("removed the affected release 2.3");
+	});
+
+	test("says why when a move or a deleted release took it off", () => {
+		expect(
+			release("issue.release_removed", "fixRelease", "2.4", null, "moved"),
+		).toBe(
+			"dropped the fix release 2.4 in the move: the new project has no release with that name",
+		);
+		expect(
+			release("issue.release_removed", "fixRelease", "2.4", null, "deleted"),
+		).toBe("deleted the release 2.4, taking it off this work item");
+	});
+});

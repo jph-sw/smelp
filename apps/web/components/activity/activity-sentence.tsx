@@ -296,6 +296,35 @@ export function ActivitySentence({
 					removed the label <Strong>{d.name}</Strong> from {issue}
 				</>
 			);
+		case "issue.release_added":
+		case "issue.release_removed": {
+			const list =
+				d.field === "affectsRelease" ? "affected release" : "fix release";
+			const name = <Strong>{d.name}</Strong>;
+			if (d.reason === "deleted") {
+				return (
+					<>
+						deleted the release {name}, taking it off {issue}
+					</>
+				);
+			}
+			if (d.reason === "moved") {
+				return (
+					<>
+						dropped the {list} {name} from {issue} in the move
+					</>
+				);
+			}
+			return event.type === "issue.release_added" ? (
+				<>
+					added the {list} {name} to {issue}
+				</>
+			) : (
+				<>
+					removed the {list} {name} from {issue}
+				</>
+			);
+		}
 		case "issue.link_added":
 			return d.name ? (
 				<>

@@ -166,6 +166,16 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 				reason: text("reason"),
 			};
 			break;
+		case "issue.release_added":
+		case "issue.release_removed":
+			// Which list ("fixRelease" or "affectsRelease"), the release's name, and
+			// "moved" or "deleted" when it wasn't an edit of the item.
+			details = {
+				field: row.field,
+				name: row.newValue ?? row.oldValue,
+				reason: text("reason"),
+			};
+			break;
 		case "issue.moved":
 			// The item's old and new keys.
 			details = { from: row.oldValue, to: row.newValue };

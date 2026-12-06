@@ -24,6 +24,7 @@ const Search = v.object({
 	priority: v.optional(Param),
 	cycle: v.optional(Param),
 	module: v.optional(Param),
+	release: v.optional(ParamList),
 	due: v.optional(Param),
 	view: v.optional(Param),
 	sort: v.optional(Param),

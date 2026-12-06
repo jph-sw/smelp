@@ -137,6 +137,9 @@ export const updateIssue = (input: {
 	estimate?: number | null;
 	/** Values by field id; null clears one. */
 	customFields?: Record<string, CustomFieldValue | null>;
+	/** Release ids; a list replaces the item's list of that kind. */
+	fixReleaseIds?: string[];
+	affectsReleaseIds?: string[];
 	before?: string;
 	after?: string;
 }) => orpc.issue.update(input);

@@ -5,6 +5,7 @@ import {
 	effectiveBoardFilters,
 	isFiltered,
 	matchesFilters,
+	NO_RELEASE,
 	parseBoardFilters,
 	parseBoardSearch,
 	recallBoardSearch,
@@ -490,5 +491,20 @@ describe("custom field filters", () => {
 			group: "field:tier",
 			sort: "-field:owner",
 		});
+	});
+});
+
+describe("the fix release filter", () => {
+	const items = [
+		issue("REL-1"),
+		{ ...issue("REL-2"), fixReleaseIds: ["r1"] },
+		{ ...issue("REL-3"), fixReleaseIds: ["r1", "r2"] },
+	];
+
+	test("shows items with any chosen release, or none with NO_RELEASE", () => {
+		expect(shown({ release: "r2" }, items)).toEqual(["REL-3"]);
+		expect(shown({ release: ["r1"] }, items)).toEqual(["REL-2", "REL-3"]);
+		expect(shown({ release: [NO_RELEASE] }, items)).toEqual(["REL-1"]);
+		expect(isFiltered(parseBoardFilters({ release: "r1" }))).toBe(true);
 	});
 });

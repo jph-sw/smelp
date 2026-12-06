@@ -43,6 +43,8 @@ const issue = {
 	estimate: null,
 	labelIds: [],
 	customFields: {},
+	fixReleaseIds: [],
+	affectsReleaseIds: [],
 	createdByName: null,
 	updatedByName: null,
 	createdAt: 0,
@@ -71,6 +73,7 @@ async function renderProperties({ canWrite = true } = {}) {
 				modules={[]}
 				cycles={[]}
 				labels={labels}
+				releases={[]}
 				customFields={[]}
 				onUpdate={onUpdate}
 			/>

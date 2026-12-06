@@ -10,6 +10,7 @@ import {
 	isFiltered,
 	NO_CYCLE,
 	NO_MODULE,
+	NO_RELEASE,
 	UNCHECKED,
 } from "#/lib/board-filters";
 import {
@@ -22,6 +23,7 @@ import {
 } from "#/lib/board-grouping";
 import type { CustomField } from "#/lib/data/custom-field";
 import type { Label } from "#/lib/data/label";
+import type { Release } from "#/lib/data/release";
 import { isIssuePriority } from "#/lib/issue-priorities";
 import { isIssueType } from "#/lib/issue-types";
 import { cn } from "#/lib/utils";
@@ -96,6 +98,7 @@ export function BoardFilterBar({
 	modules,
 	cycles,
 	labels,
+	releases = [],
 	shownCount,
 	totalCount,
 	opensOnCurrentCycle,
@@ -116,6 +119,8 @@ export function BoardFilterBar({
 		status: "upcoming" | "current" | "completed";
 	}[];
 	labels: Label[];
+	/** The project's releases, for the Fix release filter. */
+	releases?: Release[];
 	shownCount: number;
 	totalCount: number;
 	/** Shown after the filters, like saving them as a view. */
@@ -240,6 +245,23 @@ export function BoardFilterBar({
 							...cycles.map((cycle) => ({
 								label: cycle.name,
 								value: cycle.id,
+							})),
+						]}
+					/>
+				)}
+				{releases.length > 0 && (
+					<FilterSelect
+						label="Filter by fix release"
+						value={filters.release?.[0]}
+						onChange={(release) =>
+							onChange({ ...filters, release: release ? [release] : undefined })
+						}
+						items={[
+							{ label: "All releases", value: ALL },
+							{ label: "No fix release", value: NO_RELEASE },
+							...releases.map((release) => ({
+								label: release.name,
+								value: release.id,
 							})),
 						]}
 					/>

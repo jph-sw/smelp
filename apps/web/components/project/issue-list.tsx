@@ -44,6 +44,7 @@ import {
 } from "#/lib/board-grouping";
 import type { CustomField } from "#/lib/data/custom-field";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
+import type { Release } from "#/lib/data/release";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
 import {
@@ -150,14 +151,19 @@ const COLUMNS: Record<ListSortColumn, { label: string; className?: string }> = {
 
 const FIELD_COLUMN = "hidden w-28 sm:table-cell lg:w-36";
 
+/** The id `shown` uses for the Fix release column, which no field id can be. */
+export const FIX_RELEASE_COLUMN = "fixRelease";
+
 /**
  * The project's custom fields, the ones shown as columns by id, in order, and
- * with `onShownChange` a menu to pick them.
+ * with `onShownChange` a menu to pick them. With `releases`, the menu also offers
+ * a Fix release column, shown before the fields as FIX_RELEASE_COLUMN.
  */
 export type ListCustomFields = {
 	fields: CustomField[];
 	shown: readonly string[];
 	onShownChange?: (shown: string[]) => void;
+	releases?: Release[];
 };
 
 const ABOVE_ROW_LINK = "relative z-10 cursor-pointer";
@@ -614,11 +620,22 @@ function ColumnPicker({
 	fields,
 	shown,
 	onShownChange,
+	offerFixRelease,
 }: {
 	fields: CustomField[];
 	shown: readonly string[];
 	onShownChange: (shown: string[]) => void;
+	offerFixRelease: boolean;
 }) {
+	// Columns keep the menu's order, whichever was picked first.
+	const order = [
+		...(offerFixRelease ? [FIX_RELEASE_COLUMN] : []),
+		...fields.map((field) => field.id),
+	];
+	const toggle = (column: string, checked: boolean) =>
+		onShownChange(
+			order.filter((id) => (id === column ? checked : shown.includes(id))),
+		);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -629,28 +646,33 @@ function ColumnPicker({
 				Columns
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-48">
-				<DropdownMenuGroup>
-					<DropdownMenuLabel>Custom fields</DropdownMenuLabel>
-					{fields.map((field) => (
+				{offerFixRelease && (
+					<DropdownMenuGroup>
+						<DropdownMenuLabel>Planning</DropdownMenuLabel>
 						<DropdownMenuCheckboxItem
-							key={field.id}
-							value={field.id}
-							checked={shown.includes(field.id)}
-							onCheckedChange={(checked) =>
-								onShownChange(
-									// Columns keep the fields' order, whichever was picked first.
-									fields
-										.map((each) => each.id)
-										.filter((id) =>
-											id === field.id ? checked : shown.includes(id),
-										),
-								)
-							}
+							value={FIX_RELEASE_COLUMN}
+							checked={shown.includes(FIX_RELEASE_COLUMN)}
+							onCheckedChange={(checked) => toggle(FIX_RELEASE_COLUMN, checked)}
 						>
-							{field.name}
+							Fix release
 						</DropdownMenuCheckboxItem>
-					))}
-				</DropdownMenuGroup>
+					</DropdownMenuGroup>
+				)}
+				{fields.length > 0 && (
+					<DropdownMenuGroup>
+						<DropdownMenuLabel>Custom fields</DropdownMenuLabel>
+						{fields.map((field) => (
+							<DropdownMenuCheckboxItem
+								key={field.id}
+								value={field.id}
+								checked={shown.includes(field.id)}
+								onCheckedChange={(checked) => toggle(field.id, checked)}
+							>
+								{field.name}
+							</DropdownMenuCheckboxItem>
+						))}
+					</DropdownMenuGroup>
+				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -716,6 +738,7 @@ export function IssueList({
 		blockedBy?: readonly Blocker[];
 		subItems?: Progress | null;
 		customFields?: Record<string, CustomFieldValue>;
+		fixReleaseIds?: string[];
 	})[];
 	states: tables["state"][];
 	members: ProjectMember[];
@@ -730,6 +753,15 @@ export function IssueList({
 	customFields?: ListCustomFields;
 }) {
 	const fields = customFields?.fields ?? [];
+	const releases = customFields?.releases ?? [];
+	const offerFixRelease = releases.length > 0;
+	const showFixRelease =
+		offerFixRelease && (customFields?.shown ?? []).includes(FIX_RELEASE_COLUMN);
+	const releaseNames = (ids: readonly string[] | undefined) =>
+		releases
+			.filter((release) => ids?.includes(release.id))
+			.map((release) => release.name)
+			.join(", ");
 	const shownFields = (customFields?.shown ?? []).flatMap(
 		(id) => fields.find((field) => field.id === id) ?? [],
 	);
@@ -926,6 +958,7 @@ export function IssueList({
 	const columnCount =
 		LIST_SORT_COLUMNS.length +
 		shownFields.length +
+		(showFixRelease ? 1 : 0) +
 		(moving ? 1 : 0) +
 		(selection ? 1 : 0);
 	const memberName = (userId: string) => memberById.get(userId)?.displayName;
@@ -1194,6 +1227,23 @@ export function IssueList({
 						)
 					)}
 				</TableCell>
+				{showFixRelease && (
+					<TableCell className={cn(FIELD_COLUMN, CELL)}>
+						<span
+							className={cn(
+								ABOVE_ROW_LINK,
+								"block w-fit max-w-full truncate text-xs text-muted-foreground",
+							)}
+							title={
+								releaseNames(issue.fixReleaseIds)
+									? `Fix release: ${releaseNames(issue.fixReleaseIds)}`
+									: undefined
+							}
+						>
+							{releaseNames(issue.fixReleaseIds)}
+						</span>
+					</TableCell>
+				)}
 				{shownFields.map((field) => {
 					const text = customFieldText(
 						field,
@@ -1254,18 +1304,22 @@ export function IssueList({
 					onAssign={(id, assignee) => onFieldChange(id, { assignee })}
 				/>
 			)}
-			{(sorting || (customFields?.onShownChange && fields.length > 0)) && (
+			{(sorting ||
+				(customFields?.onShownChange &&
+					(fields.length > 0 || offerFixRelease))) && (
 				<div className="flex items-center gap-1">
 					{sorting && (
 						<CompactSortBar sorting={sorting} columns={sortColumns} />
 					)}
-					{customFields?.onShownChange && fields.length > 0 && (
-						<ColumnPicker
-							fields={fields}
-							shown={customFields.shown}
-							onShownChange={customFields.onShownChange}
-						/>
-					)}
+					{customFields?.onShownChange &&
+						(fields.length > 0 || offerFixRelease) && (
+							<ColumnPicker
+								fields={fields}
+								shown={customFields.shown}
+								onShownChange={customFields.onShownChange}
+								offerFixRelease={offerFixRelease}
+							/>
+						)}
 				</div>
 			)}
 			<div className="overflow-hidden rounded-md border">
@@ -1296,7 +1350,17 @@ export function IssueList({
 									</span>
 								</TableHead>
 							)}
-							{sortColumns.map(({ column, label }) => (
+							{sortColumns.flatMap(({ column, label }, index) => [
+								// The Fix release column sits between the built-in columns
+								// and the custom fields, and doesn't sort.
+								index === LIST_SORT_COLUMNS.length && showFixRelease && (
+									<TableHead
+										key={FIX_RELEASE_COLUMN}
+										className={cn("h-8 text-xs", FIELD_COLUMN)}
+									>
+										Fix release
+									</TableHead>
+								),
 								<ColumnHeader
 									key={column}
 									column={column}
@@ -1307,8 +1371,14 @@ export function IssueList({
 											: FIELD_COLUMN
 									}
 									sorting={sorting}
-								/>
-							))}
+								/>,
+							])}
+							{sortColumns.length === LIST_SORT_COLUMNS.length &&
+								showFixRelease && (
+									<TableHead className={cn("h-8 text-xs", FIELD_COLUMN)}>
+										Fix release
+									</TableHead>
+								)}
 							{moving && (
 								<TableHead className={cn("h-8", MOVE_COLUMN)}>
 									<span className="sr-only">Move</span>

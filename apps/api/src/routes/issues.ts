@@ -15,6 +15,7 @@ import { fieldConditions, fieldMatchError } from "../lib/custom-field-search";
 import { customFieldValuesOfIssues } from "../lib/custom-field-values";
 import { Day } from "../lib/day";
 import { movedIssueIds } from "../lib/issue-redirect";
+import { releaseIdsByIssue } from "../lib/issue-releases";
 import { labelIdsByIssue } from "../lib/labels";
 import { toPage } from "../lib/pages";
 import {
@@ -75,12 +76,14 @@ export const findIssues = base
 			id,
 		}));
 		const ids = page.items.map(({ id }) => id);
-		const [labelIds, blockers, subItems, customFields] = await Promise.all([
-			labelIdsByIssue(ids),
-			openBlockersByIssue(ids, viewer),
-			subItemProgressByIssue(ids),
-			customFieldValuesOfIssues(ids),
-		]);
+		const [labelIds, blockers, subItems, customFields, releases] =
+			await Promise.all([
+				labelIdsByIssue(ids),
+				openBlockersByIssue(ids, viewer),
+				subItemProgressByIssue(ids),
+				customFieldValuesOfIssues(ids),
+				releaseIdsByIssue(ids),
+			]);
 
 		return {
 			items: page.items.map((issue) => ({
@@ -89,6 +92,8 @@ export const findIssues = base
 				blockedBy: blockers.get(issue.id) ?? [],
 				subItems: subItems.get(issue.id) ?? null,
 				customFields: customFields.get(issue.id) ?? {},
+				fixReleaseIds: releases.get(issue.id)?.fixReleaseIds ?? [],
+				affectsReleaseIds: releases.get(issue.id)?.affectsReleaseIds ?? [],
 			})),
 			next: page.next,
 		};
@@ -582,6 +587,26 @@ function filterConditions(
 			),
 		);
 	}
+	for (const kind of ["fix", "affects"] as const) {
+		const names = kind === "fix" ? filters.release : filters.affects;
+		if (names.length === 0) continue;
+		conditions.push(
+			anyOf(names, (name) =>
+				NO_VALUE.includes(name.toLowerCase())
+					? sql`NOT EXISTS (
+						SELECT 1 FROM issue_release
+						WHERE issue_release.issueId = issue.id AND issue_release.kind = ${kind}
+					)`
+					: sql`EXISTS (
+						SELECT 1 FROM issue_release
+						JOIN release ON release.id = issue_release.releaseId
+						WHERE issue_release.issueId = issue.id
+							AND issue_release.kind = ${kind}
+							AND lower(release.name) = lower(${name})
+					)`,
+			),
+		);
+	}
 	for (const bound of filters.created) {
 		conditions.push(onDay(sql`issue.createdAt`, bound));
 	}
@@ -652,6 +677,15 @@ async function unknownNames(
 					WHERE ${readable} AND lower(module.name) = lower(${name})`))
 					? null
 					: `No project here has a module named “${name}”.`,
+			),
+		...[...filters.release, ...filters.affects]
+			.filter((name) => !NO_VALUE.includes(name.toLowerCase()))
+			.map(async (name) =>
+				(await exists(sql`
+					SELECT 1 FROM release JOIN project ON project.id = release.projectId
+					WHERE ${readable} AND lower(release.name) = lower(${name})`))
+					? null
+					: `No project here has a release named “${name}”.`,
 			),
 		...filters.project.map(async (key) =>
 			(await exists(sql`

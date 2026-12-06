@@ -14,6 +14,8 @@ export type BoardFilters = {
 	priority?: IssuePriority;
 	cycle?: string;
 	module?: string;
+	/** Fix release ids an item may have, or NO_RELEASE for items with none. */
+	release?: string[];
 	due?: DueFilter;
 	/**
 	 * Custom field filters by field id: the option ids or user ids an item's
@@ -35,6 +37,7 @@ export const CURRENT_CYCLE = "current";
 // cycle filter would otherwise mean the current cycle.
 export const ALL_CYCLES = "all";
 export const NO_MODULE = "none";
+export const NO_RELEASE = "none";
 export const NO_FIELD_VALUE = "none";
 export const CHECKED = "checked";
 export const UNCHECKED = "unchecked";
@@ -68,6 +71,7 @@ type FilterableIssue = Pick<
 > & {
 	labelIds: string[];
 	customFields?: Record<string, CustomFieldValue>;
+	fixReleaseIds?: string[];
 };
 
 type FilterContext = {
@@ -138,6 +142,7 @@ export function parseBoardFilters(
 		priority: isIssuePriority(search.priority) ? search.priority : undefined,
 		module: asString(search.module),
 		cycle: asString(search.cycle),
+		release: asIdList(search.release),
 		due: isDueFilter(search.due) ? search.due : undefined,
 		fields: asFieldFilters(search.fields),
 	};
@@ -215,6 +220,13 @@ export function matchesFilters(
 	) {
 		return false;
 	}
+	if (filters.release) {
+		const ids = issue.fixReleaseIds ?? [];
+		const matches = filters.release.some((release) =>
+			release === NO_RELEASE ? ids.length === 0 : ids.includes(release),
+		);
+		if (!matches) return false;
+	}
 	for (const [fieldId, wanted] of Object.entries(filters.fields ?? {})) {
 		const value = issue.customFields?.[fieldId];
 		if (!wanted.some((each) => matchesFieldValue(each, value))) return false;
@@ -246,6 +258,7 @@ export function isFiltered(filters: BoardFilters) {
 			filters.priority ||
 			(filters.cycle && filters.cycle !== ALL_CYCLES) ||
 			filters.module ||
+			filters.release ||
 			filters.due ||
 			filters.fields,
 	);

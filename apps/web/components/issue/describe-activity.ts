@@ -38,6 +38,22 @@ function describeFieldChange(entry: Activity) {
 	return `set ${name} to ${words(entry.newValue)}`;
 }
 
+// A fix or affected release added or taken off, by the name the log kept.
+function describeReleaseChange(entry: Activity) {
+	const list =
+		entry.field === "affectsRelease" ? "affected release" : "fix release";
+	const name = entry.newValue ?? entry.oldValue;
+	if (entry.reason === "deleted") {
+		return `deleted the release ${name}, taking it off this work item`;
+	}
+	if (entry.reason === "moved") {
+		return `dropped the ${list} ${name} in the move: the new project has no release with that name`;
+	}
+	return entry.action === "issue.release_added"
+		? `added the ${list} ${name}`
+		: `removed the ${list} ${name}`;
+}
+
 export function describeActivity(
 	entry: Activity,
 	states: tables["state"][],
@@ -116,6 +132,9 @@ export function describeActivity(
 			return `added the label ${entry.newValue}`;
 		case "issue.label_removed":
 			return `removed the label ${entry.oldValue}`;
+		case "issue.release_added":
+		case "issue.release_removed":
+			return describeReleaseChange(entry);
 		case "issue.link_added":
 			return entry.newValue
 				? `added the link "${entry.newValue}"`

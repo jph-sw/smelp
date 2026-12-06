@@ -48,6 +48,8 @@ describe("searchTokenSuggestions", () => {
 		expect(tokens("cy")).toEqual(["cycle:"]);
 		expect(tokens("cycle:")).toEqual(["cycle:current", "cycle:none"]);
 		expect(tokens("module:")).toEqual(["module:none"]);
+		expect(tokens("release:")).toEqual(["release:none"]);
+		expect(tokens("affects:")).toEqual(["affects:none"]);
 		expect(tokens("created:")).toEqual([]);
 		expect(searchTokenSuggestions("crash -is:o", sources)).toEqual([
 			{ token: "-is:open", text: "crash -is:open " },

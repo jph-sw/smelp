@@ -93,3 +93,18 @@ describe("parseSearchQuery field:", () => {
 		}
 	});
 });
+
+describe("release filters", () => {
+	test("reads release: and affects:, quoted or not, and their minus forms", () => {
+		const parsed = parseSearchQuery(
+			'crash release:"2.4" release:none affects:2.3 -affects:2.2',
+		);
+		expect(parsed.text).toBe("crash");
+		expect(parsed.filters.release).toEqual(["2.4", "none"]);
+		expect(parsed.filters.affects).toEqual(["2.3"]);
+		expect(parsed.exclude.affects).toEqual(["2.2"]);
+		expect(parseSearchQuery("release:").errors).toEqual([
+			'Give release: a value, like release:"2.4".',
+		]);
+	});
+});

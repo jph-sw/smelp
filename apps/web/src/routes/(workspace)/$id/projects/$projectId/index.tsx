@@ -18,7 +18,7 @@ import { BulkActionBar } from "#/components/project/bulk-action-bar";
 import { ExportMenu } from "#/components/project/export-menu";
 import { ReportButton, TriageButton } from "#/components/project/intake";
 import { IssueCalendar } from "#/components/project/issue-calendar";
-import { IssueList } from "#/components/project/issue-list";
+import { FIX_RELEASE_COLUMN, IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
 import { usePageTitle } from "#/hooks/use-page-title";
@@ -50,6 +50,7 @@ import {
 	projectMembersQueryOptions,
 	useProjectAccess,
 } from "#/lib/data/project-members";
+import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
@@ -67,6 +68,7 @@ export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
 			queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
 			queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
+			queryClient.ensureQueryData(releasesQueryOptions({ projectId })),
 		]);
 	},
 });
@@ -98,7 +100,9 @@ function RouteComponent() {
 		urlSort && isKnownField(sortedFieldId(parseListSort(urlSort).column))
 			? urlSort
 			: undefined;
-	const fieldColumns = urlColumns?.filter((id) => fieldIds.includes(id));
+	const fieldColumns = urlColumns?.filter(
+		(id) => id === FIX_RELEASE_COLUMN || fieldIds.includes(id),
+	);
 	const navigate = Route.useNavigate();
 
 	useEffect(() => {
@@ -115,6 +119,9 @@ function RouteComponent() {
 	);
 	const { data: cycles } = useSuspenseQuery(cyclesQueryOptions({ projectId }));
 	const { data: labels } = useSuspenseQuery(labelsQueryOptions({ projectId }));
+	const { data: releases } = useSuspenseQuery(
+		releasesQueryOptions({ projectId }),
+	);
 	const currentCycleId =
 		cycles.find((cycle) => cycle.status === "current")?.id ?? null;
 	const filters = effectiveBoardFilters(
@@ -359,6 +366,7 @@ function RouteComponent() {
 				modules={modules}
 				cycles={cycles}
 				labels={labels}
+				releases={releases}
 				fields={fields}
 				shownCount={shownCount}
 				opensOnCurrentCycle={project.boardOpensOnCurrentCycle === 1}
@@ -460,6 +468,7 @@ function RouteComponent() {
 						}
 						customFields={{
 							fields,
+							releases,
 							shown: fieldColumns ?? [],
 							onShownChange: (next) =>
 								navigate({
