@@ -47,6 +47,7 @@ export const workItem = (id: string, fields: Partial<FakeIssue> = {}) => ({
 	parentId: null,
 	rank: id,
 	labelIds: [],
+	customFields: {},
 	createdAt: 0,
 	updatedAt: 0,
 	...fields,
@@ -61,6 +62,7 @@ const empty = [
 	"modules/find",
 	"cycles/find",
 	"labels/find",
+	"customFields/find",
 ];
 
 // `issues` is read on every call, so a handler can replace its items.

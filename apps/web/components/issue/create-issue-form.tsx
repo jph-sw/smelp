@@ -409,7 +409,7 @@ export function CreateIssueForm({
 									type="button"
 									variant="ghost"
 									size="sm"
-									className="-ml-2 w-fit text-muted-foreground"
+									className="w-fit px-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
 								/>
 							}
 						>
