@@ -66,6 +66,8 @@ export type JiraIssue = {
 	comments: JiraComment[];
 	links: JiraLink[];
 	attachments: number;
+	/** Custom field values by field name, in file order. Only fields with a value. */
+	customFields: Record<string, string[]>;
 	/** The line in the file (the header is line 1), for messages. */
 	line: number;
 };
@@ -76,9 +78,18 @@ export type JiraProject = {
 	description: string;
 };
 
+export type JiraCustomFieldColumn = {
+	/** The name inside "Custom field (…)", as the file first spells it. */
+	name: string;
+	/** The export repeats the column, one per value, as it does for multi-value fields. */
+	repeated: boolean;
+};
+
 export type ParsedJira = {
 	projects: JiraProject[];
 	issues: JiraIssue[];
+	/** "Custom field (…)" columns with at least one value, in file order. */
+	customFieldColumns: JiraCustomFieldColumn[];
 	/** Account id -> display name, from the assignee/reporter columns. */
 	userNames: Map<string, string>;
 	warnings: string[];
@@ -264,6 +275,39 @@ function parseStoryPoints(value: string): number | null {
 	return points <= 1000 ? points : null;
 }
 
+// Read elsewhere (story points, sprint) or Jira's own bookkeeping (rank), so not
+// offered as custom fields.
+const NOT_CUSTOM_FIELDS = new Set([
+	"story points",
+	"story point estimate",
+	"sprint",
+	"rank",
+]);
+
+// Long enough to tell a value that is too long for its field from one that fits.
+const CUSTOM_VALUE_MAX = 2001;
+const CUSTOM_NAME_MAX = 64;
+
+/** "Custom field (Customer)" columns, grouped by name ignoring case. */
+function customFieldColumnsOf(headers: string[]) {
+	const groups = new Map<string, { name: string; indexes: number[] }>();
+	headers.forEach((header, index) => {
+		const match = header.trim().match(/^custom field \((.+)\)$/i);
+		if (!match) return;
+		const name = (match[1] as string).trim().replace(/\s+/g, " ");
+		const key = name.toLowerCase();
+		if (!name || NOT_CUSTOM_FIELDS.has(key)) return;
+		const clipped = name.slice(0, CUSTOM_NAME_MAX).trim();
+		const group = groups.get(clipped.toLowerCase()) ?? {
+			name: clipped,
+			indexes: [],
+		};
+		group.indexes.push(index);
+		groups.set(clipped.toLowerCase(), group);
+	});
+	return [...groups.values()];
+}
+
 const ISSUE_KEY = /^([A-Za-z][A-Za-z0-9_]{0,99})-(\d{1,9})$/;
 
 export function parseJiraCsv(text: string): ParsedJira {
@@ -359,6 +403,8 @@ export function parseJiraCsv(text: string): ParsedJira {
 	// file can grow a mapping key past what the API accepts.
 	const cell = (row: string[], index: number, max = 255) =>
 		index < 0 ? "" : (row[index] ?? "").trim().slice(0, max);
+	const customColumns = customFieldColumnsOf(columns.headers);
+	const customFilled = new Set<string>();
 
 	const warnings: string[] = [];
 	const projects = new Map<string, JiraProject>();
@@ -446,6 +492,16 @@ export function parseJiraCsv(text: string): ParsedJira {
 			});
 		}
 
+		const customFields: Record<string, string[]> = {};
+		for (const { name, indexes } of customColumns) {
+			const values = indexes
+				.map((index) => cell(row, index, CUSTOM_VALUE_MAX))
+				.filter(Boolean);
+			if (values.length === 0) continue;
+			customFields[name] = values;
+			customFilled.add(name);
+		}
+
 		const parentKey = cell(row, col.parent).match(ISSUE_KEY);
 		issues.push({
 			key: normalizedKey,
@@ -482,6 +538,7 @@ export function parseJiraCsv(text: string): ParsedJira {
 			comments,
 			links,
 			attachments: col.attachments.filter((index) => cell(row, index)).length,
+			customFields,
 			line,
 		});
 	});
@@ -513,5 +570,13 @@ export function parseJiraCsv(text: string): ParsedJira {
 		);
 	}
 
-	return { projects: [...projects.values()], issues, userNames, warnings };
+	return {
+		projects: [...projects.values()],
+		issues,
+		customFieldColumns: customColumns
+			.filter(({ name }) => customFilled.has(name))
+			.map(({ name, indexes }) => ({ name, repeated: indexes.length > 1 })),
+		userNames,
+		warnings,
+	};
 }

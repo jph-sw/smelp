@@ -166,6 +166,7 @@ describe("agent tools", () => {
 				},
 			],
 			sprints: [],
+			customFields: [],
 			candidates: [{ id: me.id, displayName: me.displayName, email: me.email }],
 			totals: {
 				projects: 0,

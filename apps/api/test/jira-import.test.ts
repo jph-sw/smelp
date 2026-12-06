@@ -99,6 +99,13 @@ const HEADER = [
 	"Parent",
 	"Sprint",
 	"Sprint",
+	"Custom field (Customer)",
+	"Custom field (Score)",
+	"Custom field (Start day)",
+	"Custom field (Reviewer)",
+	"Custom field (Platforms)",
+	"Custom field (Platforms)",
+	"Custom field (Rank)",
 ];
 
 type Row = {
@@ -125,6 +132,8 @@ type Row = {
 	parent?: [id: string, key: string];
 	/** One cell per sprint the item was in, oldest first. */
 	sprints?: string[];
+	/** Cells of a repeated column, by header, left to right. */
+	repeated?: Record<string, string[]>;
 };
 
 function quote(value: string) {
@@ -180,6 +189,9 @@ function jiraCsv(rows: Row[], options: { bom?: boolean; eol?: string } = {}) {
 		put("Parent", row.parent?.[1]);
 		for (const [nth, sprint] of (row.sprints ?? []).entries()) {
 			put("Sprint", sprint, nth);
+		}
+		for (const [header, values] of Object.entries(row.repeated ?? {})) {
+			for (const [nth, value] of values.entries()) put(header, value, nth);
 		}
 		return cells.map(quote).join(",");
 	});
@@ -1565,5 +1577,243 @@ describe("jira import: sprints", () => {
 			expect(cycles).toMatchObject([{ name: "Shared", ...shared }]);
 			expect(await cycleOf(`${project}-1`)).toBe(cycles[0]?.id ?? null);
 		}
+	});
+});
+
+describe("jira import: custom fields", () => {
+	const customExport = () =>
+		jiraCsv([
+			{
+				summary: "First",
+				key: "JCF-1",
+				assignee: ["Ada Lovelace", "acc-ada"],
+				cells: {
+					"Custom field (Customer)": "Acme",
+					"Custom field (Score)": "3",
+					"Custom field (Start day)": "12/Nov/24",
+					"Custom field (Reviewer)": "Ada Lovelace",
+					"Custom field (Rank)": "0|i0000f:",
+					"Custom field (Story Points)": "2",
+				},
+				repeated: { "Custom field (Platforms)": ["iOS", "Android"] },
+			},
+			{
+				summary: "Second",
+				key: "JCF-2",
+				cells: {
+					"Custom field (Customer)": "Globex",
+					"Custom field (Score)": "5,5",
+					"Custom field (Start day)": "2024-11-20",
+				},
+				repeated: { "Custom field (Platforms)": ["Web"] },
+				sprints: ["Sprint 9"],
+			},
+			{
+				summary: "Third",
+				key: "JCF-3",
+				cells: {
+					"Custom field (Customer)": "acme",
+					"Custom field (Score)": "lots",
+				},
+			},
+			{ summary: "Fourth", key: "JCF-4" },
+		]);
+	const fieldsOf = async (projectId: string) =>
+		admin.client.customFields.find({ projectId });
+
+	test("the dry run lists each column with a value and suggests a type", async () => {
+		const plan = await admin.client.jiraImport.preview({
+			workspaceId: WORKSPACE,
+			csv: customExport(),
+		});
+		expect(plan.errors).toEqual([]);
+		// Story points, sprint and rank are not offered, and empty columns aren't either.
+		expect(
+			plan.customFields.map(({ name, items, repeated, suggested, choice }) => ({
+				name,
+				items,
+				repeated,
+				suggested,
+				choice,
+			})),
+		).toEqual([
+			{
+				name: "Customer",
+				items: 3,
+				repeated: false,
+				suggested: "select",
+				choice: "select",
+			},
+			{
+				name: "Score",
+				items: 3,
+				repeated: false,
+				suggested: "text",
+				choice: "text",
+			},
+			{
+				name: "Start day",
+				items: 2,
+				repeated: false,
+				suggested: "date",
+				choice: "date",
+			},
+			{
+				name: "Reviewer",
+				items: 1,
+				repeated: false,
+				suggested: "person",
+				choice: "person",
+			},
+			{
+				name: "Platforms",
+				items: 2,
+				repeated: true,
+				suggested: "multi_select",
+				choice: "multi_select",
+			},
+		]);
+		expect(plan.totals.customFields).toBe(5);
+		expect(await count("custom_field", "projectId = 'JCF'")).toBe(0);
+	});
+
+	test("a Customer column becomes a Customer field holding each item's value", async () => {
+		const csv = customExport();
+		const mapping = {
+			customFields: { Score: "number" as const, Reviewer: "skip" as const },
+		};
+		const plan = await admin.client.jiraImport.preview({
+			workspaceId: WORKSPACE,
+			csv,
+			mapping,
+		});
+		expect(plan.customFields.find((f) => f.name === "Score")).toMatchObject({
+			choice: "number",
+			skippedValues: 1,
+		});
+		expect(plan.warnings.join(" ")).toContain(
+			"1 custom field value(s) don't fit",
+		);
+
+		await admin.client.jiraImport.apply({
+			workspaceId: WORKSPACE,
+			csv,
+			mapping,
+		});
+
+		const fields = await fieldsOf("JCF");
+		expect(fields.map(({ name, type }) => ({ name, type }))).toEqual([
+			{ name: "Customer", type: "select" },
+			{ name: "Score", type: "number" },
+			{ name: "Start day", type: "date" },
+			{ name: "Platforms", type: "multi_select" },
+		]);
+		const [customer, score, start, platforms] = fields;
+		// One option per value, whatever its case; the first spelling wins.
+		expect(customer?.options.map((o) => o.name)).toEqual(["Acme", "Globex"]);
+		const option = (name: string) =>
+			[...(customer?.options ?? []), ...(platforms?.options ?? [])].find(
+				(o) => o.name === name,
+			)?.id as string;
+
+		const values = await Promise.all(
+			["JCF-1", "JCF-2", "JCF-3", "JCF-4"].map(
+				async (issueId) =>
+					(await admin.client.issue.find({ issueId })).customFields,
+			),
+		);
+		expect(values).toEqual([
+			{
+				[customer?.id as string]: option("Acme"),
+				[score?.id as string]: 3,
+				[start?.id as string]: "2024-11-12",
+				[platforms?.id as string]: [option("iOS"), option("Android")],
+			},
+			{
+				[customer?.id as string]: option("Globex"),
+				[score?.id as string]: 5.5,
+				[start?.id as string]: "2024-11-20",
+				[platforms?.id as string]: [option("Web")],
+			},
+			{ [customer?.id as string]: option("Acme") },
+			{},
+		]);
+
+		// The value that isn't a number is kept in the description instead.
+		const third = await admin.client.issue.find({ issueId: "JCF-3" });
+		expect(third.description).toContain("Score (skipped, not a number): lots");
+	});
+
+	test("a person column takes the import's user matching, and they join the project", async () => {
+		const csv = customExport().replace(/\bJCF\b/g, "JCP");
+		await admin.client.jiraImport.apply({
+			workspaceId: WORKSPACE,
+			csv,
+			mapping: {
+				customFields: {
+					Customer: "skip",
+					Score: "skip",
+					"Start day": "skip",
+					Platforms: "skip",
+				},
+			},
+		});
+		const fields = await fieldsOf("JCP");
+		expect(fields.map(({ name, type }) => ({ name, type }))).toEqual([
+			{ name: "Reviewer", type: "person" },
+		]);
+		const first = await admin.client.issue.find({ issueId: "JCP-1" });
+		expect(first.customFields).toEqual({ [fields[0]?.id as string]: ada.id });
+	});
+
+	test("a project reuses its field of the same name and type, and a clash is refused", async () => {
+		const { ensureCustomField } = await import(
+			"../src/lib/custom-field-define"
+		);
+		const before = (await fieldsOf("JCF")).find((f) => f.name === "Customer");
+		const reused = await sql.begin((tx) =>
+			ensureCustomField(tx, "JCF", {
+				projectId: "JCF",
+				name: "customer",
+				type: "select",
+				options: [
+					{ id: "new-acme", name: "ACME" },
+					{ id: "new-initech", name: "Initech" },
+				],
+			}),
+		);
+		expect(reused.field.id).toBe(before?.id as string);
+		expect(reused.field.options.map((o) => o.name)).toEqual([
+			"Acme",
+			"Globex",
+			"Initech",
+		]);
+		expect(reused.optionIds.get("new-acme")).toBe(
+			before?.options[0]?.id as string,
+		);
+
+		await expect(
+			sql.begin((tx) =>
+				ensureCustomField(tx, "JCF", {
+					projectId: "JCF",
+					name: "Customer",
+					type: "text",
+					options: [],
+				}),
+			),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
+	test("values that fit no type chosen for them are skipped, not an error", async () => {
+		const plan = await admin.client.jiraImport.preview({
+			workspaceId: WORKSPACE,
+			csv: customExport().replace(/\bJCF\b/g, "JCZ"),
+			mapping: { customFields: { Customer: "url" } },
+		});
+		expect(plan.customFields.find((f) => f.name === "Customer")).toMatchObject({
+			choice: "url",
+			skippedValues: 3,
+		});
+		expect(plan.errors).toEqual([]);
 	});
 });

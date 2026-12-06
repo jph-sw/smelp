@@ -11,6 +11,10 @@ export type StateTarget = NonNullable<
 	NonNullable<JiraImportMapping["statuses"]>[string]
 >;
 
+export type FieldChoice = NonNullable<
+	NonNullable<JiraImportMapping["customFields"]>[string]
+>;
+
 export const previewJiraImport = (input: Preview) =>
 	orpc.jiraImport.preview(input);
 

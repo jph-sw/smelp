@@ -47,6 +47,7 @@ const dryRun = (overrides: Record<string, unknown> = {}) => ({
 		},
 	],
 	sprints: [],
+	customFields: [],
 	candidates: [{ id: me.id, displayName: me.displayName, email: me.email }],
 	totals: {
 		projects: 1,
@@ -151,11 +152,46 @@ describe("Jira import", () => {
 					},
 					statuses: {},
 					users: { ada: me.id },
+					customFields: {},
 					sprints: {},
 				},
 			},
 		]);
 		expect(screen.getByRole("link", { name: /Operations/ })).toBeTruthy();
+	});
+
+	test("an admin chooses how each custom field column comes in", async () => {
+		const customer = {
+			name: "Customer",
+			items: 3,
+			distinct: 2,
+			repeated: false,
+			samples: ["Acme", "Globex"],
+			suggested: "select",
+			choice: "select",
+			skippedValues: 0,
+		};
+		serve("admin", {
+			"jiraImport/preview": () => dryRun({ customFields: [customer] }),
+		});
+		const { user } = await openImport();
+		await upload(user);
+
+		expect(screen.getByText("Jira custom fields")).toBeTruthy();
+		expect(screen.getByText(/3 item\(s\)\. Like Acme, Globex/)).toBeTruthy();
+		const picker = screen.getByRole("combobox", {
+			name: "Import Customer as",
+		});
+		expect(picker.textContent).toContain("Select (suggested)");
+
+		await user.click(picker);
+		await user.click(await screen.findByRole("option", { name: "Skip" }));
+		await user.click(screen.getByRole("button", { name: "Check again" }));
+		await waitFor(() =>
+			expect(api.inputsTo("jiraImport/preview").at(-1)).toMatchObject({
+				mapping: { customFields: { Customer: "skip" } },
+			}),
+		);
 	});
 
 	test("errors in the file keep the import button off", async () => {
