@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	lackingByField,
 	missingRequiredFields,
 	type RequiredFieldItem,
 	requiredFieldsOf,
@@ -56,5 +57,28 @@ describe("missingRequiredFields", () => {
 		expect(
 			missingRequiredFields(["description"], { ...blank, description: "  " }),
 		).toEqual(["description"]);
+	});
+});
+
+describe("lackingByField", () => {
+	test("names, per field, the items that lack it", () => {
+		const items = [
+			{ ...blank, id: "A-1", assignee: "u1" },
+			{ ...blank, id: "A-2", estimate: 3 },
+		];
+		expect(
+			Object.fromEntries(
+				lackingByField(["assignee", "estimate", "priority"], items),
+			),
+		).toEqual({
+			assignee: ["A-2"],
+			estimate: ["A-1"],
+			priority: ["A-1", "A-2"],
+		});
+	});
+
+	test("leaves out fields every item has, and the description", () => {
+		const items = [{ ...blank, id: "A-1", assignee: "u1" }];
+		expect(lackingByField(["assignee", "description"], items).size).toBe(0);
 	});
 });
