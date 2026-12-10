@@ -52,6 +52,7 @@ import {
 } from "#/lib/data/project-members";
 import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
+import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
 import { type Columns, columnsOf, moveCard, placementIn } from "#/lib/rank";
@@ -139,6 +140,16 @@ function RouteComponent() {
 	);
 
 	const moveIssue = useMoveIssue(projectId);
+	// A column whose state the person may not move this card into refuses it.
+	const moveBlocked = useMoveBlocker(projectId);
+	// Whether the card is held over a column that refuses it.
+	const overRefusing = useRef(false);
+	const refusal = (issueId: string, stateId: string) => {
+		const issue = issues.find((item) => item.id === issueId);
+		const state = states.find((item) => item.id === stateId);
+		if (!issue || !state || issue.state === stateId) return null;
+		return moveBlocked(state, issue.assignee);
+	};
 
 	const today = localDay();
 	const visibleIssues = issues.filter((issue) =>
@@ -272,6 +283,7 @@ function RouteComponent() {
 				// held against the state's WIP limit.
 				state={group ? { ...state, wipLimit: null } : state}
 				dropId={id}
+				refusesDrop={(cardId) => refusal(cardId, state.id)?.hint ?? null}
 				inLane={group !== null}
 				collapsed={isCollapsed(state.id)}
 				onToggleCollapsed={
@@ -500,6 +512,7 @@ function RouteComponent() {
 			) : (
 				<DragDropProvider
 					onDragStart={() => {
+						overRefusing.current = false;
 						pickedUpColumns.current = columns;
 						showDragColumns(columns);
 					}}
@@ -522,6 +535,14 @@ function RouteComponent() {
 							String(source.id),
 							String(target.id),
 						);
+						const landed = Object.entries(next).find(([, ids]) =>
+							ids.includes(String(source.id)),
+						)?.[0];
+						const cell = landed ? cells.get(landed) : undefined;
+						overRefusing.current = Boolean(
+							cell && refusal(String(source.id), cell.stateId),
+						);
+						if (overRefusing.current) return;
 						if (next !== current) showDragColumns(next);
 					}}
 					onDragEnd={(event) => {
@@ -532,7 +553,11 @@ function RouteComponent() {
 
 						const issue = issueById.get(String(issueId));
 						const target = cells.get(String(event.operation.target?.id));
+						// Let go over a column that refuses the card, nothing moves, even
+						// if the card was last shown in a column it passed on the way.
+						if (overRefusing.current) return;
 						if (issue && target && isCollapsed(target.stateId)) {
+							if (refusal(issue.id, target.stateId)) return;
 							const change = laneChange(issue, target);
 							if (issue.state !== target.stateId || change) {
 								moveIssue({
@@ -549,6 +574,7 @@ function RouteComponent() {
 						const after = placementIn(dropped, String(issueId));
 						const cell = after && cells.get(after.stateId);
 						if (!issue || !before || !after || !cell) return;
+						if (refusal(issue.id, cell.stateId)) return;
 						if (
 							after.stateId === before.stateId &&
 							after.index === before.index

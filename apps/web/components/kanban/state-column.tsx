@@ -49,6 +49,7 @@ export function StateColumn({
 	points = null,
 	renderCard,
 	pinnedCardId = null,
+	refusesDrop,
 }: {
 	state: tables["state"];
 	/** Its id as a drop target, which differs from the state's in a swimlane. */
@@ -65,8 +66,12 @@ export function StateColumn({
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
+	/** Why this column won't take the card, like "Admins only", or null when it will. */
+	refusesDrop?: (cardId: string) => string | null;
 }) {
 	const [isHovered, setIsHovered] = useState(false);
+	// While a card it won't take is dragged, the column dims and says why.
+	const [refused, setRefused] = useState<string | null>(null);
 
 	const { ref } = useDroppable({
 		id: dropId,
@@ -81,9 +86,10 @@ export function StateColumn({
 		onDragStart(event) {
 			const id = event.operation.source?.id;
 			dragging.current = id == null ? null : String(id);
+			setRefused(id == null ? null : (refusesDrop?.(String(id)) ?? null));
 		},
 		onDragOver(event) {
-			if (dropId === event.operation.target?.id) {
+			if (refused === null && dropId === event.operation.target?.id) {
 				setIsHovered(true);
 			} else {
 				setIsHovered(false);
@@ -92,6 +98,7 @@ export function StateColumn({
 		onDragEnd() {
 			dragging.current = null;
 			setIsHovered(false);
+			setRefused(null);
 		},
 	});
 
@@ -144,7 +151,10 @@ export function StateColumn({
 					? "w-10 items-center gap-2 overflow-hidden rounded-lg py-1 text-sm transition-colors duration-150"
 					: "w-[min(18rem,calc(100vw-3.5rem))] sm:w-87.5",
 				collapsed && isHovered && "bg-foreground/5",
+				refused !== null && "opacity-50",
 			)}
+			data-refuses-drop={refused !== null || undefined}
+			title={refused ?? undefined}
 			style={{ "--state-color": state.color } as React.CSSProperties}
 			ref={collapsed ? ref : undefined}
 			id={collapsed ? dropId : undefined}
@@ -221,6 +231,11 @@ export function StateColumn({
 								<div className="truncate overflow-hidden font-medium">
 									{state.name}
 								</div>
+								{refused !== null && (
+									<div className="shrink-0 self-center ps-2 text-xs text-muted-foreground">
+										{refused}
+									</div>
+								)}
 								<div
 									className={cn(
 										"flex shrink-0 items-center gap-1 self-center ps-2 font-medium text-muted-foreground tabular-nums",
