@@ -18,6 +18,7 @@ import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
 import { rankAtEnd } from "../lib/rank";
 import { sameResolutionIn } from "../lib/resolution";
+import { requireMayMoveInto } from "../lib/workflow-move-permission";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -55,7 +56,7 @@ export const moveIssue = base
 			found.projectId,
 			"content:write",
 		);
-		const { project: target } = await requireProjectPermission(
+		const { project: target, access } = await requireProjectPermission(
 			context.headers,
 			input.projectId,
 			"content:write",
@@ -98,6 +99,14 @@ export const moveIssue = base
 					`) as { userId: string }[])
 				: [];
 			const assignee = member ? old.assignee : null;
+			// Landing in a state counts as moving into it, so the target's rule
+			// on who may do that applies.
+			await requireMayMoveInto(tx, {
+				access,
+				userId: caller.userId,
+				stateId: state.id,
+				assignees: [assignee],
+			});
 
 			await freezeCompleted(tx, [old.cycleId]);
 
