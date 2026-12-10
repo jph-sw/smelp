@@ -26,6 +26,8 @@ type ActivityRow = Pick<
 	fieldType: CustomFieldType | null;
 	/** "moved" when a move to another project dropped the value. */
 	reason: string | null;
+	/** For an approver's decision: why they declined. */
+	comment: string | null;
 };
 
 export const findIssueActivity = base
@@ -50,6 +52,7 @@ export const findIssueActivity = base
 				json_extract(activity_logs.metadata, '$.fieldName') AS fieldName,
 				json_extract(activity_logs.metadata, '$.fieldType') AS fieldType,
 				json_extract(activity_logs.metadata, '$.reason') AS reason,
+				json_extract(activity_logs.metadata, '$.comment') AS comment,
 				related.id AS relatedId,
 				related.projectId AS relatedProjectId,
 				-- Events from a forge have no smelp actor, only the forge login, and
