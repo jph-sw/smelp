@@ -29,7 +29,12 @@ import {
 	releaseIdsOfIssue,
 	writeIssueReleases,
 } from "../lib/issue-releases";
-import { labelIdsOfIssue } from "../lib/labels";
+import {
+	emitLabelsAdded,
+	LabelIdsInput,
+	labelIdsOfIssue,
+	labelNamesInProject,
+} from "../lib/labels";
 import { mentionedUserIds } from "../lib/mentions";
 import { displayNameOf } from "../lib/names";
 import {
@@ -41,6 +46,10 @@ import {
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
+import {
+	labelCountOf,
+	requireFieldsToEnter,
+} from "../lib/workflow-required-fields";
 import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
@@ -465,6 +474,9 @@ export const updateIssue = base
 					stateId: next.state,
 					assignees: [next.assignee],
 				});
+				await requireFieldsToEnter(tx, next.state, next, () =>
+					labelCountOf(tx, oldIssue.id),
+				);
 				await leaveState(tx, oldIssue, next.state);
 			}
 			if (changed.assignee && next.assignee) {
@@ -788,6 +800,9 @@ export const createIssue = base
 			estimate: v.optional(Estimate),
 			// Values by field id. Null or an empty value leaves a field unset.
 			customFields: v.optional(CustomFieldValuesInput),
+			// Label ids of the project, so a state that asks for a label can be
+			// entered right away.
+			labelIds: v.optional(LabelIdsInput),
 			// Release ids of the project.
 			fixReleaseIds: v.optional(ReleaseIdsInput),
 			affectsReleaseIds: v.optional(ReleaseIdsInput),
@@ -828,6 +843,8 @@ export const createIssue = base
 		let newModuleName: string | null = null;
 		let customChanges: CustomFieldChange[] = [];
 		let releaseChanges: ReleaseChange[] = [];
+		let labelNames: string[] = [];
+		const labelIds = [...new Set(input.labelIds ?? [])];
 		try {
 			// In one transaction, so two items created at once don't share a number or
 			// a rank. It takes the write lock before reading, so another process's write
@@ -864,6 +881,13 @@ export const createIssue = base
 				// cycle or module is renamed or deleted a moment later.
 				newCycleName = await cycleName(input.cycleId ?? null);
 				newModuleName = await moduleName(input.moduleId ?? null);
+				labelNames = await labelNamesInProject(tx, labelIds, project.id);
+				await requireFieldsToEnter(
+					tx,
+					input.state,
+					draft,
+					() => labelIds.length,
+				);
 
 				const [counter] = (await tx`
 					UPDATE project_counter SET lastNumber = lastNumber + 1
@@ -879,6 +903,13 @@ export const createIssue = base
 					rank: await rankAtEnd(tx, project.id),
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
+				if (labelIds.length > 0) {
+					const links: tables["issue_label"][] = labelIds.map((labelId) => ({
+						issueId: row.id,
+						labelId,
+					}));
+					await tx`INSERT INTO issue_label ${tx(links)}`;
+				}
 				if (input.customFields) {
 					customChanges = await writeCustomFieldValues(
 						tx,
@@ -921,6 +952,7 @@ export const createIssue = base
 			cycle: newCycleName,
 			module: newModuleName,
 		});
+		emitLabelsAdded(issue, caller.userId, labelNames);
 		await emitCustomFieldChanges(issue, caller.userId, customChanges);
 		emitReleaseChanges(issue, caller.userId, releaseChanges);
 

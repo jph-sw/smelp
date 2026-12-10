@@ -9,6 +9,7 @@ import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
+import { requireFieldsToEnterBulk } from "../lib/workflow-required-fields";
 import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
@@ -244,6 +245,13 @@ export const bulkUpdateIssues = base
 						`A work item can have at most ${MAX_LABELS_PER_ITEM} labels`,
 					);
 				}
+			}
+
+			if (input.state !== undefined) {
+				await requireFieldsToEnterBulk(tx, input.state, input, items, {
+					added,
+					removed,
+				});
 			}
 
 			for (const { item, fields } of changes) {

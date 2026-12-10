@@ -1,4 +1,8 @@
-import { DB } from "@smelp/db";
+import { ORPCError } from "@orpc/server";
+import { DB, type tables } from "@smelp/db";
+import { eventBus } from "@smelp/events";
+import type { SQL } from "bun";
+import * as v from "valibot";
 
 const sql = new DB().sqlite;
 
@@ -32,4 +36,51 @@ export async function labelIdsOfIssue(issueId: string) {
 		ORDER BY label.name COLLATE NOCASE, label.id
 	`) as Pick<Link, "labelId">[];
 	return links.map((link) => link.labelId);
+}
+
+// A new item's labels, given by id.
+export const LabelIdsInput = v.pipe(
+	v.array(v.pipe(v.string(), v.minLength(1))),
+	v.maxLength(50),
+);
+
+// The names of labels a new item starts with, which must all be the project's.
+export async function labelNamesInProject(
+	db: SQL,
+	labelIds: string[],
+	projectId: string,
+) {
+	if (labelIds.length === 0) return [];
+	const labels = (await db`
+		SELECT name FROM label WHERE id IN ${db(labelIds)} AND projectId = ${projectId}
+		ORDER BY name COLLATE NOCASE, id
+	`) as Pick<tables["label"], "name">[];
+	if (labels.length !== labelIds.length) {
+		throw new ORPCError("BAD_REQUEST", {
+			message: "Labels must belong to the work item's project",
+		});
+	}
+	return labels.map((label) => label.name);
+}
+
+export function emitLabelsAdded(
+	issue: tables["issue"],
+	actorId: string,
+	names: string[],
+) {
+	for (const name of names) {
+		eventBus.emit({
+			type: "issue.label_added",
+			entityId: issue.id,
+			actorId,
+			workspaceId: issue.workspaceId,
+			payload: {
+				title: issue.title,
+				projectId: issue.projectId,
+				field: "label",
+				oldValue: null,
+				newValue: name,
+			},
+		});
+	}
 }

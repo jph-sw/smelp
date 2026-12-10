@@ -12,6 +12,7 @@ import { CORS_HEADERS, protectedResourceMetadataUrl } from "./oauth";
 import { allPages } from "./pages";
 import { RateLimiter } from "./rate-limit";
 import { version } from "./version";
+import { parseRequiredFields } from "./workflow-required-fields";
 
 const { logger } = new Utils();
 
@@ -768,7 +769,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A project's states, the columns of its board, in board order. The group says what a state means: backlog, unstarted, started, completed or cancelled. movableBy says who may move work items into it: everyone who can write, admins (project admins only), assignee (the item's assignee and project admins) or members (the people its admins named, and project admins).",
+				"A project's states, the columns of its board, in board order. The group says what a state means: backlog, unstarted, started, completed or cancelled. movableBy says who may move work items into it: everyone who can write, admins (project admins only), assignee (the item's assignee and project admins) or members (the people its admins named, and project admins). requiredFields lists what a work item must have before it can enter the state: assignee, estimate, dueDate, priority (other than none), label, description, cycle or module. It is empty when the state asks for nothing.",
 			inputSchema: { project: ProjectKey },
 		},
 		({ project }) =>
@@ -778,6 +779,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					group: state.group,
 					default: Boolean(state.isDefault),
 					movableBy: state.movableBy,
+					requiredFields: parseRequiredFields(state.requiredFields),
 				})),
 			),
 	);
@@ -1161,7 +1163,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"create_work_item",
 		{
 			description:
-				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle, module or release unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority, labels and field values apply wherever you don't pass your own. Fields sets custom field values by name. fixReleases and affectsReleases take release names from list_releases, archived ones included.",
+				"Create a work item in a project. It starts in the project's default state unless you name one, assigned to the project's default assignee (if it has one) unless you name an assignee, and in no cycle, module or release unless you name one. Name a template to start from one of the project's work item templates: its type, description, priority, labels and field values apply wherever you don't pass your own. Fields sets custom field values by name. fixReleases and affectsReleases take release names from list_releases, archived ones included. A state with requiredFields (see list_states) can only be created in when you pass those fields too; otherwise it fails and names them.",
 			inputSchema: {
 				project: ProjectKey,
 				title: z.string(),
@@ -1282,12 +1284,10 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					moduleId,
 					parentId: parent,
 					customFields,
+					labelIds,
 					fixReleaseIds,
 					affectsReleaseIds,
 				});
-				if (labelIds.length > 0) {
-					await api.issue.setLabels({ id: created.id, labelIds });
-				}
 				return workItem(created.id);
 			}),
 	);
@@ -1296,7 +1296,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes. A project can limit which states an item may move to from its current one; a move it doesn't allow fails, and the error names the states the item can move to. A state can need approval: an item in it can't move to a later state (further right on the board) until enough of its approvers approved it in smelp and none declined, and the error says what is missing. Moving it back to an earlier state is always allowed and clears its approvals. A state can limit who may move items into it (see movableBy in list_states); a refused move says who can.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes. A project can limit which states an item may move to from its current one; a move it doesn't allow fails, and the error names the states the item can move to. A state can need approval: an item in it can't move to a later state (further right on the board) until enough of its approvers approved it in smelp and none declined, and the error says what is missing. Moving it back to an earlier state is always allowed and clears its approvals. A state can limit who may move items into it (see movableBy in list_states); a refused move says who can. A state can require fields before an item enters it (requiredFields in list_states): a move without them fails and names them, and passing them in the same call moves it.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -1411,6 +1411,10 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 							issue.projectId,
 						)
 					: undefined;
+				// Labels first, so a state that asks for a label accepts the move.
+				if (labelIds !== undefined && state !== undefined) {
+					await api.issue.setLabels({ id: issue.id, labelIds });
+				}
 				await api.issue.update({
 					id: issue.id,
 					title,
@@ -1436,7 +1440,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					fixReleaseIds,
 					affectsReleaseIds,
 				});
-				if (labelIds !== undefined) {
+				if (labelIds !== undefined && state === undefined) {
 					await api.issue.setLabels({ id: issue.id, labelIds });
 				}
 				return workItem(issue.id);

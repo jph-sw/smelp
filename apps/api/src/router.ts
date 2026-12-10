@@ -288,6 +288,7 @@ import {
 	updateState,
 } from "./routes/state";
 import { setStateMovableBy } from "./routes/state-move-permission";
+import { setStateRequiredFields } from "./routes/state-required-fields";
 import {
 	findStateTransitions,
 	setStateTransitions,
@@ -662,6 +663,7 @@ export const router = {
 		delete: deleteState,
 		reorder: reorderStates,
 		setMovableBy: setStateMovableBy,
+		setRequiredFields: setStateRequiredFields,
 	},
 };
 

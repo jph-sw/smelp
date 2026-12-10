@@ -52,6 +52,7 @@ import {
 } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { toast } from "../ui/toast";
+import { askForCreateFields } from "../workflow/required-fields-dialog-store";
 import { AssigneeSelect } from "./assignee-select";
 import {
 	type CreateIssueDialogParams,
@@ -159,6 +160,24 @@ export function CreateIssueForm({
 				return;
 			}
 
+			// A state that asks for fields the draft lacks asks for them first.
+			const extra = await askForCreateFields(
+				params.projectId,
+				states?.find((state) => state.id === stateId),
+				{
+					assignee:
+						value.assignee === undefined ? defaultAssignee : value.assignee,
+					estimate: null,
+					dueDate: null,
+					priority: value.priority,
+					labelIds: value.labelIds,
+					description: value.description,
+					cycleId: destination?.kind === "cycle" ? destination.id : null,
+					moduleId: destination?.kind === "module" ? destination.id : null,
+				},
+			);
+			if (!extra) return;
+
 			const keepOpen = createAnother;
 			// The next item starts from the template's text again.
 			const freshDescription = templateOf(value.templateId)?.description ?? "";
@@ -183,24 +202,28 @@ export function CreateIssueForm({
 			try {
 				const res = await orpc.issue.create({
 					title: value.title,
-					description: value.description,
+					description: extra.description ?? value.description,
 					state: stateId,
 					type: value.type,
-					priority: value.priority,
-					assignee: value.assignee,
+					priority: extra.priority ?? value.priority,
+					assignee: extra.assignee ?? value.assignee,
 					parentId: params.parentId,
-					cycleId: destination?.kind === "cycle" ? destination.id : undefined,
-					moduleId: destination?.kind === "module" ? destination.id : undefined,
+					cycleId:
+						extra.cycleId ??
+						(destination?.kind === "cycle" ? destination.id : undefined),
+					moduleId:
+						extra.moduleId ??
+						(destination?.kind === "module" ? destination.id : undefined),
+					dueDate: extra.dueDate,
+					estimate: extra.estimate,
+					labelIds: [
+						...new Set([...value.labelIds, ...(extra.labelIds ?? [])]),
+					],
 					customFields: fieldValues,
 					fixReleaseIds,
 					workspaceId: params.workspaceId,
 					projectId: params.projectId,
 				});
-				if (value.labelIds.length > 0) {
-					await orpc.issue
-						.setLabels({ id: res.id, labelIds: value.labelIds })
-						.catch((e) => toastError(e, "Couldn't save the labels."));
-				}
 				toast({
 					type: "success",
 					description: `Work item "${res.title}" created.`,

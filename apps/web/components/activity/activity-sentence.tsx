@@ -506,6 +506,12 @@ export function ActivitySentence({
 								changed the WIP limit of {name} in {project}
 							</>
 						);
+					case "requiredFields":
+						return (
+							<>
+								changed what {name} requires in {project}
+							</>
+						);
 				}
 			}
 			return (
