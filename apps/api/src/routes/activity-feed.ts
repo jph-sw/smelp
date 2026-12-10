@@ -179,6 +179,10 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 				reason: text("reason"),
 			};
 			break;
+		case "issue.approval_decided":
+			// "approved" or "declined", and the state it was decided in.
+			details = { to: row.newValue, name: text("newName") };
+			break;
 		case "issue.moved":
 			// The item's old and new keys.
 			details = { from: row.oldValue, to: row.newValue };
