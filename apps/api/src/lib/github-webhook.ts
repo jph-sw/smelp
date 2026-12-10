@@ -15,6 +15,7 @@ import { parseGitlabDelivery, tokenMatches } from "./gitlab";
 import { RateLimiter } from "./rate-limit";
 import { readBody } from "./read-body";
 import { tryLeaveState } from "./workflow-approval";
+import { fieldsToEnterRefusal } from "./workflow-required-fields";
 import { moveRefusal } from "./workflow-transitions";
 
 const sql = new DB().sqlite;
@@ -208,7 +209,7 @@ async function linkRefs(
 	return moves;
 }
 
-type ItemState = Pick<tables["issue"], "state" | "cycleId"> & {
+type ItemState = tables["issue"] & {
 	group: tables["state"]["group"] | null;
 };
 
@@ -234,7 +235,7 @@ async function moveByRules(
 		const moved = await sql.begin("IMMEDIATE", async (tx) => {
 			const current = (
 				await tx`
-				SELECT i.state, i.cycleId, s."group" AS "group"
+				SELECT i.*, s."group" AS "group"
 				FROM issue i LEFT JOIN state s ON s.id = i.state
 				WHERE i.id = ${issue.id}
 			`
@@ -252,15 +253,12 @@ async function moveByRules(
 				await tx`SELECT name FROM state WHERE id = ${current.state}`
 			)[0] as Pick<tables["state"], "name"> | undefined;
 			const from = { from: current.state, fromName: old?.name ?? null };
-			// The project's allowed moves and approvals bind the forge too: the
-			// item stays put, and its timeline says why.
+			// The project's allowed moves, required fields and approvals bind the
+			// forge too: the item stays put, and its timeline says why.
 			if (
 				(await moveRefusal(tx, issue.projectId, current.state, next.id)) ||
-				(await tryLeaveState(
-					tx,
-					{ id: issue.id, projectId: issue.projectId, state: current.state },
-					next.id,
-				))
+				(await fieldsToEnterRefusal(tx, next.id, current)) ||
+				(await tryLeaveState(tx, current, next.id))
 			) {
 				return { ...from, to: next, skipped: true };
 			}
