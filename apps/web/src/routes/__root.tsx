@@ -4,6 +4,7 @@ import { ErrorPage } from "#/components/error-page";
 import { CreateIssueDialog } from "#/components/issue/create-issue-dialog";
 import { RootNotFoundPage } from "#/components/not-found-page";
 import { Toaster } from "#/components/ui/toast";
+import { RequiredFieldsDialog } from "#/components/workflow/required-fields-dialog";
 import { type AuthUser, currentUserQueryOptions } from "../../lib/auth";
 
 export const Route = createRootRouteWithContext<{
@@ -22,6 +23,7 @@ export const Route = createRootRouteWithContext<{
 		<>
 			<Toaster />
 			<CreateIssueDialog />
+			<RequiredFieldsDialog />
 			<Outlet />
 		</>
 	),

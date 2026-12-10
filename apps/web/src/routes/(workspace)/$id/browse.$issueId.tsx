@@ -32,6 +32,7 @@ import {
 	BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb";
 import { Textarea } from "#/components/ui/textarea";
+import { useRequiredFieldsGate } from "#/components/workflow/use-required-fields-gate";
 import { useItemTrail } from "#/hooks/use-item-trail";
 import { useMediaQuery } from "#/hooks/use-media-query";
 import { usePageTitle } from "#/hooks/use-page-title";
@@ -326,6 +327,9 @@ function RouteComponent() {
 			]),
 	});
 
+	// A move into a state that asks for fields the item lacks asks for them first.
+	const gate = useRequiredFieldsGate(issue.projectId);
+
 	// Moving an item below its own sub-items would make a loop, so those aren't offered.
 	const descendants = new Set<string>([issue.id]);
 	for (let grew = true; grew; ) {
@@ -359,7 +363,7 @@ function RouteComponent() {
 			labels={labels}
 			releases={releases}
 			customFields={customFields}
-			onUpdate={update}
+			onUpdate={(changes) => gate(issue, changes, update)}
 		/>
 	);
 
