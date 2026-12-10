@@ -45,6 +45,7 @@ export function StateColumn({
 	collapsed = false,
 	onToggleCollapsed,
 	onCreate,
+	createBlocked = null,
 	cardIds = [],
 	points = null,
 	renderCard,
@@ -72,6 +73,8 @@ export function StateColumn({
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
+	/** Why the person can't create a work item in this state, or null when they can. */
+	createBlocked?: { hint: string; reason: string } | null;
 }) {
 	const [isHovered, setIsHovered] = useState(false);
 
@@ -165,10 +168,21 @@ export function StateColumn({
 					size="icon-sm"
 					className={cn(
 						"absolute top-1.5 z-3 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+						// Shown dimmed, as a disabled button is.
+						createBlocked &&
+							"group-hover:opacity-50 focus-visible:opacity-50 pointer-coarse:opacity-50",
 						onToggleCollapsed ? "end-8" : "end-0",
 					)}
 					// Not "New work item": name matching would also hit the sidebar button.
 					aria-label={`Add work item to ${state.name}`}
+					// Still focusable, so its title can say who may.
+					disabled={createBlocked !== null}
+					focusableWhenDisabled
+					title={
+						createBlocked
+							? `${createBlocked.hint}: ${createBlocked.reason}`
+							: undefined
+					}
 					onClick={onCreate}
 				>
 					<HugeiconsIcon icon={PlusSignIcon} />

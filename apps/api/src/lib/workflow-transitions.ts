@@ -73,3 +73,25 @@ export async function transitionsOf(projectId: string, tx: SQL = sql) {
 		ORDER BY rowid
 	`) as { from: string; to: string }[];
 }
+
+/**
+ * In a project that restricts moves, lets items move between a new state and
+ * every other state, so it is reachable right away and admins narrow it from
+ * there. A project without rules stays without them.
+ */
+export async function allowEveryMoveWith(
+	tx: SQL,
+	projectId: string,
+	stateId: string,
+	others: { id: string }[],
+) {
+	const [restricted] = await tx`
+		SELECT 1 FROM state_transition WHERE projectId = ${projectId} LIMIT 1
+	`;
+	if (!restricted || others.length === 0) return;
+	const rows = others.flatMap(({ id }) => [
+		{ projectId, fromStateId: id, toStateId: stateId },
+		{ projectId, fromStateId: stateId, toStateId: id },
+	]);
+	await tx`INSERT INTO state_transition ${tx(rows)}`;
+}

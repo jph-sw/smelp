@@ -1,7 +1,7 @@
 import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
 	type BulkChange,
@@ -13,9 +13,11 @@ import {
 	issuesQueryOptions,
 } from "#/lib/data/issue";
 import type { Label } from "#/lib/data/label";
+import { useStateChoices } from "#/lib/data/state-choices";
 import { toastError } from "#/lib/errors";
 import { ISSUE_PRIORITIES, ISSUE_PRIORITY_INFO } from "#/lib/issue-priorities";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
+import { MoveBlockedHint } from "../issue/move-blocked-hint";
 import { StateDot } from "../issue/state-dot";
 import {
 	AlertDialog,
@@ -38,7 +40,13 @@ import {
 import { toast } from "../ui/toast";
 
 type Named = { id: string; name: string };
-type Option = { value: string; label: string; icon?: ReactNode };
+type Option = {
+	value: string;
+	label: string;
+	icon?: ReactNode;
+	/** Why the option can't be picked, when it can't. */
+	blocked?: { hint: string; reason: string } | null;
+};
 
 const NONE = "__none__";
 
@@ -67,9 +75,15 @@ function ActionMenu({
 				className="max-h-72 min-w-44 overflow-y-auto"
 			>
 				{options.map((option) => (
-					<DropdownMenuItem key={option.value} value={option.value}>
+					<DropdownMenuItem
+						key={option.value}
+						value={option.value}
+						disabled={Boolean(option.blocked)}
+						title={option.blocked?.reason}
+					>
 						{option.icon}
 						{option.label}
+						{option.blocked && <MoveBlockedHint hint={option.blocked.hint} />}
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuContent>
@@ -158,6 +172,15 @@ export function BulkActionBar({
 		),
 	}));
 	const count = selected.length;
+	// Only the states every selected item may move to, and those the person may
+	// not move them all into disabled. The page has the items.
+	const { data: issues = [] } = useQuery(issuesQueryOptions({ projectId }));
+	const choices = useStateChoices(projectId);
+	const picked = new Set(selected);
+	const stateOptions = choices(
+		states,
+		issues.filter((issue) => picked.has(issue.id)),
+	);
 
 	return (
 		<section
@@ -175,10 +198,11 @@ export function BulkActionBar({
 			)}
 			<ActionMenu
 				label="State"
-				options={states.map((state) => ({
+				options={stateOptions.map(({ state, block }) => ({
 					value: state.id,
 					label: state.name,
 					icon: <StateDot color={state.color} />,
+					blocked: block,
 				}))}
 				onPick={(state) => change({ state })}
 			/>

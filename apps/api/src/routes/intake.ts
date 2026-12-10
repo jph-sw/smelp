@@ -271,7 +271,9 @@ export const acceptReport = base
 					workspaceId: project.workspaceId,
 					projectId: project.id,
 				},
-				{ context },
+				// A report has only a title and a description, so it lands in the
+				// backlog even when that state requires more; the triager fills them in.
+				{ context: { ...context, skipRequiredFields: true } },
 			);
 		} catch (error) {
 			await sql`
