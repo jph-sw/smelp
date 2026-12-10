@@ -30,6 +30,7 @@ import {
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import type { Release } from "#/lib/data/release";
+import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { useAllowedStates } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
@@ -64,6 +65,7 @@ import { IssueDevelopment } from "./issue-development";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
 import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
+import { MoveBlockedHint } from "./move-blocked-hint";
 import { MoveItemDialog } from "./move-item-dialog";
 import { type ParentOption, ParentSelect } from "./parent-select";
 import {
@@ -102,7 +104,13 @@ function PropertySelect({
 }: {
 	label: string;
 	value: string;
-	items: { label: string; value: string; icon?: ReactNode }[];
+	items: {
+		label: string;
+		value: string;
+		icon?: ReactNode;
+		/** Why this value can't be chosen, shown next to it. */
+		blocked?: { hint: string; reason: string } | null;
+	}[];
 	/** The value means "not set", so it shows muted. */
 	empty?: boolean;
 	disabled: boolean;
@@ -128,9 +136,15 @@ function PropertySelect({
 				</SelectTrigger>
 				<SelectContent>
 					{items.map((item) => (
-						<SelectItem key={item.value} value={item.value}>
+						<SelectItem
+							key={item.value}
+							value={item.value}
+							disabled={Boolean(item.blocked)}
+							title={item.blocked?.reason}
+						>
 							{item.icon && <SelectItemIcon>{item.icon}</SelectItemIcon>}
 							{item.label}
+							{item.blocked && <MoveBlockedHint hint={item.blocked.hint} />}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -343,6 +357,7 @@ export function IssueProperties({
 	});
 
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
+	const moveBlocked = useMoveBlocker(issue.projectId);
 	// Only the states the project lets the item move to, and its own.
 	const allowedStates = useAllowedStates(states, issue.state);
 	// Opened by a shortcut, a picker hands focus back to where it was rather
@@ -458,6 +473,10 @@ export function IssueProperties({
 						label: state.name,
 						value: state.id,
 						icon: <StateDot color={state.color} />,
+						blocked:
+							state.id === issue.state
+								? null
+								: moveBlocked(state, issue.assignee),
 					}))}
 				/>
 				<PropertyRow label="Assignee">

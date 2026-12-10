@@ -878,6 +878,7 @@ export function buildPlan<I extends ImportIssue>(
 			isDefault: t === "backlog",
 			position: STATES[t].position,
 			wipLimit: null,
+			movableBy: "everyone",
 		}));
 		const stateId = (t: StateTarget) =>
 			states.find((s) => s.value === t)?.id as string;

@@ -53,6 +53,7 @@ import {
 } from "#/lib/data/project-members";
 import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
+import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { useCanMove } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
@@ -141,6 +142,8 @@ function RouteComponent() {
 	);
 
 	const moveIssue = useMoveIssue(projectId);
+	// Who may move a card into a state, by the state's own setting.
+	const moveBlocked = useMoveBlocker(projectId);
 
 	const today = localDay();
 	const visibleIssues = issues.filter((issue) =>
@@ -189,11 +192,20 @@ function RouteComponent() {
 	const [dragColumns, setDragColumns] = useState<Columns | null>(null);
 	const dragColumnsRef = useRef<Columns | null>(null);
 	const pickedUpColumns = useRef<Columns | null>(null);
-	// The state of the card being dragged, so columns it can't move to show it.
+	// The card being dragged, so columns that won't take it say why.
 	const canMoveTo = useCanMove(projectId);
-	const [dragFrom, setDragFrom] = useState<string | null>(null);
+	const [dragId, setDragId] = useState<string | null>(null);
+	// Why a state won't take the card, or null: the project's allowed moves
+	// first, then who may move items into the state.
+	const dropRefusal = (cardId: string, stateId: string): string | null => {
+		const issue = issues.find((item) => item.id === cardId);
+		const state = states.find((item) => item.id === stateId);
+		if (!issue || !state || issue.state === stateId) return null;
+		if (!canMoveTo(issue.state, stateId)) return "Can't move here";
+		return moveBlocked(state, issue.assignee)?.hint ?? null;
+	};
 	const refusesDrop = (stateId: string) =>
-		dragFrom !== null && !canMoveTo(dragFrom, stateId);
+		dragId === null ? null : dropRefusal(dragId, stateId);
 	const showDragColumns = (next: Columns | null) => {
 		dragColumnsRef.current = next;
 		setDragColumns(next);
@@ -511,9 +523,7 @@ function RouteComponent() {
 						pickedUpColumns.current = columns;
 						showDragColumns(columns);
 						const id = event.operation.source?.id;
-						setDragFrom(
-							id == null ? null : (issueById.get(String(id))?.state ?? null),
-						);
+						setDragId(id == null ? null : String(id));
 					}}
 					onDragOver={(event) => {
 						// The columns follow the card through React, not by moving DOM nodes.
@@ -534,11 +544,12 @@ function RouteComponent() {
 							String(source.id),
 							String(target.id),
 						);
-						// A column the project doesn't let the card move to keeps it out,
-						// and puts it back where it was picked up, so dropping there does nothing.
+						// A column that won't take the card (the project's allowed moves, or
+						// who may move into it) keeps it out, and puts it back where it was
+						// picked up, so dropping there does nothing.
 						const landing = placementIn(next, String(source.id));
 						const into = landing && cells.get(landing.stateId);
-						if (into && refusesDrop(into.stateId)) {
+						if (into && dropRefusal(String(source.id), into.stateId)) {
 							const pickedUp = pickedUpColumns.current;
 							if (pickedUp && current !== pickedUp) showDragColumns(pickedUp);
 							return;
@@ -548,7 +559,7 @@ function RouteComponent() {
 					onDragEnd={(event) => {
 						const dropped = dragColumnsRef.current;
 						showDragColumns(null);
-						setDragFrom(null);
+						setDragId(null);
 						const issueId = event.operation.source?.id;
 						if (event.canceled || !canWrite || !dropped || !issueId) return;
 
@@ -568,7 +579,20 @@ function RouteComponent() {
 							});
 							return;
 						}
+						const intoState =
+							issue && into && into.stateId !== issue.state
+								? states.find((state) => state.id === into.stateId)
+								: undefined;
+						const blocked =
+							issue && intoState
+								? moveBlocked(intoState, issue.assignee)
+								: null;
+						if (blocked) {
+							toast({ type: "error", description: blocked.reason });
+							return;
+						}
 						if (issue && target && isCollapsed(target.stateId)) {
+							if (dropRefusal(issue.id, target.stateId)) return;
 							const change = laneChange(issue, target);
 							if (issue.state !== target.stateId || change) {
 								moveIssue({
@@ -585,7 +609,7 @@ function RouteComponent() {
 						const after = placementIn(dropped, String(issueId));
 						const cell = after && cells.get(after.stateId);
 						if (!issue || !before || !after || !cell) return;
-						if (!canMoveTo(issue.state, cell.stateId)) return;
+						if (dropRefusal(issue.id, cell.stateId)) return;
 						if (
 							after.stateId === before.stateId &&
 							after.index === before.index

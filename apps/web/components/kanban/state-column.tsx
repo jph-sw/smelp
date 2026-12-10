@@ -49,7 +49,7 @@ export function StateColumn({
 	points = null,
 	renderCard,
 	pinnedCardId = null,
-	refusesDrop = false,
+	refusesDrop = null,
 }: {
 	state: tables["state"];
 	/** Its id as a drop target, which differs from the state's in a swimlane. */
@@ -63,8 +63,12 @@ export function StateColumn({
 	renderCard?: (id: string, index: number) => ReactNode;
 	/** A card to render wherever it is in a long column, such as the one a shortcut is moving focus to. */
 	pinnedCardId?: string | null;
-	/** The card being dragged can't move to this state, by the project's rules. */
-	refusesDrop?: boolean;
+	/**
+	 * Why this column won't take the card being dragged, like "Can't move here"
+	 * (the project's allowed moves) or "Admins only" (who may move into the
+	 * state), or null when it will.
+	 */
+	refusesDrop?: string | null;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
@@ -141,7 +145,7 @@ export function StateColumn({
 	return (
 		<div
 			data-refuses-drop={refusesDrop || undefined}
-			title={refusesDrop ? `Can't move here: ${state.name}` : undefined}
+			title={refusesDrop ? `${refusesDrop}: ${state.name}` : undefined}
 			className={cn(
 				"group relative flex min-h-0 shrink-0 flex-col pointer-coarse:snap-start",
 				!inLane && "h-full",
@@ -248,7 +252,7 @@ export function StateColumn({
 								</div>
 								{refusesDrop && (
 									<div className="shrink-0 self-center ps-2 text-xs text-muted-foreground">
-										Can't move here
+										{refusesDrop}
 									</div>
 								)}
 								{points !== null && (

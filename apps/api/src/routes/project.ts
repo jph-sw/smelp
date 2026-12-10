@@ -98,6 +98,7 @@ export const createProject = base
 				isDefault: true,
 				position: 0,
 				wipLimit: null,
+				movableBy: "everyone",
 			},
 			{
 				id: crypto.randomUUID(),
@@ -109,6 +110,7 @@ export const createProject = base
 				isDefault: false,
 				position: 1,
 				wipLimit: null,
+				movableBy: "everyone",
 			},
 			{
 				id: crypto.randomUUID(),
@@ -120,6 +122,7 @@ export const createProject = base
 				isDefault: false,
 				position: 2,
 				wipLimit: null,
+				movableBy: "everyone",
 			},
 			{
 				id: crypto.randomUUID(),
@@ -131,6 +134,7 @@ export const createProject = base
 				isDefault: false,
 				position: 3,
 				wipLimit: null,
+				movableBy: "everyone",
 			},
 		];
 
