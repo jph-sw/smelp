@@ -39,6 +39,7 @@ import {
 	requireValidPlacement,
 } from "../lib/rank";
 import { watch } from "../lib/watchers";
+import { requireMayMoveInto } from "../lib/workflow-move-permission";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -346,7 +347,7 @@ export const updateIssue = base
 		)[0] as Pick<tables["issue"], "projectId"> | undefined;
 		if (!found) throw new ORPCError("NOT_FOUND");
 
-		const { project } = await requireProjectPermission(
+		const { project, access } = await requireProjectPermission(
 			context.headers,
 			found.projectId,
 			"content:write",
@@ -454,6 +455,14 @@ export const updateIssue = base
 				await requireCycleInProject(next.cycleId, project.id);
 			}
 			if (changed.state) await requireStateInProject(next.state, project.id);
+			if (changed.state) {
+				await requireMayMoveInto(tx, {
+					access,
+					userId: caller.userId,
+					stateId: next.state,
+					assignees: [next.assignee],
+				});
+			}
 			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
 			}
@@ -783,7 +792,7 @@ export const createIssue = base
 		}),
 	)
 	.handler(async ({ input, context }) => {
-		const { caller, project } = await requireProjectPermission(
+		const { caller, project, access } = await requireProjectPermission(
 			context.headers,
 			input.projectId,
 			"content:write",
@@ -831,6 +840,13 @@ export const createIssue = base
 					`) as Pick<tables["project"], "defaultAssigneeUserId">[];
 					draft.assignee = current?.defaultAssigneeUserId ?? null;
 				}
+				await requireMayMoveInto(tx, {
+					access,
+					userId: caller.userId,
+					stateId: input.state,
+					assignees: [draft.assignee],
+					creating: true,
+				});
 				if (input.parentId) {
 					await requireValidParent(input.parentId, project.id);
 				}

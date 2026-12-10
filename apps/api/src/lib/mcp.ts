@@ -768,7 +768,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A project's states, the columns of its board, in board order. The group says what a state means: backlog, unstarted, started, completed or cancelled.",
+				"A project's states, the columns of its board, in board order. The group says what a state means: backlog, unstarted, started, completed or cancelled. movableBy says who may move work items into it: everyone who can write, admins (project admins only), assignee (the item's assignee and project admins) or members (the people its admins named, and project admins).",
 			inputSchema: { project: ProjectKey },
 		},
 		({ project }) =>
@@ -777,6 +777,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					name: state.name,
 					group: state.group,
 					default: Boolean(state.isDefault),
+					movableBy: state.movableBy,
 				})),
 			),
 	);
@@ -1295,7 +1296,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes. A state can limit who may move items into it (see movableBy in list_states); a refused move says who can.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),

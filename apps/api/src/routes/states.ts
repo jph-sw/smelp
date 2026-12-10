@@ -1,6 +1,7 @@
 import { DB, type tables } from "@smelp/db";
 import * as v from "valibot";
 import { requireProjectPermission } from "../lib/access";
+import { withMoverIds } from "../lib/workflow-move-permission";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -20,5 +21,5 @@ export const findStates = base
 		const states =
 			(await sql`SELECT * FROM state WHERE projectId = ${input.projectId} ORDER BY position, rowid`) as tables["state"][];
 
-		return states;
+		return withMoverIds(states);
 	});

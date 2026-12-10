@@ -7,6 +7,7 @@ import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
+import { requireMayMoveInto } from "../lib/workflow-move-permission";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -99,7 +100,7 @@ export const bulkUpdateIssues = base
 	)
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
-		const { project } = await requireProjectPermission(
+		const { project, access } = await requireProjectPermission(
 			context.headers,
 			input.projectId,
 			"content:write",
@@ -132,6 +133,17 @@ export const bulkUpdateIssues = base
 				).length === 0
 			) {
 				throw refuse("This state doesn't belong to the project");
+			}
+			const moving = items.filter((item) => item.state !== input.state);
+			if (input.state !== undefined && moving.length > 0) {
+				await requireMayMoveInto(tx, {
+					access,
+					userId: caller.userId,
+					stateId: input.state,
+					assignees: moving.map((item) =>
+						input.assignee === undefined ? item.assignee : input.assignee,
+					),
+				});
 			}
 			if (
 				input.cycleId &&
