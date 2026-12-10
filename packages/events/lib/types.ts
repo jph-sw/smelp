@@ -220,6 +220,9 @@ export type DomainEvent =
 			null
 	  >
 	| Event<"issue.pull_request_unlinked", PullRequestUnlink, null>
+	// A forge's pull request rule would have moved the item, but the project
+	// doesn't allow that move, so the item stayed in oldValue.
+	| Event<"issue.status_change_skipped", StatusChangePayload & ForgeActor, null>
 	| Event<"comment.created", IssueRef & { issueId: string }>
 	// A project's automation rule made the change, so no smelp user did it.
 	| Event<"issue.status_changed", StatusChangePayload & Automated, null>

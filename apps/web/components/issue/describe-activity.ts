@@ -74,6 +74,8 @@ export function describeActivity(
 				: "created this work item";
 		case "status_changed":
 			return `moved this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}`;
+		case "issue.status_change_skipped":
+			return `couldn't move this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}: the project doesn't allow that move`;
 		case "assigned":
 			return entry.newValue
 				? `assigned this to ${memberName(entry.newValue)}`
