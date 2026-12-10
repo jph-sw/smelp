@@ -1489,7 +1489,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"move_work_item",
 		{
 			description:
-				"Move a work item to another project in the same workspace. It gets a new key from that project, and its old key keeps finding it. Comments, activity, links, attachments and related items come along. It lands in the state of the same kind, keeps only labels the target has by the same name, and leaves its cycle, module and parent behind. Its sub-items stay where they are, as top-level items. An assignee or watcher who isn't a member of the target project is dropped.",
+				"Move a work item to another project in the same workspace. It gets a new key from that project, and its old key keeps finding it. Comments, activity, links, attachments and related items come along. It lands in the state of the same kind, keeps only labels the target has by the same name, and leaves its cycle, module and parent behind. Its sub-items stay where they are, as top-level items. The target state's required fields don't stop the move; they apply to its next one. An assignee or watcher who isn't a member of the target project is dropped.",
 			inputSchema: {
 				key: Key,
 				project: ProjectKey.describe(

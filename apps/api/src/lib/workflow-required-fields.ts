@@ -94,22 +94,51 @@ async function requirementsOf(db: SQL, stateId: string) {
 		: null;
 }
 
-// Refuses to put one item in a state while it lacks what the state asks for.
-// The label count is read only when the state asks for a label.
-export async function requireFieldsToEnter(
+// What one item lacks to enter a state, with the state's name, or null when it
+// has everything. The label count is read only when the state asks for a label.
+async function missingToEnter(
 	db: SQL,
 	stateId: string,
 	item: Omit<RequiredFieldValues, "labelCount">,
 	labelCount: () => Promise<number> | number,
 ) {
 	const state = await requirementsOf(db, stateId);
-	if (!state || state.required.length === 0) return;
+	if (!state || state.required.length === 0) return null;
 	const labels = state.required.includes("label") ? await labelCount() : 1;
 	const missing = missingRequiredFields(state.required, {
 		...item,
 		labelCount: labels,
 	});
-	if (missing.length > 0) throw requiredFieldsError(state.name, missing);
+	return missing.length > 0 ? { name: state.name, missing } : null;
+}
+
+// Refuses to put one item in a state while it lacks what the state asks for.
+export async function requireFieldsToEnter(
+	db: SQL,
+	stateId: string,
+	item: Omit<RequiredFieldValues, "labelCount">,
+	labelCount: () => Promise<number> | number,
+) {
+	const lacking = await missingToEnter(db, stateId, item, labelCount);
+	if (lacking) throw requiredFieldsError(lacking.name, lacking.missing);
+}
+
+// The same for the moves nobody makes by hand, automation and forge rules: says
+// why the item can't enter the state instead of throwing, so the caller can
+// skip the move and log it. Null when it may.
+export async function fieldsToEnterRefusal(
+	db: SQL,
+	stateId: string,
+	item: Omit<RequiredFieldValues, "labelCount"> & { id: string },
+) {
+	const lacking = await missingToEnter(db, stateId, item, () =>
+		labelCountOf(db, item.id),
+	);
+	if (!lacking) return null;
+	const nouns = list(
+		lacking.missing.map((field) => REQUIRED_FIELD_NOUNS[field]),
+	);
+	return `${item.id} needs ${nouns} to move to ${lacking.name}.`;
 }
 
 // The same for many items entering one state, named together in one error.

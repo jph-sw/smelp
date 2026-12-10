@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createRouterClient } from "@orpc/server";
@@ -8,6 +9,12 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { router } = await import("../src/router");
 const { mcpResponse } = await import("../src/lib/mcp");
+const { DB } = await import("@smelp/db");
+const { eventBus } = await import("@smelp/events");
+const { githubWebhookResponse } = await import("../src/lib/github-webhook");
+const { projectFullExportResponse } = await import("../src/lib/project-export");
+
+const sql = new DB().sqlite;
 
 const auth = new Auth();
 const WORKSPACE = "required_fields_tests";
@@ -18,6 +25,7 @@ const clientFor = (headers: Headers) =>
 	createRouterClient(router, { context: { headers, ip: "198.51.100.21" } });
 
 let client: ReturnType<typeof clientFor>;
+let cookie: Headers;
 let userId: string;
 let token: string;
 let todo: string;
@@ -33,9 +41,8 @@ beforeAll(async () => {
 		"correct-horse-battery",
 	);
 	userId = user.id;
-	client = clientFor(
-		new Headers({ cookie: `auth_session=${session.authSessionToken}` }),
-	);
+	cookie = new Headers({ cookie: `auth_session=${session.authSessionToken}` });
+	client = clientFor(cookie);
 	await client.workspace.create({ name: "Required fields tests" });
 	await client.project.create({
 		id: PROJECT,
@@ -233,5 +240,235 @@ describe("update_work_item", () => {
 		});
 		expect(moved.isError).toBe(false);
 		expect(JSON.parse(moved.text ?? "").state).toBe("In Progress");
+	});
+});
+
+// Automatic moves skip and log, like a move the project's allowed moves refuse.
+// Structural ways in (another project, a copy, a deleted state, an accepted
+// report) let the item in, and the fields apply to its next move.
+describe("other ways into a state with required fields", () => {
+	let ready: string;
+	const stateOf = async (id: string) =>
+		(await client.issue.find({ issueId: id })).state;
+
+	beforeAll(async () => {
+		ready = (
+			await client.state.create({
+				projectId: PROJECT,
+				name: "Ready",
+				color: "#22c55e",
+				group: "started",
+			})
+		).id;
+		await client.state.setRequiredFields({
+			id: ready,
+			requiredFields: ["assignee"],
+		});
+	});
+
+	test("an automation rule skips the move and logs what's missing", async () => {
+		const rule = await client.automationRules.create({
+			projectId: PROJECT,
+			name: "Ready at once",
+			trigger: { type: "item_created" },
+			actions: [{ type: "set_state", stateId: ready }],
+		});
+		try {
+			const item = await create({});
+			await eventBus.drain();
+			expect(await stateOf(item.id)).toBe(todo);
+			const runs = await client.automationRules.runs({
+				projectId: PROJECT,
+				ruleId: rule.id,
+			});
+			expect(runs.items).toContainEqual(
+				expect.objectContaining({
+					issueId: item.id,
+					outcome: "error",
+					error: `${item.id} needs an assignee to move to Ready.`,
+				}),
+			);
+
+			const assigned = await create({ assignee: userId });
+			await eventBus.drain();
+			expect(await stateOf(assigned.id)).toBe(ready);
+		} finally {
+			await client.automationRules.delete({ id: rule.id });
+		}
+	});
+
+	test("a merged pull request skips the move until the item has them", async () => {
+		const secret = "required-secret";
+		const connectionId = crypto.randomUUID();
+		await sql`INSERT INTO project_github_repo ${sql({
+			id: connectionId,
+			projectId: PROJECT,
+			provider: "github",
+			baseUrl: null,
+			repo: "acme/required",
+			secret,
+			createdBy: userId,
+			createdAt: Date.now(),
+			openedStateId: null,
+			mergedStateId: ready,
+		})}`;
+		const item = await create({});
+		const merge = async (number: number) => {
+			const body = JSON.stringify({
+				action: "closed",
+				repository: {
+					full_name: "acme/required",
+					html_url: "https://github.com/acme/required",
+				},
+				sender: { login: "octocat" },
+				pull_request: {
+					number,
+					title: `Fixes ${item.id}`,
+					body: null,
+					html_url: `https://github.com/acme/required/pull/${number}`,
+					state: "closed",
+					merged_at: new Date().toISOString(),
+					user: { login: "octocat" },
+					head: { ref: `fix-${number}` },
+				},
+			});
+			const signature = createHmac("sha256", secret).update(body).digest("hex");
+			const response = await githubWebhookResponse(
+				new Request(`http://smelp.test/api/github/webhook/${connectionId}`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"x-github-event": "pull_request",
+						"x-hub-signature-256": `sha256=${signature}`,
+					},
+					body,
+				}),
+				connectionId,
+			);
+			expect(response.status).toBe(200);
+			await eventBus.drain();
+			return stateOf(item.id);
+		};
+
+		expect(await merge(1)).toBe(todo);
+		expect(
+			await client.activity.findForIssue({ issueId: item.id }),
+		).toContainEqual(
+			expect.objectContaining({
+				action: "issue.status_change_skipped",
+				newValue: ready,
+			}),
+		);
+		await client.issue.update({ id: item.id, assignee: userId });
+		expect(await merge(2)).toBe(ready);
+	});
+
+	test("moving to another project lets the item in", async () => {
+		await client.project.create({
+			id: "REQB",
+			name: "Required B",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
+		const targetTodo = (await client.states.find({ projectId: "REQB" })).find(
+			(state) => state.group === "unstarted",
+		);
+		if (!targetTodo) throw new Error("Missing Todo");
+		await client.state.setRequiredFields({
+			id: targetTodo.id,
+			requiredFields: ["assignee", "cycle"],
+		});
+		const item = await create({});
+		const moved = await client.issue.move({ id: item.id, projectId: "REQB" });
+		expect(await stateOf(moved.id)).toBe(targetTodo.id);
+	});
+
+	test("a copy lands in the default state without them", async () => {
+		const states = await client.states.find({ projectId: PROJECT });
+		const fallback = states.find((state) => state.isDefault);
+		if (!fallback) throw new Error("No default state");
+		const item = await create({ assignee: userId });
+		await client.state.setRequiredFields({
+			id: fallback.id,
+			requiredFields: ["assignee"],
+		});
+		try {
+			const copy = await client.issue.duplicate({ id: item.id });
+			expect(copy).toMatchObject({ state: fallback.id, assignee: null });
+		} finally {
+			await client.state.setRequiredFields({
+				id: fallback.id,
+				requiredFields: [],
+			});
+		}
+	});
+
+	test("deleting a state moves its items in without them", async () => {
+		const doomed = await client.state.create({
+			projectId: PROJECT,
+			name: "Doomed",
+			color: "#ef4444",
+			group: "started",
+		});
+		const item = await create({ state: doomed.id });
+		await client.state.delete({ id: doomed.id, moveToStateId: ready });
+		expect(await stateOf(item.id)).toBe(ready);
+	});
+
+	test("accepting an intake report lands it in the backlog without them", async () => {
+		const backlog = (await client.states.find({ projectId: PROJECT })).find(
+			(state) => state.group === "backlog",
+		);
+		if (!backlog) throw new Error("No backlog state");
+		await client.state.setRequiredFields({
+			id: backlog.id,
+			requiredFields: ["assignee", "label"],
+		});
+		try {
+			const reportId = crypto.randomUUID();
+			await sql`INSERT INTO intake_report ${sql({
+				id: reportId,
+				projectId: PROJECT,
+				reporterId: null,
+				title: "Something broke",
+				description: "",
+				status: "pending",
+				issueId: null,
+				reviewedBy: null,
+				reviewedAt: null,
+				createdAt: Date.now(),
+			})}`;
+			const accepted = await client.intake.accept({ id: reportId });
+			expect(await stateOf(accepted.issueId)).toBe(backlog.id);
+			// A person creating an item there still has to give them.
+			await expect(create({ state: backlog.id })).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+		} finally {
+			await client.state.setRequiredFields({
+				id: backlog.id,
+				requiredFields: [],
+			});
+		}
+	});
+
+	test("the project export lists each state's required fields", async () => {
+		const response = await projectFullExportResponse(
+			new Request(`http://smelp.test/api/projects/${PROJECT}/full-export`, {
+				headers: cookie,
+			}),
+			PROJECT,
+		);
+		const exported = (await response.json()) as {
+			states: { name: string; requiredFields: string[] }[];
+		};
+		expect(
+			exported.states.find((state) => state.name === "Ready")?.requiredFields,
+		).toEqual(["assignee"]);
+		expect(
+			exported.states.find((state) => state.name === "Todo")?.requiredFields,
+		).toEqual([]);
 	});
 });

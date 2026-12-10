@@ -898,12 +898,14 @@ export const createIssue = base
 				newCycleName = await cycleName(input.cycleId ?? null);
 				newModuleName = await moduleName(input.moduleId ?? null);
 				labelNames = await labelNamesInProject(tx, labelIds, project.id);
-				await requireFieldsToEnter(
-					tx,
-					input.state,
-					draft,
-					() => labelIds.length,
-				);
+				if (!context.skipRequiredFields) {
+					await requireFieldsToEnter(
+						tx,
+						input.state,
+						draft,
+						() => labelIds.length,
+					);
+				}
 
 				const [counter] = (await tx`
 					UPDATE project_counter SET lastNumber = lastNumber + 1
@@ -1002,6 +1004,9 @@ export const duplicateIssue = base
 					await tx`SELECT * FROM issue WHERE id = ${found.id} AND deletedAt IS NULL`
 				)[0] as tables["issue"] | undefined;
 				if (!original) throw new ORPCError("NOT_FOUND");
+				// The copy goes to the default state even when that state requires
+				// fields the copy doesn't keep, like an assignee: they apply to its
+				// next move.
 				const [state] = (await tx`
 					SELECT id FROM state WHERE projectId = ${project.id}
 					ORDER BY isDefault DESC, position, id
