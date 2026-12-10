@@ -34,6 +34,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/components/ui/select";
+import { RequiredFieldsSelect } from "#/components/workflow/required-fields-select";
 import { usePageTitle } from "#/hooks/use-page-title";
 import { invalidateCycles } from "#/lib/data/cycle";
 import {
@@ -46,6 +47,7 @@ import {
 	reorderStates,
 	STATE_GROUP_ITEMS,
 	type StateGroup,
+	setStateRequiredFields,
 	statesQueryOptions,
 	updateState,
 } from "#/lib/data/state";
@@ -235,6 +237,10 @@ function RouteComponent() {
 	const update = useMutation({ mutationFn: updateState, ...options });
 	const remove = useMutation({ mutationFn: deleteState, ...options });
 	const reorder = useMutation({ mutationFn: reorderStates, ...options });
+	const setRequired = useMutation({
+		mutationFn: setStateRequiredFields,
+		...options,
+	});
 	const create = useMutation({
 		mutationFn: createState,
 		...options,
@@ -331,6 +337,12 @@ function RouteComponent() {
 						<WipLimitInput
 							state={state}
 							onSave={(wipLimit) => update.mutate({ id: state.id, wipLimit })}
+						/>
+						<RequiredFieldsSelect
+							state={state}
+							onChange={(requiredFields) =>
+								setRequired.mutate({ id: state.id, requiredFields })
+							}
 						/>
 						{state.isDefault ? (
 							<span className="w-24 text-center text-xs text-muted-foreground">
