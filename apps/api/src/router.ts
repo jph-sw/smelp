@@ -13,6 +13,12 @@ import { setSecurityHeaders } from "./lib/security-headers";
 import { findIssueActivity } from "./routes/activity";
 import { findWorkspaceActivity } from "./routes/activity-feed";
 import {
+	decideIssueApproval,
+	findApprovalRules,
+	findIssueApprovals,
+	setApprovalRule,
+} from "./routes/approval";
+import {
 	deleteAttachment,
 	findAttachmentLimits,
 	findAttachments,
@@ -282,6 +288,10 @@ import {
 	updateState,
 } from "./routes/state";
 import { setStateRequiredFields } from "./routes/state-required-fields";
+import {
+	findStateTransitions,
+	setStateTransitions,
+} from "./routes/state-transitions";
 import { findStates } from "./routes/states";
 import { addWatcher, findWatchers, setWatching } from "./routes/watchers";
 import {
@@ -624,6 +634,10 @@ export const router = {
 	states: {
 		find: findStates,
 	},
+	stateTransitions: {
+		find: findStateTransitions,
+		set: setStateTransitions,
+	},
 	insights: {
 		find: findProjectInsights,
 	},
@@ -635,6 +649,12 @@ export const router = {
 		update: updateCycle,
 		delete: deleteCycle,
 		moveUnfinished: moveUnfinishedToCycle,
+	},
+	approvals: {
+		rules: findApprovalRules,
+		setRule: setApprovalRule,
+		find: findIssueApprovals,
+		decide: decideIssueApproval,
 	},
 	state: {
 		create: createState,

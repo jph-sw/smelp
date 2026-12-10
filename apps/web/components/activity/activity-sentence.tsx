@@ -127,6 +127,13 @@ export function ActivitySentence({
 					moved {issue} to <Strong>{d.to ?? "a deleted state"}</Strong>
 				</>
 			);
+		case "issue.status_change_skipped":
+			return (
+				<>
+					couldn't move {issue} to <Strong>{d.to ?? "a deleted state"}</Strong>:
+					the project doesn't allow that move
+				</>
+			);
 		case "issue.assigned":
 			return d.to ? (
 				<>

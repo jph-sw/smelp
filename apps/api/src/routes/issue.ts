@@ -44,10 +44,12 @@ import {
 	requireValidPlacement,
 } from "../lib/rank";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import {
 	labelCountOf,
 	requireFieldsToEnter,
 } from "../lib/workflow-required-fields";
+import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -464,9 +466,11 @@ export const updateIssue = base
 			}
 			if (changed.state) {
 				await requireStateInProject(next.state, project.id);
+				await requireMoveAllowed(tx, project.id, oldIssue.state, next.state);
 				await requireFieldsToEnter(tx, next.state, next, () =>
 					labelCountOf(tx, oldIssue.id),
 				);
+				await leaveState(tx, oldIssue, next.state);
 			}
 			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);

@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { type BunFile, SQL } from "bun";
 import { Logger } from "tslog";
 import type { activity_logs } from "../types/tables/activity";
+import type {
+	issue_approval,
+	state_approval_rule,
+	state_approver,
+} from "../types/tables/approval";
 import type { attachment } from "../types/tables/attachment";
 import type {
 	api_token,
@@ -93,6 +98,7 @@ import {
 	STATE_GROUP_COLORS,
 	type state,
 } from "../types/tables/state";
+import type { state_transition } from "../types/tables/state_transition";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
 import type { workspace } from "../types/tables/workspace";
 
@@ -302,6 +308,10 @@ export type tables = {
 	issue_watcher: issue_watcher;
 	issue_key_redirect: issue_key_redirect;
 	state: state;
+	state_transition: state_transition;
+	state_approval_rule: state_approval_rule;
+	state_approver: state_approver;
+	issue_approval: issue_approval;
 	comment: comment;
 	notification: notification;
 	notification_preference: notification_preference;
@@ -357,6 +367,7 @@ export const DEFAULTS = {
 /** What boards and lists get of an item: no card shows its description. */
 export type IssueCard = Omit<tables["issue"], "description">;
 
+export type { ApprovalDecision } from "../types/tables/approval";
 export type {
 	AutomationAction,
 	AutomationActionType,

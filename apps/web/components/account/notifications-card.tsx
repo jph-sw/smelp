@@ -24,6 +24,7 @@ const KINDS: { kind: Kind; label: string }[] = [
 	{ kind: "due_soon", label: "Your items due soon" },
 	{ kind: "intake_report", label: "New reports in projects you triage" },
 	{ kind: "automation", label: "Automation rules that notify you" },
+	{ kind: "approval_requested", label: "Items waiting for your approval" },
 ];
 
 const CHANNELS: { channel: Channel; label: string; phrase: string }[] = [

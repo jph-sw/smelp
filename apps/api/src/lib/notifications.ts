@@ -12,6 +12,7 @@ import {
 import { pushTo } from "./push";
 import { RateLimiter } from "./rate-limit";
 import { watcherIds } from "./watchers";
+import { approvalRuleOf, approverIdsOf } from "./workflow-approval";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -113,7 +114,10 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 			? descriptionMentions(event.entityId, event.payload)
 			: [],
 
+	// Approvers hear first, and as approvers, when the item enters a state that
+	// needs their sign-off. Watchers hear about the move.
 	"issue.status_changed": async (event) => [
+		...(await approvalRequests(event.entityId, event.payload)),
 		{
 			type: "status_changed",
 			userIds: await watcherIds(event.entityId),
@@ -124,6 +128,28 @@ const RULES: { [T in DomainEventType]?: Rule<T> } = {
 		},
 	],
 };
+
+async function approvalRequests(
+	issueId: string,
+	payload: { projectId: string; title: string; newValue: string },
+): Promise<Draft[]> {
+	const rule = await approvalRuleOf(payload.newValue);
+	if (!rule) return [];
+	const project = (
+		await sql`SELECT spaceId FROM project WHERE id = ${payload.projectId}`
+	)[0] as Pick<tables["project"], "spaceId"> | undefined;
+	if (!project) return [];
+	return [
+		{
+			type: "approval_requested",
+			userIds: await approverIdsOf(rule, project.spaceId),
+			issueId,
+			projectId: payload.projectId,
+			commentId: null,
+			title: payload.title,
+		},
+	];
+}
 
 function descriptionMentions(
 	issueId: string,
@@ -199,6 +225,8 @@ export function describe(
 			return `${actorName} sent the report "${title}"`;
 		case "automation":
 			return `${actorName} notified you about "${title}"`;
+		case "approval_requested":
+			return `${actorName} asks for your approval on "${title}"`;
 	}
 }
 
@@ -318,33 +346,33 @@ export async function deliver(drafts: Draft[], origin: Origin) {
 			ON CONFLICT (userId, issueId) DO UPDATE SET
 				type = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.type
 					ELSE excluded.type
 				END,
 				actorId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorId
 					ELSE excluded.actorId
 				END,
 				actorLogin = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.actorLogin
 					ELSE excluded.actorLogin
 				END,
 				commentId = CASE
 					WHEN notification.readAt IS NULL AND (
-						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE notification.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) > (
-						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
+						CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 WHEN 'comment' THEN 1 WHEN 'status_changed' THEN 1 END
 					) THEN notification.commentId
 					ELSE excluded.commentId
 				END,

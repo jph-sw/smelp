@@ -17,6 +17,7 @@ import { targetsOf } from "./automation/targets";
 import { freezeCompleted } from "./cycle-snapshot";
 import { displayNameOf } from "./names";
 import { watch } from "./watchers";
+import { moveRefusal } from "./workflow-transitions";
 
 const sql = new DB().sqlite;
 const utils = new Utils();
@@ -577,9 +578,13 @@ async function apply(
 						old: await nameIn(tx, "state", item.state),
 						new: await nameIn(tx, "state", action.stateId, item.projectId),
 					};
-					return names.new === null
-						? "The state this rule moves items to was deleted."
-						: null;
+					if (names.new === null) {
+						return "The state this rule moves items to was deleted.";
+					}
+					return (
+						(await moveRefusal(tx, item.projectId, item.state, action.stateId))
+							?.message ?? null
+					);
 				},
 			);
 			if (!done) return;
