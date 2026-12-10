@@ -86,7 +86,8 @@ export function StateTransitionsSettings({
 					<table className="text-sm">
 						<caption className="pb-2 text-start text-muted-foreground">
 							A work item in a row's state can move to each checked column's
-							state. A new state starts with no moves.
+							state. A new state can move to and from every other state until
+							you clear its boxes.
 						</caption>
 						<thead>
 							<tr>

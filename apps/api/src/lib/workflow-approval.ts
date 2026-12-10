@@ -144,15 +144,31 @@ export async function leaveState(
 	item: Pick<tables["issue"], "id" | "projectId" | "state">,
 	toStateId: string,
 ) {
-	if (item.state === toStateId) return;
+	const reason = await tryLeaveState(db, item, toStateId);
+	if (reason) throw new ORPCError("PRECONDITION_FAILED", { message: reason });
+}
+
+/**
+ * leaveState for the moves nobody makes by hand, automation rules and forge
+ * rules: instead of throwing, it says why the item can't leave its state, so
+ * the caller can skip the move and log it. Returns null, having cleared the
+ * state's decisions, when the item may leave.
+ */
+export async function tryLeaveState(
+	db: SQL,
+	item: Pick<tables["issue"], "id" | "projectId" | "state">,
+	toStateId: string,
+): Promise<string | null> {
+	if (item.state === toStateId) return null;
 	const rule = await approvalRuleOf(item.state, db);
 	if (rule && !(await isMoveBack(db, item.projectId, item.state, toStateId))) {
 		const reason = await approvalBlock(db, item, rule);
-		if (reason) throw new ORPCError("PRECONDITION_FAILED", { message: reason });
+		if (reason) return reason;
 	}
 	await db`
 		DELETE FROM issue_approval WHERE issueId = ${item.id} AND stateId = ${item.state}
 	`;
+	return null;
 }
 
 async function approvalBlock(
