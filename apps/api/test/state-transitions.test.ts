@@ -208,6 +208,61 @@ describe("moves between states", () => {
 		).toEqual([{ from: state.Todo, to: state["In Progress"] }]);
 	});
 
+	test("a state added to a restricted project can move to and from every other state", async () => {
+		await admin.client.stateTransitions.set({
+			projectId: PROJECT,
+			transitions: todoOnlyToInProgress(),
+		});
+		const before = todoOnlyToInProgress().length;
+		const review = await admin.client.state.create({
+			projectId: PROJECT,
+			name: "QA",
+			color: "#123456",
+			group: "started",
+		});
+		const moves = await admin.client.stateTransitions.find({
+			projectId: PROJECT,
+		});
+		const others = Object.values(state);
+		expect(moves).toHaveLength(before + others.length * 2);
+		for (const id of others) {
+			expect(moves).toContainEqual({ from: id, to: review.id });
+			expect(moves).toContainEqual({ from: review.id, to: id });
+		}
+		// Todo's own limit stands; only the new state was added to it.
+		expect(moves.filter((move) => move.from === state.Todo)).toEqual([
+			{ from: state.Todo, to: state["In Progress"] },
+			{ from: state.Todo, to: review.id },
+		]);
+
+		const item = await newItem();
+		const moved = await member.client.issue.update({
+			id: item.id,
+			state: review.id,
+		});
+		expect(moved.state).toBe(review.id);
+		await admin.client.state.delete({
+			id: review.id,
+			moveToStateId: state.Todo,
+		});
+	});
+
+	test("a state added to a project without rules leaves it without rules", async () => {
+		const extra = await admin.client.state.create({
+			projectId: PROJECT,
+			name: "Staging",
+			color: "#123456",
+			group: "started",
+		});
+		expect(
+			await admin.client.stateTransitions.find({ projectId: PROJECT }),
+		).toEqual([]);
+		await admin.client.state.delete({
+			id: extra.id,
+			moveToStateId: state.Todo,
+		});
+	});
+
 	test("update_work_item's error names the states the item can move to", async () => {
 		const { token } = await member.client.apiTokens.create({
 			name: "Agent",
