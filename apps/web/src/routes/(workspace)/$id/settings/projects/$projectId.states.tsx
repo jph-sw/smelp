@@ -15,6 +15,7 @@ import { useState } from "react";
 import { StateDot } from "#/components/issue/state-dot";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { COLOR_INPUT, ColorSetting } from "#/components/settings/color-setting";
+import { ResolutionSettings } from "#/components/settings/resolutions";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -393,6 +394,7 @@ function RouteComponent() {
 					Add state
 				</Button>
 			</form>
+			<ResolutionSettings projectId={projectId} />
 		</div>
 	);
 }
