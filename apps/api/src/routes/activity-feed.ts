@@ -28,6 +28,7 @@ const FIELDS_WITH_VALUE = new Set([
 	"module",
 	"dueDate",
 	"estimate",
+	"resolution",
 ]);
 
 type FeedRow = Pick<

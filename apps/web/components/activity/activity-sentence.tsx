@@ -204,6 +204,14 @@ export function ActivitySentence({
 					</>
 				);
 			}
+			if (d.field === "resolution") {
+				return (
+					<>
+						changed the resolution of {issue} to{" "}
+						<Strong>{d.to ?? "a deleted resolution"}</Strong>
+					</>
+				);
+			}
 			if (d.field === "type") {
 				return (
 					<>
