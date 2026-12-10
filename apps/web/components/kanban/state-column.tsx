@@ -49,6 +49,7 @@ export function StateColumn({
 	points = null,
 	renderCard,
 	pinnedCardId = null,
+	refusesDrop = false,
 }: {
 	state: tables["state"];
 	/** Its id as a drop target, which differs from the state's in a swimlane. */
@@ -62,6 +63,8 @@ export function StateColumn({
 	renderCard?: (id: string, index: number) => ReactNode;
 	/** A card to render wherever it is in a long column, such as the one a shortcut is moving focus to. */
 	pinnedCardId?: string | null;
+	/** The card being dragged can't move to this state, by the project's rules. */
+	refusesDrop?: boolean;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
@@ -137,13 +140,16 @@ export function StateColumn({
 
 	return (
 		<div
+			data-refuses-drop={refusesDrop || undefined}
+			title={refusesDrop ? `Can't move here: ${state.name}` : undefined}
 			className={cn(
 				"group relative flex min-h-0 shrink-0 flex-col pointer-coarse:snap-start",
 				!inLane && "h-full",
 				collapsed
 					? "w-10 items-center gap-2 overflow-hidden rounded-lg py-1 text-sm transition-colors duration-150"
 					: "w-[min(18rem,calc(100vw-3.5rem))] sm:w-87.5",
-				collapsed && isHovered && "bg-foreground/5",
+				collapsed && isHovered && !refusesDrop && "bg-foreground/5",
+				refusesDrop && "cursor-not-allowed opacity-50",
 			)}
 			style={{ "--state-color": state.color } as React.CSSProperties}
 			ref={collapsed ? ref : undefined}
@@ -240,6 +246,11 @@ export function StateColumn({
 										<span className="sr-only">, over the WIP limit</span>
 									)}
 								</div>
+								{refusesDrop && (
+									<div className="shrink-0 self-center ps-2 text-xs text-muted-foreground">
+										Can't move here
+									</div>
+								)}
 								{points !== null && (
 									<div
 										className="shrink-0 self-center ps-2 text-muted-foreground tabular-nums"
@@ -255,7 +266,9 @@ export function StateColumn({
 						className={cn(
 							"state-well min-h-30 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
 							inLane ? "max-h-[min(32rem,60vh)]" : "flex-1",
-							isHovered && "bg-foreground/5",
+							isHovered && !refusesDrop && "bg-foreground/5",
+							refusesDrop &&
+								"bg-transparent outline-2 outline-dashed -outline-offset-2 outline-border",
 						)}
 						ref={wellRef}
 						id={dropId}

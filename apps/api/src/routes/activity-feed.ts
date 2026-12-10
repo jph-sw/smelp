@@ -140,6 +140,9 @@ function toFeedEvent(row: FeedRow, canSeeInviteEmails: boolean): FeedEvent {
 				to: text("newName") ?? row.newStateName,
 			};
 			break;
+		case "issue.status_change_skipped":
+			details = { from: text("oldName"), to: text("newName") };
+			break;
 		case "issue.assigned":
 			details = {
 				from: row.oldValue ? (text("oldName") ?? row.oldUserName) : null,

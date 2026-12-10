@@ -29,6 +29,7 @@ import {
 	type SearchNode,
 	type SearchSort,
 } from "../lib/search-query";
+import { awaitingApprovalOf } from "../lib/workflow-approval";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -809,6 +810,9 @@ function filterConditions(
 	}
 	if (filters.is.includes("blocked")) conditions.push(IS_BLOCKED);
 	if (filters.is.includes("blocking")) conditions.push(IS_BLOCKING);
+	if (filters.is.includes("awaiting-my-approval")) {
+		conditions.push(awaitingApprovalOf(userId));
+	}
 	if (filters.has.includes("attachment")) {
 		conditions.push(
 			sql`EXISTS (SELECT 1 FROM attachment WHERE attachment.issueId = issue.id)`,

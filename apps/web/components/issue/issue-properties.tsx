@@ -30,6 +30,7 @@ import {
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { moduleQueryKeys } from "#/lib/data/module";
 import type { Release } from "#/lib/data/release";
+import { useAllowedStates } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
 import { type IssuePriority, isIssuePriority } from "#/lib/issue-priorities";
@@ -344,6 +345,8 @@ export function IssueProperties({
 	});
 
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
+	// Only the states the project lets the item move to, and its own.
+	const allowedStates = useAllowedStates(states, issue.state);
 	// Opened by a shortcut, a picker hands focus back to where it was rather
 	// than to its trigger, where typing the next shortcut would pick an option.
 	// With nothing focused, that's the panel itself.
@@ -458,7 +461,7 @@ export function IssueProperties({
 					disabled={!canWrite}
 					controller={pickers.state}
 					onChange={resolutionPrompt.changeState}
-					items={states.map((state) => ({
+					items={allowedStates.map((state) => ({
 						label: state.name,
 						value: state.id,
 						icon: <StateDot color={state.color} />,

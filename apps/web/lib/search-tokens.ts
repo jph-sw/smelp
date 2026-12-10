@@ -54,7 +54,7 @@ const VALUES: Record<string, (sources: Sources) => readonly string[]> = {
 	watcher: ({ members }) => ["me", ...members],
 	type: () => ISSUE_TYPES,
 	priority: () => ISSUE_PRIORITIES,
-	is: () => ["open", "overdue", "blocked", "blocking"],
+	is: () => ["open", "overdue", "blocked", "blocking", "awaiting-my-approval"],
 	has: () => ["attachment", "comment"],
 	"state-group": () => [
 		"backlog",
