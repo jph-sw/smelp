@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -7,6 +8,8 @@ const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
 const { notificationsIdle } = await import("../src/lib/notifications");
+const { eventBus } = await import("@smelp/events");
+const { githubWebhookResponse } = await import("../src/lib/github-webhook");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -272,5 +275,114 @@ describe("an item in a state that needs approval", () => {
 		const item = await newItem("No rule", states.Todo);
 		expect(await author.client.approvals.find({ issueId: item.id })).toBeNull();
 		await author.client.issue.update({ id: item.id, state: states.Done });
+	});
+});
+
+describe("automatic moves out of a state that needs approval", () => {
+	test("an automation rule skips the move and logs why", async () => {
+		const rule = await admin.client.automationRules.create({
+			projectId: PROJECT,
+			name: "Straight to Done",
+			trigger: { type: "state_changed", toStateId: states.Review },
+			actions: [{ type: "set_state", stateId: states.Done as string }],
+		});
+		try {
+			const item = await newItem("Automated");
+			await author.client.issue.update({ id: item.id, state: states.Review });
+			await eventBus.drain();
+
+			const [after] = await sql`SELECT state FROM issue WHERE id = ${item.id}`;
+			expect(after).toMatchObject({ state: states.Review });
+			const runs = await admin.client.automationRules.runs({
+				projectId: PROJECT,
+				ruleId: rule.id,
+			});
+			expect(runs.items).toEqual([
+				expect.objectContaining({
+					issueId: item.id,
+					outcome: "error",
+					error: expect.stringContaining("needs 1 more approval in Review"),
+				}),
+			]);
+		} finally {
+			await admin.client.automationRules.delete({ id: rule.id });
+		}
+	});
+
+	test("a merged pull request skips the move until the item is approved", async () => {
+		const secret = "approval-secret";
+		const connectionId = crypto.randomUUID();
+		await sql`INSERT INTO project_github_repo ${sql({
+			id: connectionId,
+			projectId: PROJECT,
+			provider: "github",
+			baseUrl: null,
+			repo: "acme/app",
+			secret,
+			createdBy: admin.id,
+			createdAt: Date.now(),
+			openedStateId: null,
+			mergedStateId: states.Done,
+		})}`;
+		const item = await newItem("Merged early", states.Review);
+		const merge = async (number: number) => {
+			const body = JSON.stringify({
+				action: "closed",
+				repository: {
+					full_name: "acme/app",
+					html_url: "https://github.com/acme/app",
+				},
+				sender: { login: "octocat" },
+				pull_request: {
+					number,
+					title: `Fixes ${item.id}`,
+					body: null,
+					html_url: `https://github.com/acme/app/pull/${number}`,
+					state: "closed",
+					merged_at: new Date().toISOString(),
+					user: { login: "octocat" },
+					head: { ref: `fix-${number}` },
+				},
+			});
+			const signature = createHmac("sha256", secret).update(body).digest("hex");
+			const response = await githubWebhookResponse(
+				new Request(`http://smelp.test/api/github/webhook/${connectionId}`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"x-github-event": "pull_request",
+						"x-hub-signature-256": `sha256=${signature}`,
+					},
+					body,
+				}),
+				connectionId,
+			);
+			expect(response.status).toBe(200);
+			await eventBus.drain();
+			return (await author.client.issue.find({ issueId: item.id })).state;
+		};
+
+		expect(await merge(1)).toBe(states.Review as string);
+		const activity = await author.client.activity.findForIssue({
+			issueId: item.id,
+		});
+		expect(activity).toContainEqual(
+			expect.objectContaining({
+				action: "issue.status_change_skipped",
+				oldValue: states.Review,
+				newValue: states.Done,
+				actorName: "octocat",
+			}),
+		);
+
+		await approver.client.approvals.decide({
+			issueId: item.id,
+			decision: "approved",
+		});
+		expect(await merge(2)).toBe(states.Done as string);
+		const [left] = await sql`
+			SELECT COUNT(*) AS n FROM issue_approval WHERE issueId = ${item.id}
+		`;
+		expect(left).toMatchObject({ n: 0 });
 	});
 });

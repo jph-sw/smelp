@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { DB, DEFAULTS, type tables } from "@smelp/db";
+import { eventBus } from "@smelp/events";
 import type { TransactionSQL } from "bun";
 
 // An item's resolution says why it was closed. Triggers (see the
@@ -65,6 +66,39 @@ export async function chooseResolution(
 	if (resolution.id === item.resolutionId) return false;
 	await tx`UPDATE issue SET resolutionId = ${resolution.id} WHERE id = ${item.id}`;
 	return true;
+}
+
+async function resolutionName(id: string | null) {
+	if (!id) return null;
+	const [found] = (await sql`
+		SELECT name FROM resolution WHERE id = ${id}
+	`) as Pick<tables["resolution"], "name">[];
+	return found?.name ?? null;
+}
+
+/**
+ * Logs a resolution the caller chose, by name, so the entry still reads well
+ * after a rename. The one a trigger fills in on closing isn't logged: the state
+ * change already says the item was closed.
+ */
+export async function emitResolutionChange(
+	before: Pick<tables["issue"], "resolutionId">,
+	after: tables["issue"],
+	actorId: string,
+) {
+	eventBus.emit({
+		type: "issue.updated",
+		workspaceId: after.workspaceId,
+		actorId,
+		entityId: after.id,
+		payload: {
+			projectId: after.projectId,
+			title: after.title,
+			field: "resolution",
+			oldValue: await resolutionName(before.resolutionId),
+			newValue: await resolutionName(after.resolutionId),
+		},
+	});
 }
 
 /**

@@ -149,6 +149,39 @@ describe("closing and reopening a work item", () => {
 		expect(await resolutionOf(item.id)).toBe(duplicate);
 	});
 
+	test("a chosen resolution is logged by name, the default one isn't", async () => {
+		const resolutionLog = async (issueId: string) =>
+			(await admin.activity.findForIssue({ issueId }))
+				.filter((entry) => entry.field === "resolution")
+				.map((entry) => [entry.action, entry.oldValue, entry.newValue]);
+
+		const item = await newItem("Logged");
+		await admin.issue.update({ id: item.id, state: stateId.Done });
+		expect(await resolutionLog(item.id)).toEqual([]);
+
+		const duplicate = await resolutionNamed(PROJECT, "Duplicate");
+		await admin.issue.update({ id: item.id, resolutionId: duplicate });
+		// Choosing the one it already has changes nothing.
+		await admin.issue.update({ id: item.id, resolutionId: duplicate });
+		expect(await resolutionLog(item.id)).toEqual([
+			["issue.updated", "Done", "Duplicate"],
+		]);
+
+		const cancelled = await newItem("Logged on closing");
+		await admin.issue.update({
+			id: cancelled.id,
+			state: stateId.Cancelled,
+			resolutionId: await resolutionNamed(PROJECT, "Won't do"),
+		});
+		const log = (await admin.activity.findForIssue({ issueId: cancelled.id }))
+			.filter((entry) => entry.action !== "created")
+			.map((entry) => [entry.action, entry.field, entry.newValue]);
+		expect(log).toEqual([
+			["status_changed", "status", stateId.Cancelled as string],
+			["issue.updated", "resolution", "Won't do"],
+		]);
+	});
+
 	test("an open item can't take a resolution", async () => {
 		const item = await newItem("Still open");
 		await expect(
