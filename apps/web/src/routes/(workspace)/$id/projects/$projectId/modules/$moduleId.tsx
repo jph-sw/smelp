@@ -46,6 +46,7 @@ import {
 	SelectValue,
 } from "#/components/ui/select";
 import { toast } from "#/components/ui/toast";
+import { usePrepareMove } from "#/components/workflow/use-prepare-move";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	invalidateItemChange,
@@ -123,6 +124,7 @@ function RouteComponent() {
 			queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
 		]);
 
+	const { move: prepareMove } = usePrepareMove(projectId);
 	const { mutate: changeItem } = useMutation({
 		mutationFn: (input: { id: string; state?: string } & IssueFieldChanges) =>
 			updateIssue(input),
@@ -339,7 +341,9 @@ function RouteComponent() {
 							members={members}
 							workspaceId={workspaceId}
 							onStateChange={
-								canWrite ? (id, state) => changeItem({ id, state }) : undefined
+								canWrite
+									? (id, state) => prepareMove({ id, state }, changeItem)
+									: undefined
 							}
 							onFieldChange={
 								canWrite

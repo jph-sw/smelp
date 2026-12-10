@@ -98,3 +98,19 @@ export type RequiredFieldValues = {
 	cycleId?: string;
 	moduleId?: string;
 };
+
+// For a move of many items: which of them lack each required field. Fields no
+// item lacks are left out, and so is the description, which a list row doesn't
+// carry and which can't sensibly be the same for every item.
+export function lackingByField(
+	required: readonly RequiredField[],
+	items: readonly (RequiredFieldItem & { id: string })[],
+): Map<RequiredField, string[]> {
+	const lacking = new Map<RequiredField, string[]>();
+	for (const field of required) {
+		if (field === "description") continue;
+		const ids = items.filter((item) => LACKS[field](item)).map((i) => i.id);
+		if (ids.length > 0) lacking.set(field, ids);
+	}
+	return lacking;
+}

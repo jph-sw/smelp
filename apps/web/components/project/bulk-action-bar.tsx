@@ -36,6 +36,10 @@ import {
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { toast } from "../ui/toast";
+import {
+	type PreparedBulkMove,
+	usePrepareMove,
+} from "../workflow/use-prepare-move";
 
 type Named = { id: string; name: string };
 type Option = { value: string; label: string; icon?: ReactNode };
@@ -113,9 +117,12 @@ export function BulkActionBar({
 			invalidateItemChange(queryClient, { projectId }),
 		]);
 
+	const prepare = usePrepareMove(projectId);
 	const update = useMutation({
-		mutationFn: (change: BulkChange) =>
-			bulkUpdateIssues({ projectId, ids: selected, ...change }),
+		mutationFn: async ({ fill, ...change }: PreparedBulkMove) => {
+			await fill?.();
+			return bulkUpdateIssues({ projectId, ids: selected, ...change });
+		},
 		onSuccess: ({ updated }) =>
 			toast({ type: "success", description: `Updated ${items(updated)}.` }),
 		onError: (error) =>
@@ -180,7 +187,11 @@ export function BulkActionBar({
 					label: state.name,
 					icon: <StateDot color={state.color} />,
 				}))}
-				onPick={(state) => change({ state })}
+				onPick={(state) =>
+					void prepare
+						.moveMany(selected, state)
+						.then((move) => move && update.mutate(move))
+				}
 			/>
 			<ActionMenu
 				label="Assignee"

@@ -10,7 +10,7 @@ import {
 import { toastError } from "#/lib/errors";
 import { type Patch, revertPatchIn } from "#/lib/optimistic";
 import { byRank, moveProvisionally, type Placement } from "#/lib/rank";
-import { useRequiredFieldsGate } from "../workflow/use-required-fields-gate";
+import { usePrepareMove } from "../workflow/use-prepare-move";
 
 // Moves a card on the board, or changes its fields: shows the change right
 // away, saves it, and puts it back if saving fails.
@@ -18,7 +18,7 @@ export function useMoveIssue(projectId: string) {
 	const queryClient = useQueryClient();
 	const issuesQueryKey = issuesQueryOptions({ projectId }).queryKey;
 	const inFlight = useRef(0);
-	const gate = useRequiredFieldsGate(projectId);
+	const { move } = usePrepareMove(projectId);
 
 	const { mutate } = useMutation({
 		mutationKey: ["move-issue", projectId],
@@ -102,12 +102,6 @@ export function useMoveIssue(projectId: string) {
 		},
 	});
 
-	// A move into a state that asks for fields the item lacks asks for them first.
-	return (change: Parameters<typeof mutate>[0]) => {
-		const issue = queryClient
-			.getQueryData(issuesQueryKey)
-			?.find((candidate) => candidate.id === change.id);
-		if (!issue || change.state === undefined) return mutate(change);
-		gate(issue, change, mutate);
-	};
+	// A move into a state with rules asks what they need first.
+	return (change: Parameters<typeof mutate>[0]) => move(change, mutate);
 }

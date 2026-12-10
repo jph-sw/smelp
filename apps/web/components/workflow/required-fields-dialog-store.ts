@@ -15,6 +15,8 @@ export type RequiredFieldsRequest = {
 	missing: RequiredField[];
 	/** "move" for an existing item, "create" for a new one. */
 	action: "move" | "create";
+	/** How many items a move takes along, when it's more than one. */
+	count?: number;
 };
 
 type State =

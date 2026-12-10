@@ -155,7 +155,9 @@ function RequiredFieldsForm({ request }: { request: RequiredFieldsRequest }) {
 				<DialogDescription>
 					{request.action === "create"
 						? `A new work item in ${request.stateName} needs ${requiredFieldsSentence(missing)}.`
-						: `A work item needs ${requiredFieldsSentence(missing)} to move to ${request.stateName}.`}
+						: request.count && request.count > 1
+							? `Moving ${request.count} work items to ${request.stateName} needs ${requiredFieldsSentence(missing)}. What you pick goes on the ones that lack it.`
+							: `A work item needs ${requiredFieldsSentence(missing)} to move to ${request.stateName}.`}
 				</DialogDescription>
 			</DialogHeader>
 			<FieldGroup className="py-4">

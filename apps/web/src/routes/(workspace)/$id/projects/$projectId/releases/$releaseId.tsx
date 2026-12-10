@@ -29,6 +29,7 @@ import {
 	BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
+import { usePrepareMove } from "#/components/workflow/use-prepare-move";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	invalidateItemChange,
@@ -110,6 +111,7 @@ function RouteComponent() {
 	});
 	const overdue = isReleaseOverdue(found, localDay());
 
+	const { move: prepareMove } = usePrepareMove(projectId);
 	const { mutate: changeItem } = useMutation({
 		mutationFn: (input: { id: string; state?: string } & IssueFieldChanges) =>
 			updateIssue(input),
@@ -284,7 +286,9 @@ function RouteComponent() {
 							members={members}
 							workspaceId={workspaceId}
 							onStateChange={
-								canWrite ? (id, state) => changeItem({ id, state }) : undefined
+								canWrite
+									? (id, state) => prepareMove({ id, state }, changeItem)
+									: undefined
 							}
 							onFieldChange={
 								canWrite
