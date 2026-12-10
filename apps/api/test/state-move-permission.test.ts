@@ -6,6 +6,7 @@ await import("./setup");
 const { Auth } = await import("@smelp/auth");
 const { DB } = await import("@smelp/db");
 const { router } = await import("../src/router");
+const { projectFullExportResponse } = await import("../src/lib/project-export");
 
 const sql = new DB().sqlite;
 const auth = new Auth();
@@ -27,6 +28,8 @@ async function createUser(name: string) {
 	});
 	return {
 		id: user.id,
+		email: user.email,
+		headers,
 		client: createRouterClient(router, {
 			context: { headers, ip: "198.51.100.10" },
 		}),
@@ -286,5 +289,42 @@ describe("moving an item to another project", () => {
 			projectId: TARGET,
 		});
 		expect(movedOpen.state).toBe(targetState.Todo as string);
+	});
+});
+
+describe("the full project export", () => {
+	const exportedStates = async () => {
+		const response = await projectFullExportResponse(
+			new Request(`http://localhost/api/projects/${PROJECT}/full-export`, {
+				headers: admin.headers,
+			}),
+			PROJECT,
+		);
+		const body = (await response.json()) as {
+			states: { name: string; movableBy: string; movers: unknown[] }[];
+		};
+		return Object.fromEntries(body.states.map((s) => [s.name, s]));
+	};
+
+	test("says who may move items into each state, naming people by email", async () => {
+		await admin.client.state.setMovableBy({
+			id: state.Done as string,
+			movableBy: "admins",
+		});
+		await admin.client.state.setMovableBy({
+			id: state["In Progress"] as string,
+			movableBy: "members",
+			userIds: [bob.id, alice.id],
+		});
+		const states = await exportedStates();
+		expect(states.Done).toMatchObject({ movableBy: "admins", movers: [] });
+		expect(states.Backlog).toMatchObject({ movableBy: "everyone", movers: [] });
+		expect(states["In Progress"]).toMatchObject({
+			movableBy: "members",
+			movers: [
+				{ name: "Alice", email: alice.email },
+				{ name: "Bob", email: bob.email },
+			],
+		});
 	});
 });

@@ -80,6 +80,7 @@ async function projectHead(
 	project: tables["project"],
 	baseUrl: string,
 	fields: ParsedCustomField[],
+	showEmails: boolean,
 ) {
 	const [people] = (await sql`
 		SELECT lead.displayName AS lead, assignee.displayName AS defaultAssignee
@@ -96,6 +97,7 @@ async function projectHead(
 		tables["state"],
 		"name" | "group" | "color" | "isDefault" | "position" | "wipLimit"
 	>[];
+	const movers = await moversOf(project.id, showEmails);
 	const resolutions = (await sql`
 		SELECT name FROM resolution WHERE projectId = ${project.id}
 		ORDER BY position, rowid
@@ -144,9 +146,10 @@ async function projectHead(
 			archivedAt: iso(project.archivedAt),
 			url: `${baseUrl}/${encodeURIComponent(project.workspaceId)}/projects/${encodeURIComponent(project.id)}`,
 		},
-		states: states.map((state) => ({
+		states: states.map((state, index) => ({
 			...state,
 			isDefault: Boolean(state.isDefault),
+			...movers[index],
 		})),
 		resolutions: resolutions.map((resolution) => resolution.name),
 		labels,
@@ -159,6 +162,34 @@ async function projectHead(
 			options: field.options.map((option) => option.name),
 		})),
 	};
+}
+
+/**
+ * Who may move items into each state, in the states' export order. Named
+ * people carry their email, which an import matches them by, except for
+ * someone reading a public project from outside it.
+ */
+async function moversOf(projectId: string, showEmails: boolean) {
+	const rows = (await sql`
+		SELECT state.movableBy, (
+			SELECT json_group_array(json_object(
+				'name', auth_user.displayName,
+				'email', CASE WHEN ${showEmails ? 1 : 0} THEN auth_user.email END
+			))
+			FROM (
+				SELECT auth_user.displayName, auth_user.email
+				FROM state_mover JOIN auth_user ON auth_user.id = state_mover.userId
+				WHERE state_mover.stateId = state.id
+				ORDER BY auth_user.displayName COLLATE NOCASE, auth_user.id
+			) auth_user
+		) AS movers
+		FROM state WHERE projectId = ${projectId}
+		ORDER BY position, id
+	`) as (Pick<tables["state"], "movableBy"> & { movers: string })[];
+	return rows.map((row) => ({
+		movableBy: row.movableBy,
+		movers: JSON.parse(row.movers) as { name: string; email: string | null }[],
+	}));
 }
 
 function groupBy<T extends { issueId: string }>(rows: T[]) {
@@ -307,6 +338,7 @@ function fullExportStream(
 	project: tables["project"],
 	baseUrl: string,
 	viewer: Viewer,
+	showEmails: boolean,
 ) {
 	const encoder = new TextEncoder();
 	const item = toItem(baseUrl, project.workspaceId);
@@ -321,7 +353,7 @@ function fullExportStream(
 				started = true;
 				fields = await customFieldsOfProject(project.id);
 				const head = JSON.stringify(
-					await projectHead(project, baseUrl, fields),
+					await projectHead(project, baseUrl, fields, showEmails),
 					null,
 					"\t",
 				);
@@ -367,21 +399,29 @@ export async function projectFullExportResponse(
 		if (request.method !== "GET") {
 			return new Response("Method not allowed", { status: 405 });
 		}
-		const { project, viewer } = await requireProjectPermission(
+		const { project, viewer, access } = await requireProjectPermission(
 			request.headers,
 			projectId,
 			"space:read",
 			{ public: true },
 		);
 		const fileName = `${project.id}-project.json`.replace(/[^\w.-]/g, "_");
-		return new Response(fullExportStream(project, appUrl(request), viewer), {
-			headers: {
-				"Content-Type": "application/json; charset=utf-8",
-				"Content-Disposition": `attachment; filename="${fileName}"`,
-				"X-Content-Type-Options": "nosniff",
-				"Content-Security-Policy": "default-src 'none'; sandbox",
+		return new Response(
+			fullExportStream(
+				project,
+				appUrl(request),
+				viewer,
+				access.kind !== "public",
+			),
+			{
+				headers: {
+					"Content-Type": "application/json; charset=utf-8",
+					"Content-Disposition": `attachment; filename="${fileName}"`,
+					"X-Content-Type-Options": "nosniff",
+					"Content-Security-Policy": "default-src 'none'; sandbox",
+				},
 			},
-		});
+		);
 	} catch (error) {
 		if (error instanceof ORPCError) {
 			return new Response(error.message, { status: error.status });
