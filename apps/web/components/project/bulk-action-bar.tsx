@@ -1,7 +1,7 @@
 import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { ProjectMember, tables } from "@smelp/db";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
 	type BulkChange,
@@ -13,6 +13,7 @@ import {
 	issuesQueryOptions,
 } from "#/lib/data/issue";
 import type { Label } from "#/lib/data/label";
+import { useStateChoices } from "#/lib/data/state-choices";
 import { toastError } from "#/lib/errors";
 import { ISSUE_PRIORITIES, ISSUE_PRIORITY_INFO } from "#/lib/issue-priorities";
 import { IssuePriorityIcon } from "../issue/issue-priority-icon";
@@ -158,6 +159,14 @@ export function BulkActionBar({
 		),
 	}));
 	const count = selected.length;
+	// Only the states every selected item may move to. The page has the items.
+	const { data: issues = [] } = useQuery(issuesQueryOptions({ projectId }));
+	const choices = useStateChoices(projectId);
+	const picked = new Set(selected);
+	const stateOptions = choices(
+		states,
+		issues.filter((issue) => picked.has(issue.id)),
+	);
 
 	return (
 		<section
@@ -175,7 +184,7 @@ export function BulkActionBar({
 			)}
 			<ActionMenu
 				label="State"
-				options={states.map((state) => ({
+				options={stateOptions.map((state) => ({
 					value: state.id,
 					label: state.name,
 					icon: <StateDot color={state.color} />,
