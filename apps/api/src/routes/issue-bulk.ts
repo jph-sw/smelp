@@ -7,7 +7,9 @@ import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
+import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -134,16 +136,23 @@ export const bulkUpdateIssues = base
 			) {
 				throw refuse("This state doesn't belong to the project");
 			}
-			const moving = items.filter((item) => item.state !== input.state);
-			if (input.state !== undefined && moving.length > 0) {
-				await requireMayMoveInto(tx, {
-					access,
-					userId: caller.userId,
-					stateId: input.state,
-					assignees: moving.map((item) =>
-						input.assignee === undefined ? item.assignee : input.assignee,
-					),
-				});
+			if (input.state !== undefined) {
+				// One check per state the items are in, however many items there are.
+				const byState = new Map(items.map((item) => [item.state, item.id]));
+				for (const [from, key] of byState) {
+					await requireMoveAllowed(tx, project.id, from, input.state, key);
+				}
+				const moving = items.filter((item) => item.state !== input.state);
+				if (moving.length > 0) {
+					await requireMayMoveInto(tx, {
+						access,
+						userId: caller.userId,
+						stateId: input.state,
+						assignees: moving.map((item) =>
+							input.assignee === undefined ? item.assignee : input.assignee,
+						),
+					});
+				}
 			}
 			if (
 				input.cycleId &&
@@ -234,6 +243,12 @@ export const bulkUpdateIssues = base
 					throw refuse(
 						`A work item can have at most ${MAX_LABELS_PER_ITEM} labels`,
 					);
+				}
+			}
+
+			for (const { item, fields } of changes) {
+				if (input.state !== undefined && fields.includes("state")) {
+					await leaveState(tx, item, input.state);
 				}
 			}
 

@@ -15,7 +15,9 @@ import { useState } from "react";
 import { StateDot } from "#/components/issue/state-dot";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { COLOR_INPUT, ColorSetting } from "#/components/settings/color-setting";
+import { StateApprovalRules } from "#/components/settings/state-approval-rules";
 import { StateMovableBySetting } from "#/components/settings/state-movable-by";
+import { StateTransitionsSettings } from "#/components/settings/state-transitions";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -228,6 +230,10 @@ function RouteComponent() {
 			queryClient.invalidateQueries({ queryKey: ["issues", projectId] }),
 			queryClient.invalidateQueries({ queryKey: ["modules", projectId] }),
 			queryClient.invalidateQueries({ queryKey: ["module"] }),
+			// Deleting a state takes its allowed moves with it.
+			queryClient.invalidateQueries({
+				queryKey: ["state-transitions", projectId],
+			}),
 			// A state's group decides how its items count in a cycle's progress.
 			invalidateCycles(queryClient, projectId),
 		]);
@@ -395,6 +401,8 @@ function RouteComponent() {
 					Add state
 				</Button>
 			</form>
+			<StateTransitionsSettings projectId={projectId} states={states} />
+			<StateApprovalRules projectId={projectId} states={states} />
 		</div>
 	);
 }

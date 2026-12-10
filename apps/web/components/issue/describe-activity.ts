@@ -21,6 +21,7 @@ type Activity = {
 	fieldName?: string | null;
 	fieldType?: string | null;
 	reason?: string | null;
+	comment?: string | null;
 };
 
 // A custom field change, from the names and words the log kept.
@@ -74,6 +75,8 @@ export function describeActivity(
 				: "created this work item";
 		case "status_changed":
 			return `moved this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}`;
+		case "issue.status_change_skipped":
+			return `couldn't move this from ${stateName(entry.oldValue, entry.oldName)} to ${stateName(entry.newValue, entry.newName)}: the project doesn't allow that move`;
 		case "assigned":
 			return entry.newValue
 				? `assigned this to ${memberName(entry.newValue)}`
@@ -118,6 +121,12 @@ export function describeActivity(
 				: "edited the description";
 		case "issue.custom_field_changed":
 			return describeFieldChange(entry);
+		case "issue.approval_decided": {
+			const where = `in ${entry.newName ?? "a deleted state"}`;
+			return entry.newValue === "approved"
+				? `approved this ${where}`
+				: `declined this ${where}${entry.comment ? `: "${entry.comment}"` : ""}`;
+		}
 		case "issue.moved":
 			return `moved this from ${entry.oldValue} to ${entry.newValue}`;
 		case "issue.attachment_added":

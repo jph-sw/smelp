@@ -2,6 +2,7 @@ import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/react/menu";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import { useMoveBlocker } from "#/lib/data/state-move-permission";
+import { useAllowedStates } from "#/lib/data/state-transitions";
 import {
 	ISSUE_PRIORITIES,
 	ISSUE_PRIORITY_INFO,
@@ -42,6 +43,8 @@ export function StateItems({
 	onChange: (stateId: string) => void;
 }) {
 	const blocked = useMoveBlocker(item.projectId);
+	// Only the states the project lets the item move to, and its own.
+	const allowed = useAllowedStates(states, value);
 	return (
 		<DropdownMenuRadioGroup
 			value={value}
@@ -49,7 +52,7 @@ export function StateItems({
 				if (next !== value) onChange(String(next));
 			}}
 		>
-			{states.map((state) => {
+			{allowed.map((state) => {
 				const block = state.id === value ? null : blocked(state, item.assignee);
 				return (
 					<DropdownMenuRadioItem

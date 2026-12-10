@@ -176,18 +176,18 @@ export async function holdForDigest(
 		)}
 		ON CONFLICT (userId, issueId) DO UPDATE SET
 			type = CASE
-				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
-					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
 				THEN email_digest_entry.type ELSE excluded.type
 			END,
 			actorId = CASE
-				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
-					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
 				THEN email_digest_entry.actorId ELSE excluded.actorId
 			END,
 			actorLogin = CASE
-				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
-					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+				WHEN (CASE email_digest_entry.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
+					> (CASE excluded.type WHEN 'mention' THEN 3 WHEN 'assigned' THEN 2 WHEN 'approval_requested' THEN 2 WHEN 'reply' THEN 2 WHEN 'due_soon' THEN 2 WHEN 'automation' THEN 2 ELSE 1 END)
 				THEN email_digest_entry.actorLogin ELSE excluded.actorLogin
 			END,
 			createdAt = excluded.createdAt

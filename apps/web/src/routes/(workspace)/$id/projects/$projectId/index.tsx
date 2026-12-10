@@ -21,6 +21,7 @@ import { IssueCalendar } from "#/components/project/issue-calendar";
 import { FIX_RELEASE_COLUMN, IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
+import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	CURRENT_CYCLE,
@@ -53,6 +54,7 @@ import {
 import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
 import { useMoveBlocker } from "#/lib/data/state-move-permission";
+import { useCanMove } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
 import { type Columns, columnsOf, moveCard, placementIn } from "#/lib/rank";
@@ -140,16 +142,8 @@ function RouteComponent() {
 	);
 
 	const moveIssue = useMoveIssue(projectId);
-	// A column whose state the person may not move this card into refuses it.
+	// Who may move a card into a state, by the state's own setting.
 	const moveBlocked = useMoveBlocker(projectId);
-	// Whether the card is held over a column that refuses it.
-	const overRefusing = useRef(false);
-	const refusal = (issueId: string, stateId: string) => {
-		const issue = issues.find((item) => item.id === issueId);
-		const state = states.find((item) => item.id === stateId);
-		if (!issue || !state || issue.state === stateId) return null;
-		return moveBlocked(state, issue.assignee);
-	};
 
 	const today = localDay();
 	const visibleIssues = issues.filter((issue) =>
@@ -198,6 +192,20 @@ function RouteComponent() {
 	const [dragColumns, setDragColumns] = useState<Columns | null>(null);
 	const dragColumnsRef = useRef<Columns | null>(null);
 	const pickedUpColumns = useRef<Columns | null>(null);
+	// The card being dragged, so columns that won't take it say why.
+	const canMoveTo = useCanMove(projectId);
+	const [dragId, setDragId] = useState<string | null>(null);
+	// Why a state won't take the card, or null: the project's allowed moves
+	// first, then who may move items into the state.
+	const dropRefusal = (cardId: string, stateId: string): string | null => {
+		const issue = issues.find((item) => item.id === cardId);
+		const state = states.find((item) => item.id === stateId);
+		if (!issue || !state || issue.state === stateId) return null;
+		if (!canMoveTo(issue.state, stateId)) return "Can't move here";
+		return moveBlocked(state, issue.assignee)?.hint ?? null;
+	};
+	const refusesDrop = (stateId: string) =>
+		dragId === null ? null : dropRefusal(dragId, stateId);
 	const showDragColumns = (next: Columns | null) => {
 		dragColumnsRef.current = next;
 		setDragColumns(next);
@@ -283,7 +291,7 @@ function RouteComponent() {
 				// held against the state's WIP limit.
 				state={group ? { ...state, wipLimit: null } : state}
 				dropId={id}
-				refusesDrop={(cardId) => refusal(cardId, state.id)?.hint ?? null}
+				refusesDrop={refusesDrop(state.id)}
 				inLane={group !== null}
 				collapsed={isCollapsed(state.id)}
 				onToggleCollapsed={
@@ -511,10 +519,11 @@ function RouteComponent() {
 				</div>
 			) : (
 				<DragDropProvider
-					onDragStart={() => {
-						overRefusing.current = false;
+					onDragStart={(event) => {
 						pickedUpColumns.current = columns;
 						showDragColumns(columns);
+						const id = event.operation.source?.id;
+						setDragId(id == null ? null : String(id));
 					}}
 					onDragOver={(event) => {
 						// The columns follow the card through React, not by moving DOM nodes.
@@ -535,29 +544,55 @@ function RouteComponent() {
 							String(source.id),
 							String(target.id),
 						);
-						const landed = Object.entries(next).find(([, ids]) =>
-							ids.includes(String(source.id)),
-						)?.[0];
-						const cell = landed ? cells.get(landed) : undefined;
-						overRefusing.current = Boolean(
-							cell && refusal(String(source.id), cell.stateId),
-						);
-						if (overRefusing.current) return;
+						// A column that won't take the card (the project's allowed moves, or
+						// who may move into it) keeps it out, and puts it back where it was
+						// picked up, so dropping there does nothing.
+						const landing = placementIn(next, String(source.id));
+						const into = landing && cells.get(landing.stateId);
+						if (into && dropRefusal(String(source.id), into.stateId)) {
+							const pickedUp = pickedUpColumns.current;
+							if (pickedUp && current !== pickedUp) showDragColumns(pickedUp);
+							return;
+						}
 						if (next !== current) showDragColumns(next);
 					}}
 					onDragEnd={(event) => {
 						const dropped = dragColumnsRef.current;
 						showDragColumns(null);
+						setDragId(null);
 						const issueId = event.operation.source?.id;
 						if (event.canceled || !canWrite || !dropped || !issueId) return;
 
 						const issue = issueById.get(String(issueId));
-						const target = cells.get(String(event.operation.target?.id));
-						// Let go over a column that refuses the card, nothing moves, even
-						// if the card was last shown in a column it passed on the way.
-						if (overRefusing.current) return;
+						const targetId = String(event.operation.target?.id);
+						const target = cells.get(targetId);
+						// Dropped on a column or on a card in one.
+						const droppedOn = placementIn(dropped, targetId);
+						const into =
+							target ?? (droppedOn ? cells.get(droppedOn.stateId) : undefined);
+						if (issue && into && !canMoveTo(issue.state, into.stateId)) {
+							const name = (id: string) =>
+								states.find((state) => state.id === id)?.name;
+							toast({
+								type: "error",
+								description: `This project doesn't allow moving a work item from "${name(issue.state)}" to "${name(into.stateId)}".`,
+							});
+							return;
+						}
+						const intoState =
+							issue && into && into.stateId !== issue.state
+								? states.find((state) => state.id === into.stateId)
+								: undefined;
+						const blocked =
+							issue && intoState
+								? moveBlocked(intoState, issue.assignee)
+								: null;
+						if (blocked) {
+							toast({ type: "error", description: blocked.reason });
+							return;
+						}
 						if (issue && target && isCollapsed(target.stateId)) {
-							if (refusal(issue.id, target.stateId)) return;
+							if (dropRefusal(issue.id, target.stateId)) return;
 							const change = laneChange(issue, target);
 							if (issue.state !== target.stateId || change) {
 								moveIssue({
@@ -574,7 +609,7 @@ function RouteComponent() {
 						const after = placementIn(dropped, String(issueId));
 						const cell = after && cells.get(after.stateId);
 						if (!issue || !before || !after || !cell) return;
-						if (refusal(issue.id, cell.stateId)) return;
+						if (dropRefusal(issue.id, cell.stateId)) return;
 						if (
 							after.stateId === before.stateId &&
 							after.index === before.index

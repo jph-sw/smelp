@@ -49,7 +49,7 @@ export function StateColumn({
 	points = null,
 	renderCard,
 	pinnedCardId = null,
-	refusesDrop,
+	refusesDrop = null,
 }: {
 	state: tables["state"];
 	/** Its id as a drop target, which differs from the state's in a swimlane. */
@@ -63,15 +63,17 @@ export function StateColumn({
 	renderCard?: (id: string, index: number) => ReactNode;
 	/** A card to render wherever it is in a long column, such as the one a shortcut is moving focus to. */
 	pinnedCardId?: string | null;
+	/**
+	 * Why this column won't take the card being dragged, like "Can't move here"
+	 * (the project's allowed moves) or "Admins only" (who may move into the
+	 * state), or null when it will.
+	 */
+	refusesDrop?: string | null;
 	collapsed?: boolean;
 	onToggleCollapsed?: () => void;
 	onCreate?: () => void;
-	/** Why this column won't take the card, like "Admins only", or null when it will. */
-	refusesDrop?: (cardId: string) => string | null;
 }) {
 	const [isHovered, setIsHovered] = useState(false);
-	// While a card it won't take is dragged, the column dims and says why.
-	const [refused, setRefused] = useState<string | null>(null);
 
 	const { ref } = useDroppable({
 		id: dropId,
@@ -86,10 +88,9 @@ export function StateColumn({
 		onDragStart(event) {
 			const id = event.operation.source?.id;
 			dragging.current = id == null ? null : String(id);
-			setRefused(id == null ? null : (refusesDrop?.(String(id)) ?? null));
 		},
 		onDragOver(event) {
-			if (refused === null && dropId === event.operation.target?.id) {
+			if (dropId === event.operation.target?.id) {
 				setIsHovered(true);
 			} else {
 				setIsHovered(false);
@@ -98,7 +99,6 @@ export function StateColumn({
 		onDragEnd() {
 			dragging.current = null;
 			setIsHovered(false);
-			setRefused(null);
 		},
 	});
 
@@ -144,17 +144,17 @@ export function StateColumn({
 
 	return (
 		<div
+			data-refuses-drop={refusesDrop || undefined}
+			title={refusesDrop ? `${refusesDrop}: ${state.name}` : undefined}
 			className={cn(
 				"group relative flex min-h-0 shrink-0 flex-col pointer-coarse:snap-start",
 				!inLane && "h-full",
 				collapsed
 					? "w-10 items-center gap-2 overflow-hidden rounded-lg py-1 text-sm transition-colors duration-150"
 					: "w-[min(18rem,calc(100vw-3.5rem))] sm:w-87.5",
-				collapsed && isHovered && "bg-foreground/5",
-				refused !== null && "opacity-50",
+				collapsed && isHovered && !refusesDrop && "bg-foreground/5",
+				refusesDrop && "cursor-not-allowed opacity-50",
 			)}
-			data-refuses-drop={refused !== null || undefined}
-			title={refused ?? undefined}
 			style={{ "--state-color": state.color } as React.CSSProperties}
 			ref={collapsed ? ref : undefined}
 			id={collapsed ? dropId : undefined}
@@ -231,11 +231,6 @@ export function StateColumn({
 								<div className="truncate overflow-hidden font-medium">
 									{state.name}
 								</div>
-								{refused !== null && (
-									<div className="shrink-0 self-center ps-2 text-xs text-muted-foreground">
-										{refused}
-									</div>
-								)}
 								<div
 									className={cn(
 										"flex shrink-0 items-center gap-1 self-center ps-2 font-medium text-muted-foreground tabular-nums",
@@ -255,6 +250,11 @@ export function StateColumn({
 										<span className="sr-only">, over the WIP limit</span>
 									)}
 								</div>
+								{refusesDrop && (
+									<div className="shrink-0 self-center ps-2 text-xs text-muted-foreground">
+										{refusesDrop}
+									</div>
+								)}
 								{points !== null && (
 									<div
 										className="shrink-0 self-center ps-2 text-muted-foreground tabular-nums"
@@ -270,7 +270,9 @@ export function StateColumn({
 						className={cn(
 							"state-well min-h-30 overflow-y-auto rounded-xl bg-well p-1.5 transition-colors duration-150",
 							inLane ? "max-h-[min(32rem,60vh)]" : "flex-1",
-							isHovered && "bg-foreground/5",
+							isHovered && !refusesDrop && "bg-foreground/5",
+							refusesDrop &&
+								"bg-transparent outline-2 outline-dashed -outline-offset-2 outline-border",
 						)}
 						ref={wellRef}
 						id={dropId}

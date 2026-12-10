@@ -39,7 +39,9 @@ import {
 	requireValidPlacement,
 } from "../lib/rank";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
+import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -454,14 +456,16 @@ export const updateIssue = base
 			if (changed.cycle && next.cycleId) {
 				await requireCycleInProject(next.cycleId, project.id);
 			}
-			if (changed.state) await requireStateInProject(next.state, project.id);
 			if (changed.state) {
+				await requireStateInProject(next.state, project.id);
+				await requireMoveAllowed(tx, project.id, oldIssue.state, next.state);
 				await requireMayMoveInto(tx, {
 					access,
 					userId: caller.userId,
 					stateId: next.state,
 					assignees: [next.assignee],
 				});
+				await leaveState(tx, oldIssue, next.state);
 			}
 			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
