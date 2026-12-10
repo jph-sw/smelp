@@ -21,6 +21,7 @@ import { IssueCalendar } from "#/components/project/issue-calendar";
 import { FIX_RELEASE_COLUMN, IssueList } from "#/components/project/issue-list";
 import { ProjectHeader } from "#/components/project/project-header";
 import { SaveViewButton } from "#/components/saved-view/saved-view-dialog";
+import { toast } from "#/components/ui/toast";
 import { usePageTitle } from "#/hooks/use-page-title";
 import {
 	CURRENT_CYCLE,
@@ -52,6 +53,7 @@ import {
 } from "#/lib/data/project-members";
 import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
+import { useCanMove } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { parseListSort, sortedFieldId } from "#/lib/issue-list-sort";
 import { type Columns, columnsOf, moveCard, placementIn } from "#/lib/rank";
@@ -187,6 +189,11 @@ function RouteComponent() {
 	const [dragColumns, setDragColumns] = useState<Columns | null>(null);
 	const dragColumnsRef = useRef<Columns | null>(null);
 	const pickedUpColumns = useRef<Columns | null>(null);
+	// The state of the card being dragged, so columns it can't move to show it.
+	const canMoveTo = useCanMove(projectId);
+	const [dragFrom, setDragFrom] = useState<string | null>(null);
+	const refusesDrop = (stateId: string) =>
+		dragFrom !== null && !canMoveTo(dragFrom, stateId);
 	const showDragColumns = (next: Columns | null) => {
 		dragColumnsRef.current = next;
 		setDragColumns(next);
@@ -272,6 +279,7 @@ function RouteComponent() {
 				// held against the state's WIP limit.
 				state={group ? { ...state, wipLimit: null } : state}
 				dropId={id}
+				refusesDrop={refusesDrop(state.id)}
 				inLane={group !== null}
 				collapsed={isCollapsed(state.id)}
 				onToggleCollapsed={
@@ -499,9 +507,13 @@ function RouteComponent() {
 				</div>
 			) : (
 				<DragDropProvider
-					onDragStart={() => {
+					onDragStart={(event) => {
 						pickedUpColumns.current = columns;
 						showDragColumns(columns);
+						const id = event.operation.source?.id;
+						setDragFrom(
+							id == null ? null : (issueById.get(String(id))?.state ?? null),
+						);
 					}}
 					onDragOver={(event) => {
 						// The columns follow the card through React, not by moving DOM nodes.
@@ -522,16 +534,35 @@ function RouteComponent() {
 							String(source.id),
 							String(target.id),
 						);
+						// A column the project doesn't let the card move to keeps it out.
+						const landing = placementIn(next, String(source.id));
+						const into = landing && cells.get(landing.stateId);
+						if (into && refusesDrop(into.stateId)) return;
 						if (next !== current) showDragColumns(next);
 					}}
 					onDragEnd={(event) => {
 						const dropped = dragColumnsRef.current;
 						showDragColumns(null);
+						setDragFrom(null);
 						const issueId = event.operation.source?.id;
 						if (event.canceled || !canWrite || !dropped || !issueId) return;
 
 						const issue = issueById.get(String(issueId));
-						const target = cells.get(String(event.operation.target?.id));
+						const targetId = String(event.operation.target?.id);
+						const target = cells.get(targetId);
+						// Dropped on a column or on a card in one.
+						const droppedOn = placementIn(dropped, targetId);
+						const into =
+							target ?? (droppedOn ? cells.get(droppedOn.stateId) : undefined);
+						if (issue && into && !canMoveTo(issue.state, into.stateId)) {
+							const name = (id: string) =>
+								states.find((state) => state.id === id)?.name;
+							toast({
+								type: "error",
+								description: `This project doesn't allow moving a work item from "${name(issue.state)}" to "${name(into.stateId)}".`,
+							});
+							return;
+						}
 						if (issue && target && isCollapsed(target.stateId)) {
 							const change = laneChange(issue, target);
 							if (issue.state !== target.stateId || change) {
@@ -549,6 +580,7 @@ function RouteComponent() {
 						const after = placementIn(dropped, String(issueId));
 						const cell = after && cells.get(after.stateId);
 						if (!issue || !before || !after || !cell) return;
+						if (!canMoveTo(issue.state, cell.stateId)) return;
 						if (
 							after.stateId === before.stateId &&
 							after.index === before.index
