@@ -36,4 +36,6 @@ export type issue = {
 	/** When the item went to the trash. Null while it isn't deleted. */
 	deletedAt: number | null;
 	deletedBy: string | null;
+	/** Why it was closed. Set while it's in a completed or cancelled state, else null. */
+	resolutionId: string | null;
 };

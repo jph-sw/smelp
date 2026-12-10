@@ -126,6 +126,11 @@ export type SourceProfile<I extends ImportIssue = ImportIssue> = {
 	rewrite: (text: string, userNames: ReadonlyMap<string, string>) => string;
 	/** Extra lines for an item's footer, after its status. */
 	footerLines: (issue: I) => string[];
+	/**
+	 * Why the source says the item was closed, like "Won't Do". A closed item
+	 * gets the resolution of that name, made when the project lacks it.
+	 */
+	resolutionOf?: (issue: I) => string | null;
 };
 
 export const STATE_TARGETS = [
@@ -279,6 +284,8 @@ export type ProjectWrite = {
 	project: tables["project"];
 	counter: tables["project_counter"];
 	states: tables["state"][];
+	/** The defaults every project starts with, then any the source adds. */
+	resolutions: tables["resolution"][];
 	cycles: tables["cycle"][];
 	modules: tables["module"][];
 	releases: tables["release"][];
@@ -322,6 +329,7 @@ const MODULE_NAME_MAX = 80;
 const MODULE_DESCRIPTION_MAX = 2_000;
 const RELEASE_NAME_MAX = 80;
 const RELEASES_PER_KIND_MAX = 50;
+const RESOLUTION_NAME_MAX = 32;
 // Labels without a color in the source, so each one gets the next of these in turn.
 const LABEL_COLORS = [
 	"#3b82f6",
@@ -964,6 +972,34 @@ export function buildPlan<I extends ImportIssue>(
 			return release;
 		};
 
+		// One resolution per name, whatever its case. The defaults come first.
+		const resolutions = new Map<string, tables["resolution"]>(
+			DEFAULTS.RESOLUTIONS.map((name, position) => [
+				name.toLowerCase(),
+				{ id: crypto.randomUUID(), projectId: p.id, name, position },
+			]),
+		);
+		// Only a closed item has one. Left null, the project's default applies.
+		const resolutionOf = (issue: I) => {
+			const target = targetOf(issue.status);
+			if (target !== "done" && target !== "cancelled") return null;
+			const raw = profile.resolutionOf?.(issue) ?? "";
+			const name = clip(raw.trim(), RESOLUTION_NAME_MAX).trim();
+			if (!name) return null;
+			const key = name.toLowerCase();
+			let resolution = resolutions.get(key);
+			if (!resolution) {
+				resolution = {
+					id: crypto.randomUUID(),
+					projectId: p.id,
+					name,
+					position: resolutions.size,
+				};
+				resolutions.set(key, resolution);
+			}
+			return resolution.id;
+		};
+
 		const memberIds = new Set<string>();
 		const rows: tables["issue"][] = [];
 		const comments: tables["comment"][] = [];
@@ -1089,6 +1125,7 @@ export function buildPlan<I extends ImportIssue>(
 				updatedBy: null,
 				deletedAt: null,
 				deletedBy: null,
+				resolutionId: resolutionOf(issue),
 			});
 
 			for (const comment of issue.comments) {
@@ -1216,6 +1253,7 @@ export function buildPlan<I extends ImportIssue>(
 				lastNumber: Math.max(...projectItems.map((i) => i.number)),
 			},
 			states,
+			resolutions: [...resolutions.values()],
 			cycles: byStart,
 			modules: [...modules.values()],
 			releases: [...releases.values()],

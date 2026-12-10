@@ -43,6 +43,7 @@ import {
 	rankAtEnd,
 	requireValidPlacement,
 } from "../lib/rank";
+import { chooseResolution } from "../lib/resolution";
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
@@ -333,6 +334,9 @@ export const updateIssue = base
 			// that kind; one left out keeps its releases.
 			fixReleaseIds: v.optional(ReleaseIdsInput),
 			affectsReleaseIds: v.optional(ReleaseIdsInput),
+			// Why it's closed, for an item that is or ends up in a completed or
+			// cancelled state. Left out, such an item gets the project's default.
+			resolutionId: v.optional(NonEmpty),
 			before: v.optional(NonEmpty),
 			after: v.optional(NonEmpty),
 		}),
@@ -434,12 +438,22 @@ export const updateIssue = base
 				fixReleaseIds: input.fixReleaseIds,
 				affectsReleaseIds: input.affectsReleaseIds,
 			});
+			const resolutionChanged = await chooseResolution(
+				tx,
+				oldIssue,
+				next.state,
+				input.resolutionId,
+			);
 
 			if (!Object.values(changed).some(Boolean)) {
 				// Reordering the backlog isn't an edit of the item: nothing is logged,
 				// and the item keeps its last change time.
 				if (placement) await moveRank(tx, oldIssue, placement);
-				if (customChanges.length > 0 || releaseChanges.length > 0) {
+				if (
+					customChanges.length > 0 ||
+					releaseChanges.length > 0 ||
+					resolutionChanged
+				) {
 					await tx`
 						UPDATE issue SET updatedAt = ${Date.now()}, updatedBy = ${caller.userId}
 						WHERE id = ${input.id}
@@ -836,6 +850,8 @@ export const createIssue = base
 			updatedBy: caller.userId,
 			deletedAt: null,
 			deletedBy: null,
+			// A trigger sets it when the item starts in a closed state.
+			resolutionId: null,
 		};
 
 		let issue: tables["issue"];
@@ -1034,6 +1050,7 @@ export const duplicateIssue = base
 					updatedBy: caller.userId,
 					deletedAt: null,
 					deletedBy: null,
+					resolutionId: null,
 				};
 				await tx`INSERT INTO issue ${tx(row)}`;
 				await copyCustomFieldValues(tx, original.id, row.id);

@@ -96,6 +96,10 @@ async function projectHead(
 		tables["state"],
 		"name" | "group" | "color" | "isDefault" | "position" | "wipLimit"
 	>[];
+	const resolutions = (await sql`
+		SELECT name FROM resolution WHERE projectId = ${project.id}
+		ORDER BY position, rowid
+	`) as Pick<tables["resolution"], "name">[];
 	const labels = (await sql`
 		SELECT name, color FROM label WHERE projectId = ${project.id}
 		ORDER BY name COLLATE NOCASE, id
@@ -144,6 +148,7 @@ async function projectHead(
 			...state,
 			isDefault: Boolean(state.isDefault),
 		})),
+		resolutions: resolutions.map((resolution) => resolution.name),
 		labels,
 		cycles,
 		modules,

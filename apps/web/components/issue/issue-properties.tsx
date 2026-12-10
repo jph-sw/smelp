@@ -75,6 +75,7 @@ import {
 	REVEAL_ON_ROW_HOVER,
 } from "./property-group";
 import { ReleaseSelect } from "./release-select";
+import { ResolutionProperty, useResolutionPrompt } from "./resolution";
 import { StateDot } from "./state-dot";
 
 const NO_MODULE = "none";
@@ -347,6 +348,7 @@ export function IssueProperties({
 		customFields?: Record<string, CustomFieldValue | null>;
 		fixReleaseIds?: string[];
 		affectsReleaseIds?: string[];
+		resolutionId?: string;
 	}) => void;
 }) {
 	const navigate = useNavigate();
@@ -376,6 +378,11 @@ export function IssueProperties({
 		priority: createSelectController(),
 		labels: createSelectController<string, true>(),
 	}));
+	const resolutionPrompt = useResolutionPrompt({
+		issue,
+		states,
+		onChange: onUpdate,
+	});
 	// Only a member of the project can be its assignee.
 	const me =
 		user && members.some((member) => member.userId === user.id)
@@ -468,7 +475,7 @@ export function IssueProperties({
 					value={issue.state}
 					disabled={!canWrite}
 					controller={pickers.state}
-					onChange={(state) => onUpdate({ state })}
+					onChange={resolutionPrompt.changeState}
 					items={allowedStates.map((state) => ({
 						label: state.name,
 						value: state.id,
@@ -478,6 +485,12 @@ export function IssueProperties({
 								? null
 								: moveBlocked(state, issue.assignee),
 					}))}
+				/>
+				<ResolutionProperty
+					issue={issue}
+					states={states}
+					disabled={!canWrite}
+					onChange={(resolutionId) => onUpdate({ resolutionId })}
 				/>
 				<PropertyRow label="Assignee">
 					<AssigneeSelect
@@ -708,6 +721,7 @@ export function IssueProperties({
 					</div>
 				)}
 			</footer>
+			{resolutionPrompt.dialog}
 		</div>
 	);
 }

@@ -140,6 +140,8 @@ export const updateIssue = (input: {
 	/** Release ids; a list replaces the item's list of that kind. */
 	fixReleaseIds?: string[];
 	affectsReleaseIds?: string[];
+	/** Why a completed or cancelled item was closed. */
+	resolutionId?: string;
 	before?: string;
 	after?: string;
 }) => orpc.issue.update(input);

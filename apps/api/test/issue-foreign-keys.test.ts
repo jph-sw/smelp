@@ -18,6 +18,7 @@ const auth = new Auth();
 const MIGRATION = "1796239398010_issue_foreign_keys.sql";
 const SEARCH_MIGRATION = "1796259005199_issue_search.sql";
 const TRASH_MIGRATION = "1796328195105_issue_trash.sql";
+const RESOLUTION_MIGRATION = "1796937574554_issue_resolution.sql";
 const WORKSPACE = "issue_fk_tests";
 const PROJECT = "IFK";
 const OTHER_PROJECT = "IFO";
@@ -96,6 +97,16 @@ async function runMigrationAgain() {
 			path.join(folder, `3_again_${crypto.randomUUID()}_${TRASH_MIGRATION}`),
 			readFileSync(
 				path.join(import.meta.dir, "../../../migrations", TRASH_MIGRATION),
+				"utf8",
+			),
+		);
+		writeFileSync(
+			path.join(
+				folder,
+				`4_again_${crypto.randomUUID()}_${RESOLUTION_MIGRATION}`,
+			),
+			readFileSync(
+				path.join(import.meta.dir, "../../../migrations", RESOLUTION_MIGRATION),
 				"utf8",
 			),
 		);
@@ -249,6 +260,7 @@ describe("the migration for items with broken references", () => {
 			"issue_parentId",
 			"issue_project_rank",
 			"issue_project_state",
+			"issue_resolution",
 			"issue_trash",
 			"issue_workspace_assignee",
 		]);

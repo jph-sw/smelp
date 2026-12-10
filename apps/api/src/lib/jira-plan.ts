@@ -61,6 +61,11 @@ export const JIRA_PROFILE: SourceProfile<JiraIssue> = {
 		text.replace(/\[~(?:accountid:)?([^\]\s]+)\]/g, (_, id: string) =>
 			names.has(id) ? `@${names.get(id)}` : "@(Jira user)",
 		),
+	// Some exports spell out an open item's empty resolution.
+	resolutionOf: (issue) =>
+		issue.resolution?.trim().toLowerCase() === "unresolved"
+			? null
+			: issue.resolution,
 	footerLines: (issue) => {
 		const lines: string[] = [];
 		if (issue.type && issue.type.trim().toLowerCase() !== typeOf(issue.type)) {
@@ -71,9 +76,6 @@ export const JIRA_PROFILE: SourceProfile<JiraIssue> = {
 			issue.priority.trim().toLowerCase() !== priorityOf(issue.priority)
 		) {
 			lines.push(`Priority: ${clip(issue.priority, 100)}`);
-		}
-		if (issue.resolution) {
-			lines.push(`Resolution: ${clip(issue.resolution, 100)}`);
 		}
 		if (issue.attachments > 0) {
 			lines.push(`Attachments in Jira (not imported): ${issue.attachments}`);

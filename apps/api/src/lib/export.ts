@@ -39,6 +39,7 @@ export type Row = Pick<
 > & {
 	stateName: string;
 	stateGroup: string;
+	resolutionName: string | null;
 	assigneeName: string | null;
 	createdByName: string | null;
 	cycleName: string | null;
@@ -55,6 +56,8 @@ export type ExportedItem = {
 	type: string;
 	state: string;
 	stateGroup: string;
+	/** Why a completed or cancelled item was closed, by name. */
+	resolution: string | null;
 	priority: string;
 	assignee: string | null;
 	parent: string | null;
@@ -82,6 +85,7 @@ const CSV_COLUMNS = [
 	"Type",
 	"State",
 	"State group",
+	"Resolution",
 	"Priority",
 	"Assignee",
 	"Parent",
@@ -129,6 +133,7 @@ function csvLine(item: ExportedItem, fields: ParsedCustomField[]) {
 		item.type,
 		text(item.state),
 		item.stateGroup,
+		text(item.resolution),
 		item.priority,
 		text(item.assignee),
 		item.parent,
@@ -172,6 +177,7 @@ export async function pageOf(projectId: string, after: Row | undefined) {
 			issue.updatedAt, issue.rank,
 			state.name AS stateName,
 			state."group" AS stateGroup,
+			resolution.name AS resolutionName,
 			assignee.displayName AS assigneeName,
 			creator.displayName AS createdByName,
 			cycle.name AS cycleName,
@@ -188,6 +194,7 @@ export async function pageOf(projectId: string, after: Row | undefined) {
 			${releaseNames("affects")} AS affectsReleaseNames
 		FROM issue
 		JOIN state ON state.id = issue.state
+		LEFT JOIN resolution ON resolution.id = issue.resolutionId
 		LEFT JOIN auth_user assignee ON assignee.id = issue.assignee
 		LEFT JOIN auth_user creator ON creator.id = issue.createdBy
 		LEFT JOIN cycle ON cycle.id = issue.cycleId
@@ -208,6 +215,7 @@ export const toItem =
 		type: row.type,
 		state: row.stateName,
 		stateGroup: row.stateGroup,
+		resolution: row.resolutionName,
 		priority: row.priority,
 		assignee: row.assigneeName,
 		parent: row.parentId,

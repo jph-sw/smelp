@@ -17,6 +17,7 @@ import {
 import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
 import { rankAtEnd } from "../lib/rank";
+import { sameResolutionIn } from "../lib/resolution";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -118,6 +119,8 @@ export const moveIssue = base
 				cycleId: null,
 				moduleId: null,
 				rank: await rankAtEnd(tx, target.id),
+				// The target's resolution of the same name, else its default.
+				resolutionId: await sameResolutionIn(tx, old.resolutionId, target.id),
 				updatedAt: now,
 				updatedBy: caller.userId,
 			};

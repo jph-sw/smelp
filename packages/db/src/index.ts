@@ -90,6 +90,10 @@ import {
 	RELEASE_STATUSES,
 	type release,
 } from "../types/tables/release";
+import {
+	DEFAULT_RESOLUTIONS,
+	type resolution,
+} from "../types/tables/resolution";
 import type { saved_search } from "../types/tables/saved_search";
 import type { saved_search_subscription } from "../types/tables/saved_search_subscription";
 import type { saved_view } from "../types/tables/saved_view";
@@ -310,6 +314,7 @@ export type tables = {
 	issue_watcher: issue_watcher;
 	issue_key_redirect: issue_key_redirect;
 	state: state;
+	resolution: resolution;
 	state_mover: state_mover;
 	state_transition: state_transition;
 	state_approval_rule: state_approval_rule;
@@ -365,6 +370,7 @@ export const DEFAULTS = {
 	RELEASE_STATUSES: RELEASE_STATUSES,
 	ISSUE_RELEASE_KINDS: ISSUE_RELEASE_KINDS,
 	AUTOMATION_TARGETS: AUTOMATION_TARGETS,
+	RESOLUTIONS: DEFAULT_RESOLUTIONS,
 	REQUIRED_FIELDS: REQUIRED_FIELDS,
 };
 

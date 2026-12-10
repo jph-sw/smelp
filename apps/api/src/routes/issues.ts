@@ -791,6 +791,17 @@ function filterConditions(
 			),
 		);
 	}
+	if (filters.resolution.length > 0) {
+		conditions.push(
+			anyOf(filters.resolution, (name) =>
+				NO_VALUE.includes(name.toLowerCase())
+					? sql`issue.resolutionId IS NULL`
+					: sql`issue.resolutionId IN (
+						SELECT id FROM resolution WHERE lower(name) = lower(${name})
+					)`,
+			),
+		);
+	}
 	if (filters.is.includes("open")) conditions.push(sql`NOT ${FINISHED}`);
 	if (filters.is.includes("overdue")) {
 		conditions.push(
@@ -956,6 +967,15 @@ async function unknownNames(
 							))`))
 					? null
 					: `No work item here has the key “${key}”.`,
+			),
+		...filters.resolution
+			.filter((name) => !NO_VALUE.includes(name.toLowerCase()))
+			.map(async (name) =>
+				(await exists(sql`
+					SELECT 1 FROM resolution JOIN project ON project.id = resolution.projectId
+					WHERE ${readable} AND lower(resolution.name) = lower(${name})`))
+					? null
+					: `No project here has a resolution named “${name}”.`,
 			),
 		...filters.project.map(async (key) =>
 			(await exists(sql`
