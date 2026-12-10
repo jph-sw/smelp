@@ -220,6 +220,9 @@ export type DomainEvent =
 			null
 	  >
 	| Event<"issue.pull_request_unlinked", PullRequestUnlink, null>
+	// A forge's pull request rule would have moved the item, but the project
+	// doesn't allow that move, so the item stayed in oldValue.
+	| Event<"issue.status_change_skipped", StatusChangePayload & ForgeActor, null>
 	// An approver approved or declined an item in a state that needs sign-off.
 	// newName is the state's name then; comment is why, when declining.
 	| Event<

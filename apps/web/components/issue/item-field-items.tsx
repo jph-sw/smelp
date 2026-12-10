@@ -1,6 +1,7 @@
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/react/menu";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
+import { useAllowedStates } from "#/lib/data/state-transitions";
 import {
 	ISSUE_PRIORITIES,
 	ISSUE_PRIORITY_INFO,
@@ -36,6 +37,8 @@ export function StateItems({
 	states: tables["state"][];
 	onChange: (stateId: string) => void;
 }) {
+	// Only the states the project lets the item move to, and its own.
+	const allowed = useAllowedStates(states, value);
 	return (
 		<DropdownMenuRadioGroup
 			value={value}
@@ -43,7 +46,7 @@ export function StateItems({
 				if (next !== value) onChange(String(next));
 			}}
 		>
-			{states.map((state) => (
+			{allowed.map((state) => (
 				<DropdownMenuRadioItem
 					key={state.id}
 					value={state.id}

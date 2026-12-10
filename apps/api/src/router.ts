@@ -287,6 +287,10 @@ import {
 	reorderStates,
 	updateState,
 } from "./routes/state";
+import {
+	findStateTransitions,
+	setStateTransitions,
+} from "./routes/state-transitions";
 import { findStates } from "./routes/states";
 import { addWatcher, findWatchers, setWatching } from "./routes/watchers";
 import {
@@ -628,6 +632,10 @@ export const router = {
 	},
 	states: {
 		find: findStates,
+	},
+	stateTransitions: {
+		find: findStateTransitions,
+		set: setStateTransitions,
 	},
 	insights: {
 		find: findProjectInsights,

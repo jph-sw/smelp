@@ -8,6 +8,7 @@ import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
+import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -133,6 +134,13 @@ export const bulkUpdateIssues = base
 				).length === 0
 			) {
 				throw refuse("This state doesn't belong to the project");
+			}
+			if (input.state !== undefined) {
+				// One check per state the items are in, however many items there are.
+				const byState = new Map(items.map((item) => [item.state, item.id]));
+				for (const [from, key] of byState) {
+					await requireMoveAllowed(tx, project.id, from, input.state, key);
+				}
 			}
 			if (
 				input.cycleId &&

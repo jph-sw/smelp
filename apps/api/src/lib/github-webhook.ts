@@ -14,6 +14,7 @@ import {
 import { parseGitlabDelivery, tokenMatches } from "./gitlab";
 import { RateLimiter } from "./rate-limit";
 import { readBody } from "./read-body";
+import { moveRefusal } from "./workflow-transitions";
 
 const sql = new DB().sqlite;
 
@@ -246,27 +247,33 @@ async function moveByRules(
 			if (!current || !next || current.state === next.id) return null;
 			if (!ruleApplies(rule, current.group)) return null;
 
+			const old = (
+				await tx`SELECT name FROM state WHERE id = ${current.state}`
+			)[0] as Pick<tables["state"], "name"> | undefined;
+			const from = { from: current.state, fromName: old?.name ?? null };
+			// The project's rules bind the forge too: the item stays put, and its
+			// timeline says why.
+			if (await moveRefusal(tx, issue.projectId, current.state, next.id)) {
+				return { ...from, to: next, skipped: true };
+			}
+
 			await freezeCompleted(tx, [current.cycleId]);
 			await tx`
 				UPDATE issue SET state = ${next.id}, updatedAt = ${Date.now()}, updatedBy = NULL
 				WHERE id = ${issue.id}
 			`;
-			const old = (
-				await tx`SELECT name FROM state WHERE id = ${current.state}`
-			)[0] as Pick<tables["state"], "name"> | undefined;
-			return { from: current.state, fromName: old?.name ?? null, to: next };
+			return { ...from, to: next, skipped: false };
 		});
 		if (!moved) continue;
 
-		eventBus.emit({
-			type: "issue.status_changed",
+		const change = {
 			entityId: issue.id,
 			workspaceId: issue.workspaceId,
 			actorId: null,
 			payload: {
 				projectId: issue.projectId,
 				title: issue.title,
-				field: "status",
+				field: "status" as const,
 				oldValue: moved.from,
 				newValue: moved.to.id,
 				oldName: moved.fromName,
@@ -274,7 +281,12 @@ async function moveByRules(
 				provider,
 				githubLogin,
 			},
-		});
+		};
+		eventBus.emit(
+			moved.skipped
+				? { type: "issue.status_change_skipped", ...change }
+				: { type: "issue.status_changed", ...change },
+		);
 	}
 }
 

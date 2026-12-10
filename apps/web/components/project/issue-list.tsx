@@ -45,6 +45,7 @@ import {
 import type { CustomField } from "#/lib/data/custom-field";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import type { Release } from "#/lib/data/release";
+import { useAllowedStates } from "#/lib/data/state-transitions";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
 import {
@@ -379,10 +380,11 @@ function StateSelect({
 	controller: SelectController<string>;
 }) {
 	const current = stateById.get(value);
+	const allowed = useAllowedStates(states, value);
 	return (
 		<span className={cn(ABOVE_ROW_LINK, "block")}>
 			<Select
-				items={states.map((s) => ({ label: s.name, value: s.id }))}
+				items={allowed.map((s) => ({ label: s.name, value: s.id }))}
 				value={value}
 				onValueChange={(next) => {
 					if (next != null && next !== value) onChange(issueId, next);
@@ -398,7 +400,7 @@ function StateSelect({
 					<SelectValue className="hidden truncate text-xs text-muted-foreground lg:inline" />
 				</SelectTrigger>
 				<SelectContent align="start" className="min-w-40">
-					{states.map((s) => (
+					{allowed.map((s) => (
 						<SelectItem key={s.id} value={s.id}>
 							<SelectItemIcon>
 								<StateDot color={s.color} />
