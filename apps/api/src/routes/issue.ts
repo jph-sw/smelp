@@ -43,7 +43,7 @@ import {
 	rankAtEnd,
 	requireValidPlacement,
 } from "../lib/rank";
-import { chooseResolution } from "../lib/resolution";
+import { chooseResolution, emitResolutionChange } from "../lib/resolution";
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
 import { requireMayMoveInto } from "../lib/workflow-move-permission";
@@ -465,6 +465,7 @@ export const updateIssue = base
 					changed: null,
 					customChanges,
 					releaseChanges,
+					resolutionChanged,
 				};
 			}
 
@@ -533,6 +534,7 @@ export const updateIssue = base
 				newCycleName,
 				customChanges,
 				releaseChanges,
+				resolutionChanged,
 			};
 		});
 
@@ -547,7 +549,16 @@ export const updateIssue = base
 			customFields: await customFieldValuesOf(issue.id),
 			...(await releaseIdsOfIssue(issue.id)),
 		});
-		if (!result.changed) return withValues(result.issue);
+		if (!result.changed) {
+			if (result.resolutionChanged) {
+				await emitResolutionChange(
+					result.oldIssue,
+					result.issue,
+					caller.userId,
+				);
+			}
+			return withValues(result.issue);
+		}
 		const { oldIssue, issue, oldCycleName, newCycleName } = result;
 		const {
 			state: stateChanged,
@@ -718,6 +729,11 @@ export const updateIssue = base
 					newValue: pointsText(issue.estimate),
 				},
 			});
+		}
+
+		// After the state change, so closing with a resolution reads in that order.
+		if (result.resolutionChanged) {
+			await emitResolutionChange(oldIssue, issue, caller.userId);
 		}
 
 		return withValues(issue);
