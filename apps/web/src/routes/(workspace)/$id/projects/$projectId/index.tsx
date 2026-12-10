@@ -534,10 +534,15 @@ function RouteComponent() {
 							String(source.id),
 							String(target.id),
 						);
-						// A column the project doesn't let the card move to keeps it out.
+						// A column the project doesn't let the card move to keeps it out,
+						// and puts it back where it was picked up, so dropping there does nothing.
 						const landing = placementIn(next, String(source.id));
 						const into = landing && cells.get(landing.stateId);
-						if (into && refusesDrop(into.stateId)) return;
+						if (into && refusesDrop(into.stateId)) {
+							const pickedUp = pickedUpColumns.current;
+							if (pickedUp && current !== pickedUp) showDragColumns(pickedUp);
+							return;
+						}
 						if (next !== current) showDragColumns(next);
 					}}
 					onDragEnd={(event) => {
