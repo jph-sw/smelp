@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { reapplyResolutions } from "../lib/resolution";
+import { allowEveryMoveWith } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -87,7 +88,11 @@ export const createState = base
 				wipLimit: null,
 				movableBy: "everyone",
 			};
+			const others = (await tx`
+				SELECT id FROM state WHERE projectId = ${input.projectId}
+			`) as { id: string }[];
 			await tx`INSERT INTO state ${tx(state)}`;
+			await allowEveryMoveWith(tx, input.projectId, state.id, others);
 			return state;
 		});
 
