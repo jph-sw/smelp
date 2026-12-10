@@ -470,7 +470,6 @@ export function IssueProperties({
 					disabled={!canWrite}
 					onChange={(resolutionId) => onUpdate({ resolutionId })}
 				/>
-				{resolutionPrompt.dialog}
 				<PropertyRow label="Assignee">
 					<AssigneeSelect
 						value={issue.assignee}
@@ -700,6 +699,7 @@ export function IssueProperties({
 					</div>
 				)}
 			</footer>
+			{resolutionPrompt.dialog}
 		</div>
 	);
 }

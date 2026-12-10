@@ -92,23 +92,32 @@ export function useResolutionPrompt({
 	states: tables["state"][];
 	onChange: (change: StateChange) => void;
 }): { changeState: (stateId: string) => void; dialog: ReactNode } {
-	const [pending, setPending] = useState<string | null>(null);
+	// The target stays set while the dialog closes, so its text holds still.
+	const [target, setTarget] = useState<string | null>(null);
+	const [open, setOpen] = useState(false);
+	// Each opening starts a fresh dialog, with nothing chosen yet.
+	const [opened, setOpened] = useState(0);
 	const changeState = (stateId: string) => {
 		const group = states.find((state) => state.id === stateId)?.group;
-		if (group === "cancelled") setPending(stateId);
-		else onChange({ state: stateId });
+		if (group === "cancelled") {
+			setTarget(stateId);
+			setOpened((count) => count + 1);
+			setOpen(true);
+		} else onChange({ state: stateId });
 	};
-	const state = states.find((candidate) => candidate.id === pending);
+	const state = states.find((candidate) => candidate.id === target);
 	return {
 		changeState,
 		dialog: (
 			<CancelDialog
+				key={opened}
 				issue={issue}
-				stateName={state?.name ?? null}
-				onClose={() => setPending(null)}
+				open={open}
+				stateName={state?.name ?? ""}
+				onClose={() => setOpen(false)}
 				onConfirm={(resolutionId) => {
-					if (pending) onChange({ state: pending, resolutionId });
-					setPending(null);
+					if (target) onChange({ state: target, resolutionId });
+					setOpen(false);
 				}}
 			/>
 		),
@@ -117,17 +126,18 @@ export function useResolutionPrompt({
 
 function CancelDialog({
 	issue,
+	open,
 	stateName,
 	onClose,
 	onConfirm,
 }: {
 	issue: Pick<tables["issue"], "id" | "projectId">;
-	/** The cancelled state being moved to, or null while closed. */
-	stateName: string | null;
+	open: boolean;
+	/** The cancelled state being moved to. */
+	stateName: string;
 	onClose: () => void;
 	onConfirm: (resolutionId: string) => void;
 }) {
-	const open = stateName !== null;
 	const { data: resolutions = [] } = useQuery({
 		...resolutionsQueryOptions({ projectId: issue.projectId }),
 		enabled: open,
@@ -158,10 +168,7 @@ function CancelDialog({
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!next) {
-					setChosen(null);
-					onClose();
-				}
+				if (!next) onClose();
 			}}
 		>
 			<DialogContent>
@@ -178,9 +185,7 @@ function CancelDialog({
 					className="flex flex-col gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (!value) return;
-						setChosen(null);
-						onConfirm(value);
+						if (value) onConfirm(value);
 					}}
 				>
 					<div className="flex flex-col gap-1.5">
