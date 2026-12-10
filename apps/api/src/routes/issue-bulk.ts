@@ -30,13 +30,20 @@ const LabelIds = v.optional(
 );
 
 type Issue = tables["issue"];
-type Field = "state" | "priority" | "assignee" | "cycleId" | "moduleId";
+type Field =
+	| "state"
+	| "priority"
+	| "assignee"
+	| "cycleId"
+	| "moduleId"
+	| "resolutionId";
 const FIELDS: Field[] = [
 	"state",
 	"priority",
 	"assignee",
 	"cycleId",
 	"moduleId",
+	"resolutionId",
 ];
 
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
@@ -54,6 +61,30 @@ async function itemsInProject(db: SQL, ids: string[], projectId: string) {
 		});
 	}
 	return items;
+}
+
+// A chosen resolution is one of the project's, for items that end up closed.
+// Written with the state, the triggers then keep it rather than the default.
+async function requireResolutionFits(
+	db: SQL,
+	projectId: string,
+	resolutionId: string,
+	stateIds: string[],
+) {
+	const found = await db`
+		SELECT id FROM resolution WHERE id = ${resolutionId} AND projectId = ${projectId}
+	`;
+	if (found.length === 0) {
+		throw refuse("The resolution must be one of this project's resolutions");
+	}
+	const open = await db`
+		SELECT id FROM state
+		WHERE id IN ${db([...new Set(stateIds)])}
+			AND "group" NOT IN ('completed', 'cancelled')
+	`;
+	if (open.length > 0) {
+		throw refuse("Only a completed or cancelled work item has a resolution");
+	}
 }
 
 type Named = "state" | "cycle" | "module" | "label";
@@ -97,6 +128,8 @@ export const bulkUpdateIssues = base
 			assignee: v.optional(v.nullable(NonEmpty)),
 			cycleId: v.optional(v.nullable(NonEmpty)),
 			moduleId: v.optional(v.nullable(NonEmpty)),
+			// Why the items were closed. Each must end up completed or cancelled.
+			resolutionId: v.optional(NonEmpty),
 			addLabelIds: LabelIds,
 			removeLabelIds: LabelIds,
 		}),
@@ -154,6 +187,14 @@ export const bulkUpdateIssues = base
 						),
 					});
 				}
+			}
+			if (input.resolutionId !== undefined) {
+				await requireResolutionFits(
+					tx,
+					project.id,
+					input.resolutionId,
+					items.map((item) => input.state ?? item.state),
+				);
 			}
 			if (
 				input.cycleId &&
@@ -275,6 +316,7 @@ export const bulkUpdateIssues = base
 					assignee = CASE WHEN ${set("assignee")} = 1 THEN ${input.assignee ?? null} ELSE assignee END,
 					cycleId = CASE WHEN ${set("cycleId")} = 1 THEN ${input.cycleId ?? null} ELSE cycleId END,
 					moduleId = CASE WHEN ${set("moduleId")} = 1 THEN ${input.moduleId ?? null} ELSE moduleId END,
+					resolutionId = CASE WHEN ${set("resolutionId")} = 1 THEN ${input.resolutionId ?? null} ELSE resolutionId END,
 					updatedAt = ${Date.now()},
 					updatedBy = ${caller.userId}
 				WHERE id IN ${tx([...changedIds])}

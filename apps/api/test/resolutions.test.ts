@@ -226,6 +226,57 @@ describe("closing and reopening a work item", () => {
 	});
 });
 
+describe("closing many work items at once", () => {
+	test("a bulk move takes the chosen resolution, even from another closed state", async () => {
+		const open = await newItem("Bulk open");
+		const done = await newItem("Bulk done");
+		await admin.issue.update({ id: done.id, state: stateId.Done });
+		const wontDo = await resolutionNamed(PROJECT, "Won't do");
+		const { updated } = await admin.issues.bulkUpdate({
+			projectId: PROJECT,
+			ids: [open.id, done.id],
+			state: stateId.Cancelled,
+			resolutionId: wontDo,
+		});
+		expect(updated).toBe(2);
+		expect(await resolutionOf(open.id)).toBe(wontDo);
+		expect(await resolutionOf(done.id)).toBe(wontDo);
+	});
+
+	test("without one, the default still applies", async () => {
+		const item = await newItem("Bulk default");
+		await admin.issues.bulkUpdate({
+			projectId: PROJECT,
+			ids: [item.id],
+			state: stateId.Cancelled,
+		});
+		expect(await resolutionOf(item.id)).toBe(
+			await resolutionNamed(PROJECT, "Done"),
+		);
+	});
+
+	test("an open target or another project's resolution is refused", async () => {
+		const item = await newItem("Bulk refused");
+		await expect(
+			admin.issues.bulkUpdate({
+				projectId: PROJECT,
+				ids: [item.id],
+				state: stateId.Todo,
+				resolutionId: await resolutionNamed(PROJECT, "Done"),
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			admin.issues.bulkUpdate({
+				projectId: PROJECT,
+				ids: [item.id],
+				state: stateId.Cancelled,
+				resolutionId: await resolutionNamed(OTHER_PROJECT, "Done"),
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(await resolutionOf(item.id)).toBeNull();
+	});
+});
+
 describe("searching by resolution", () => {
 	test("resolution: finds closed items by name, and none finds open ones", async () => {
 		const item = await newItem("Searchable duplicate");
