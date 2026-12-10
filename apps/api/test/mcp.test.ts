@@ -243,6 +243,101 @@ describe("working on an item", () => {
 	});
 });
 
+describe("approvals", () => {
+	test("an approver approves or declines, and get_work_item shows the decisions", async () => {
+		const review = await ada.client.state.create({
+			projectId: PROJECT,
+			name: "Review",
+			color: "#a855f7",
+			group: "started",
+		});
+		await ada.client.approvals.setRule({
+			stateId: review.id,
+			required: 1,
+			approverIds: [grace.id],
+		});
+		const plain = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "No sign-off needed",
+		});
+		expect(plain.approvals).toBeNull();
+
+		const created = await value(agent, "create_work_item", {
+			project: PROJECT,
+			title: "Ship the release notes",
+			state: "Review",
+		});
+		expect(created.approvals).toMatchObject({
+			state: "Review",
+			required: 1,
+			approved: 0,
+			declined: 0,
+			blockedReason: expect.stringContaining("needs 1 more approval in Review"),
+			canDecide: false,
+			approvers: [
+				{ name: "Grace", decision: null, comment: null, decidedAt: null },
+			],
+		});
+
+		// Ada isn't an approver for Review.
+		const refused = await call(agent, "approve_work_item", {
+			key: created.key,
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain("You aren't an approver for this state");
+
+		const approver = await connect(grace.token);
+		const missingReason = await call(approver, "decline_work_item", {
+			key: created.key,
+		});
+		expect(missingReason.isError).toBe(true);
+		const declined = await value(approver, "decline_work_item", {
+			key: created.key,
+			comment: "Add the upgrade steps",
+		});
+		expect(declined).toMatchObject({
+			declined: 1,
+			canDecide: true,
+			blockedReason: expect.stringContaining("was declined in Review"),
+			approvers: [
+				{
+					name: "Grace",
+					decision: "declined",
+					comment: "Add the upgrade steps",
+				},
+			],
+		});
+
+		const approved = await value(approver, "approve_work_item", {
+			key: created.key,
+		});
+		expect(approved).toMatchObject({
+			approved: 1,
+			declined: 0,
+			blockedReason: null,
+		});
+		const item = await value(approver, "get_work_item", { key: created.key });
+		expect(item.approvals.approvers).toEqual([
+			{
+				name: "Grace",
+				decision: "approved",
+				comment: null,
+				decidedAt: expect.any(String),
+			},
+		]);
+
+		const feed = await ada.client.activity.findWorkspace({ workspaceId });
+		expect(
+			feed.events
+				.filter((event) => event.type === "issue.approval_decided")
+				.map((event) => [event.actorName, event.issue?.id, event.details]),
+		).toEqual([
+			["Grace", created.key, { to: "approved", name: "Review" }],
+			["Grace", created.key, { to: "declined", name: "Review" }],
+		]);
+	});
+});
+
 describe("errors come back as tool errors", () => {
 	test("a project or item the caller can't see", async () => {
 		const hidden = await outsider.client.issue.create({

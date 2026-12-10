@@ -448,6 +448,24 @@ const moduleView = (module: Module) => ({
 
 const labelView = (label: Label) => ({ name: label.name, color: label.color });
 
+type Approvals = NonNullable<Awaited<ReturnType<Api["approvals"]["find"]>>>;
+
+const approvalsView = (approvals: Approvals | null) =>
+	approvals && {
+		state: approvals.stateName,
+		required: approvals.required,
+		approved: approvals.approved,
+		declined: approvals.declined,
+		blockedReason: approvals.blockedReason,
+		canDecide: approvals.canDecide,
+		approvers: approvals.approvers.map((approver) => ({
+			name: approver.displayName,
+			decision: approver.decision,
+			comment: approver.comment,
+			decidedAt: approver.decidedAt === null ? null : date(approver.decidedAt),
+		})),
+	};
+
 const releaseView = (release: Release) => ({
 	name: release.name,
 	status: release.status,
@@ -559,6 +577,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			fields,
 			releases,
 			resolutions,
+			approvals,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -572,6 +591,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			api.customFields.find({ projectId: issue.projectId }),
 			api.releases.find({ projectId: issue.projectId }),
 			api.resolutions.find({ projectId: issue.projectId }),
+			api.approvals.find({ issueId: issue.id }),
 		]);
 		const releaseName = new Map(
 			releases.map((release) => [release.id, release.name]),
@@ -609,6 +629,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 				(id) => releaseName.get(id) ?? [],
 			),
 			fields: fieldsView(fields, issue.customFields, members),
+			approvals: approvalsView(approvals),
 			url: itemUrl(issue.workspaceId, issue.id),
 			createdBy: issue.createdByName,
 			createdAt: date(issue.createdAt),
@@ -1175,7 +1196,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its state, resolution (why a completed or cancelled item was closed, like Done, Won't do or Duplicate, else null), parent, sub-items, labels, cycle, module, fix releases (the releases that ship it) and affected releases (where a bug was found), by name, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
+				"A work item with its state, resolution (why a completed or cancelled item was closed, like Done, Won't do or Duplicate, else null), parent, sub-items, labels, cycle, module, fix releases (the releases that ship it) and affected releases (where a bug was found), by name, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Approvals is null unless the item's state asks for sign-off before the item moves on; then it has the state, how many approvals it takes, the approved and declined counts, blockedReason (why it can't move on yet, or null), canDecide (whether you are one of its approvers), and each approver by name with their decision (approved, declined or null), comment and decidedAt. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -1539,6 +1560,47 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					body: comment.body,
 				};
 			}),
+	);
+
+	const decide = (
+		key: string,
+		decision: "approved" | "declined",
+		comment?: string,
+	) =>
+		respond(async () => {
+			// Finding it first follows the key of an item that moved.
+			const issue = await api.issue.find({ issueId: key });
+			return approvalsView(
+				await api.approvals.decide({ issueId: issue.id, decision, comment }),
+			);
+		});
+
+	server.registerTool(
+		"approve_work_item",
+		{
+			description:
+				"Approve a work item in its current state, when that state asks for sign-off before items move on and you are one of its approvers (get_work_item's approvals.canDecide). Approving again, or after declining, replaces your earlier decision. Returns the item's approvals, the same as get_work_item's.",
+			inputSchema: {
+				key: Key,
+				comment: z.string().optional().describe("Up to 1000 characters"),
+			},
+		},
+		({ key, comment }) => decide(key, "approved", comment),
+	);
+
+	server.registerTool(
+		"decline_work_item",
+		{
+			description:
+				"Decline a work item in its current state, when that state asks for sign-off and you are one of its approvers. The item can't move on until you approve it, though it can still move back. Declining again, or after approving, replaces your earlier decision. Returns the item's approvals, the same as get_work_item's.",
+			inputSchema: {
+				key: Key,
+				comment: z
+					.string()
+					.describe("Why you decline it, up to 1000 characters"),
+			},
+		},
+		({ key, comment }) => decide(key, "declined", comment),
 	);
 
 	registerRelationAndLinkTools(server, api);
