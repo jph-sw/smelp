@@ -10,6 +10,7 @@ import { useEffect, useRef } from "react";
 import { IssueAttachments } from "#/components/issue/attachments";
 import { CopyItemMenu } from "#/components/issue/copy-item-menu";
 import { IssueActivity } from "#/components/issue/issue-activity";
+import { IssueApprovals } from "#/components/issue/issue-approvals";
 import {
 	descriptionConflict,
 	IssueDescription,
@@ -455,6 +456,11 @@ function RouteComponent() {
 								}
 							/>
 						</div>
+						<IssueApprovals
+							issueId={issue.id}
+							stateId={issue.state}
+							userId={user?.id}
+						/>
 						<SubItems
 							issue={issue}
 							workspaceId={workspaceId}

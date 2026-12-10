@@ -13,6 +13,12 @@ import { setSecurityHeaders } from "./lib/security-headers";
 import { findIssueActivity } from "./routes/activity";
 import { findWorkspaceActivity } from "./routes/activity-feed";
 import {
+	decideIssueApproval,
+	findApprovalRules,
+	findIssueApprovals,
+	setApprovalRule,
+} from "./routes/approval";
+import {
 	deleteAttachment,
 	findAttachmentLimits,
 	findAttachments,
@@ -634,6 +640,12 @@ export const router = {
 		update: updateCycle,
 		delete: deleteCycle,
 		moveUnfinished: moveUnfinishedToCycle,
+	},
+	approvals: {
+		rules: findApprovalRules,
+		setRule: setApprovalRule,
+		find: findIssueApprovals,
+		decide: decideIssueApproval,
 	},
 	state: {
 		create: createState,

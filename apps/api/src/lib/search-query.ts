@@ -1,6 +1,12 @@
 import { DEFAULTS, type IssuePriority, type IssueType } from "@smelp/db";
 
-export const SEARCH_FLAGS = ["open", "overdue", "blocked", "blocking"] as const;
+export const SEARCH_FLAGS = [
+	"open",
+	"overdue",
+	"blocked",
+	"blocking",
+	"awaiting-my-approval",
+] as const;
 type SearchFlag = (typeof SEARCH_FLAGS)[number];
 
 export const SEARCH_HAS = ["attachment", "comment"] as const;

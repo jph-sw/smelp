@@ -293,7 +293,13 @@ describe("parseSearchQuery more filters", () => {
 			"blocking",
 		]);
 		expect(parse("is:done").errors).toEqual([
-			"is:done isn't one of is:open, is:overdue, is:blocked, is:blocking.",
+			"is:done isn't one of is:open, is:overdue, is:blocked, is:blocking, is:awaiting-my-approval.",
+		]);
+	});
+
+	test("is: takes awaiting-my-approval", () => {
+		expect(parse("is:Awaiting-My-Approval").filters.is).toEqual([
+			"awaiting-my-approval",
 		]);
 	});
 

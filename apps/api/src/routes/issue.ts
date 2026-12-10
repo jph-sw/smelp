@@ -39,6 +39,7 @@ import {
 	requireValidPlacement,
 } from "../lib/rank";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -454,6 +455,7 @@ export const updateIssue = base
 				await requireCycleInProject(next.cycleId, project.id);
 			}
 			if (changed.state) await requireStateInProject(next.state, project.id);
+			if (changed.state) await leaveState(tx, oldIssue, next.state);
 			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
 			}

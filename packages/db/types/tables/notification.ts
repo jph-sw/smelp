@@ -1,4 +1,5 @@
 export type NotificationType =
+	| "approval_requested"
 	| "assigned"
 	| "automation"
 	| "comment"
