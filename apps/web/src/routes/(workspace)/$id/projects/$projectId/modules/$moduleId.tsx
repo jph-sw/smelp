@@ -126,8 +126,13 @@ function RouteComponent() {
 
 	const { move: prepareMove } = usePrepareMove(projectId);
 	const { mutate: changeItem } = useMutation({
-		mutationFn: (input: { id: string; state?: string } & IssueFieldChanges) =>
-			updateIssue(input),
+		mutationFn: (
+			input: {
+				id: string;
+				state?: string;
+				resolutionId?: string;
+			} & IssueFieldChanges,
+		) => updateIssue(input),
 		onMutate: async ({ id, ...changes }) => {
 			const { queryKey } = issuesQueryOptions({ projectId });
 			await queryClient.cancelQueries({ queryKey });
