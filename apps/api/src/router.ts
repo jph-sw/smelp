@@ -262,6 +262,13 @@ import {
 	updateRelease,
 } from "./routes/release";
 import {
+	createResolution,
+	deleteResolution,
+	findResolutions,
+	reorderResolutions,
+	updateResolution,
+} from "./routes/resolution";
+import {
 	createSavedSearch,
 	deleteSavedSearch,
 	findSavedSearches,
@@ -640,6 +647,13 @@ export const router = {
 		update: updateState,
 		delete: deleteState,
 		reorder: reorderStates,
+	},
+	resolutions: {
+		find: findResolutions,
+		create: createResolution,
+		update: updateResolution,
+		delete: deleteResolution,
+		reorder: reorderResolutions,
 	},
 };
 

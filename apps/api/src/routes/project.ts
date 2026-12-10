@@ -17,6 +17,7 @@ import {
 import { detectImageType } from "../lib/avatars";
 import { MAX_BACKGROUND_BYTES } from "../lib/project-backgrounds";
 import { PROJECT_KEY_PATTERN, PROJECT_KEY_RULE } from "../lib/project-key";
+import { defaultResolutions } from "../lib/resolution";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -141,6 +142,7 @@ export const createProject = base
 				await tx`INSERT INTO project ${tx(project)}`;
 				await tx`INSERT INTO project_counter ${tx(project_counter)}`;
 				await tx`INSERT INTO state ${tx(states)}`;
+				await tx`INSERT INTO resolution ${tx(defaultResolutions(project.id))}`;
 			});
 		} catch (e) {
 			if (e instanceof SQL.SQLiteError) {

@@ -4,6 +4,7 @@ import { eventBus, type StateChange } from "@smelp/events";
 import * as v from "valibot";
 import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
+import { reapplyResolutions } from "../lib/resolution";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -150,6 +151,7 @@ export const updateState = base
 			if (input.isDefault) {
 				await tx`UPDATE state SET isDefault = CASE WHEN id = ${state.id} THEN 1 ELSE 0 END WHERE projectId = ${state.projectId}`;
 			}
+			if (next.group !== state.group) await reapplyResolutions(tx, state.id);
 		});
 
 		const changes: StateChange[] = (
