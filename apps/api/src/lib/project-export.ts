@@ -18,6 +18,7 @@ import {
 	type Row,
 	toItem,
 } from "./export";
+import { parseRequiredFields } from "./workflow-required-fields";
 
 const sql = new DB().sqlite;
 
@@ -90,12 +91,19 @@ async function projectHead(
 		WHERE project.id = ${project.id}
 	`) as { lead: string | null; defaultAssignee: string | null }[];
 	const states = (await sql`
-		SELECT name, "group", color, isDefault, position, wipLimit FROM state
+		SELECT name, "group", color, isDefault, position, wipLimit, requiredFields
+		FROM state
 		WHERE projectId = ${project.id}
 		ORDER BY position, id
 	`) as Pick<
 		tables["state"],
-		"name" | "group" | "color" | "isDefault" | "position" | "wipLimit"
+		| "name"
+		| "group"
+		| "color"
+		| "isDefault"
+		| "position"
+		| "wipLimit"
+		| "requiredFields"
 	>[];
 	const movers = await moversOf(project.id, showEmails);
 	const resolutions = (await sql`
@@ -149,6 +157,7 @@ async function projectHead(
 		states: states.map((state, index) => ({
 			...state,
 			isDefault: Boolean(state.isDefault),
+			requiredFields: parseRequiredFields(state.requiredFields),
 			...movers[index],
 		})),
 		resolutions: resolutions.map((resolution) => resolution.name),

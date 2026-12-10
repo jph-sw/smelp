@@ -80,7 +80,10 @@ export const moveIssue = base
 				});
 			}
 
-			// The state in the target with the same meaning, else its default.
+			// The state in the target with the same meaning, else its default. Its
+			// required fields don't stop the move: the item can't take the target's
+			// cycle, module or labels before it gets there, so they apply to its
+			// next move instead.
 			const [state] = (await tx`
 				SELECT s.id FROM state s
 				WHERE s.projectId = ${target.id}
