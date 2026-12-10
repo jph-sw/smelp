@@ -123,6 +123,7 @@ export const updateNotificationPreferences = base
 			due_soon: channels,
 			intake_report: channels,
 			automation: channels,
+			approval_requested: channels,
 		}),
 	)
 	.handler(async ({ input, context }) => {
