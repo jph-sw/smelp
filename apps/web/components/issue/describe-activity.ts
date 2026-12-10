@@ -116,6 +116,11 @@ export function describeActivity(
 					? `set the estimate to ${points}`
 					: `changed the estimate from ${entry.oldValue} to ${points}`;
 			}
+			if (entry.field === "resolution") {
+				return entry.oldValue === null
+					? `set the resolution to ${entry.newValue ?? "a deleted resolution"}`
+					: `changed the resolution from ${entry.oldValue} to ${entry.newValue ?? "a deleted resolution"}`;
+			}
 			return entry.field === "title"
 				? `renamed this to "${entry.newValue}"`
 				: "edited the description";
