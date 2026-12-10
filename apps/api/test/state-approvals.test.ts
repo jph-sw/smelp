@@ -190,9 +190,9 @@ describe("an item in a state that needs approval", () => {
 				.filter((entry) => entry.action !== "created")
 				.map((entry) => [entry.action, entry.newValue]),
 		).toEqual([
-			["status_changed", states.Review],
+			["status_changed", states.Review as string],
 			["issue.approval_decided", "approved"],
-			["status_changed", states.Done],
+			["status_changed", states.Done as string],
 		]);
 	});
 
