@@ -114,6 +114,7 @@ export function itemMarkdown(
 		`title: ${yaml(item.title)}`,
 		`type: ${yaml(item.type)}`,
 		`state: ${yaml(item.state)}`,
+		`resolution: ${yaml(item.resolution)}`,
 		`priority: ${yaml(item.priority)}`,
 		`assignee: ${yaml(item.assignee)}`,
 		`parent: ${yaml(item.parent)}`,
