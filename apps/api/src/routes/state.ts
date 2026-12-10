@@ -222,6 +222,9 @@ export const deleteState = base
 					cycles.map((row) => row.cycleId),
 				);
 
+				// The target's required fields don't stop the delete: the admin is
+				// reshaping the board, not moving work on. They apply to each item's
+				// next move.
 				const moved = (await tx`
 				UPDATE issue SET
 					state = ${target.id},
