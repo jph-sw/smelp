@@ -250,6 +250,13 @@ export function ActivitySentence({
 				</>
 			);
 		}
+		case "issue.approval_decided":
+			return (
+				<>
+					{d.to === "declined" ? "declined" : "approved"} {issue} in{" "}
+					<Strong>{d.name ?? "a deleted state"}</Strong>
+				</>
+			);
 		case "issue.deleted":
 			return (
 				<>
