@@ -23,6 +23,7 @@ const apiFor = (headers: Headers, ip: string) =>
 type Api = ReturnType<typeof apiFor>;
 
 type State = Awaited<ReturnType<Api["states"]["find"]>>[number];
+type Resolution = Awaited<ReturnType<Api["resolutions"]["find"]>>[number];
 type Member = Awaited<ReturnType<Api["projectMembers"]["find"]>>[number];
 type Label = Awaited<ReturnType<Api["labels"]["find"]>>[number];
 type IssueTemplate = Awaited<ReturnType<Api["issueTemplates"]["find"]>>[number];
@@ -147,6 +148,22 @@ function stateNamed(states: State[], name: string, project: string) {
 	if (state) return state;
 	throw invalid(
 		`No state "${name}" in ${project}. Valid states: ${states.map((s) => s.name).join(", ")}`,
+	);
+}
+
+function resolutionNamed(
+	resolutions: Resolution[],
+	name: string,
+	project: string,
+) {
+	const resolution = resolutions.find((candidate) =>
+		same(candidate.name, name),
+	);
+	if (resolution) return resolution;
+	throw invalid(
+		resolutions.length === 0
+			? `${project} has no resolutions. A project admin adds them in project settings, under States.`
+			: `No resolution "${name}" in ${project}. Resolutions: ${resolutions.map((r) => r.name).join(", ")}`,
 	);
 }
 
@@ -540,6 +557,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			refs,
 			fields,
 			releases,
+			resolutions,
 		] = await Promise.all([
 			projectContext(issue.projectId),
 			allPages(api.comments.find, { issueId: issue.id }),
@@ -552,6 +570,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			api.githubRefs.find({ issueId: issue.id }),
 			api.customFields.find({ projectId: issue.projectId }),
 			api.releases.find({ projectId: issue.projectId }),
+			api.resolutions.find({ projectId: issue.projectId }),
 		]);
 		const releaseName = new Map(
 			releases.map((release) => [release.id, release.name]),
@@ -565,6 +584,9 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			type: issue.type,
 			priority: issue.priority,
 			state: stateName(issue.state),
+			resolution:
+				resolutions.find((resolution) => resolution.id === issue.resolutionId)
+					?.name ?? null,
 			assignee: memberName(members, issue.assignee),
 			project: issue.projectId,
 			parent: issue.parentId,
@@ -1020,7 +1042,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				'Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:"In Progress", and a field name or value the same way, like field:"Customer tier"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can\'t take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn\'t a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project\'s backlog order, top first, and across projects, newest changes first. Instead of a query, pass savedSearch with the name of a saved search from list_saved_searches to run its query in its workspace.',
+				'Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, resolution:<name> (why a closed item was closed, like resolution:Duplicate), resolution:none (no resolution: the item is open), created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:"In Progress", and a field name or value the same way, like field:"Customer tier"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can\'t take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn\'t a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project\'s backlog order, top first, and across projects, newest changes first. Instead of a query, pass savedSearch with the name of a saved search from list_saved_searches to run its query in its workspace.',
 			inputSchema: {
 				query: z.string().min(2).max(200).optional(),
 				savedSearch: z
@@ -1150,7 +1172,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"A work item with its parent, sub-items, labels, cycle, module, fix releases (the releases that ship it) and affected releases (where a bug was found), by name, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
+				"A work item with its state, resolution (why a completed or cancelled item was closed, like Done, Won't do or Duplicate, else null), parent, sub-items, labels, cycle, module, fix releases (the releases that ship it) and affected releases (where a bug was found), by name, custom fields, Markdown description, related items, links, development and Markdown comments, oldest comment first. Each comment has an id, and replyTo is the id of the earlier comment it answers, or null. Development lists the pull requests (with state open, merged or closed), branches and commits that a connected repository linked to the item by naming its key. Commits are the 10 most recent, and moreCommits counts the rest. Fields has every custom field of the project by name, null where the item has no value: an option's name for a select, a list of option names for a multi select, a member's display name for a person field, true or false for a checkbox, and the text, number, URL or date (YYYY-MM-DD) otherwise.",
 			inputSchema: { key: Key },
 		},
 		({ key }) => respond(() => workItem(key)),
@@ -1295,7 +1317,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		"update_work_item",
 		{
 			description:
-				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes.",
+				"Change a work item. Only the fields you pass change. A description replaces the whole old one, and so does a list of labels. Null clears an assignee, due date, estimate, cycle, module or parent. fixReleases and affectsReleases each replace that list of releases, by name from list_releases, and an empty list clears it. Fields sets custom field values by name: fields you leave out keep their values, and null clears one. To reorder the project's backlog, pass before or after with another item's key: the item moves directly above or below it, and nothing else about it changes. A completed or cancelled item has a resolution saying why: moving one into such a state without a resolution gives it the project's default (Duplicate for an item marked as a duplicate, else the project's first), and moving it back to an open state clears it.",
 			inputSchema: {
 				key: Key,
 				title: z.string().optional(),
@@ -1303,6 +1325,12 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 				type: IssueType.optional(),
 				priority: IssuePriority.optional(),
 				state: StateName.optional(),
+				resolution: z
+					.string()
+					.optional()
+					.describe(
+						'Why the item was closed, by name from the project\'s resolutions, like "Won\'t do" or "Duplicate". Only for an item that is, or with state moves, in a completed or cancelled state.',
+					),
 				assignee: AssigneeName.nullable()
 					.optional()
 					.describe(
@@ -1352,6 +1380,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 			type,
 			priority,
 			state,
+			resolution,
 			assignee,
 			dueDate,
 			estimate,
@@ -1410,6 +1439,14 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 							issue.projectId,
 						)
 					: undefined;
+				const resolutionId =
+					resolution === undefined
+						? undefined
+						: resolutionNamed(
+								await api.resolutions.find({ projectId: issue.projectId }),
+								resolution,
+								issue.projectId,
+							).id;
 				await api.issue.update({
 					id: issue.id,
 					title,
@@ -1434,6 +1471,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 					customFields,
 					fixReleaseIds,
 					affectsReleaseIds,
+					resolutionId,
 				});
 				if (labelIds !== undefined) {
 					await api.issue.setLabels({ id: issue.id, labelIds });
