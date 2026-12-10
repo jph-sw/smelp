@@ -227,3 +227,64 @@ describe("who can move items into a state", () => {
 		expect(set.moverIds).toEqual([]);
 	});
 });
+
+describe("moving an item to another project", () => {
+	const TARGET = "MVT";
+	const targetState: Record<string, string> = {};
+
+	beforeAll(async () => {
+		await admin.client.project.create({
+			id: TARGET,
+			name: "Move target",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
+		await addMember(TARGET, alice.id, "member");
+		for (const s of await admin.client.states.find({ projectId: TARGET })) {
+			targetState[s.name] = s.id;
+		}
+		await admin.client.state.setMovableBy({
+			id: targetState.Done as string,
+			movableBy: "admins",
+		});
+		await admin.client.state.setMovableBy({
+			id: state.Done as string,
+			movableBy: "everyone",
+		});
+	});
+
+	const doneItem = async () => {
+		const item = await newIssue();
+		await admin.client.issue.update({ id: item.id, state: state.Done });
+		return item;
+	};
+
+	test("a member can't land a completed item in the target's admins-only Done", async () => {
+		const item = await doneItem();
+		await refused(
+			alice.client.issue.move({ id: item.id, projectId: TARGET }),
+			"Only project admins can move work items to Done.",
+		);
+		// Nothing moved.
+		const [row] = await sql`SELECT projectId FROM issue WHERE id = ${item.id}`;
+		expect(row?.projectId).toBe(PROJECT);
+	});
+
+	test("an admin's move still lands in Done, and other states move freely", async () => {
+		const item = await doneItem();
+		const moved = await admin.client.issue.move({
+			id: item.id,
+			projectId: TARGET,
+		});
+		expect(moved.state).toBe(targetState.Done as string);
+
+		const open = await newIssue();
+		const movedOpen = await alice.client.issue.move({
+			id: open.id,
+			projectId: TARGET,
+		});
+		expect(movedOpen.state).toBe(targetState.Todo as string);
+	});
+});
