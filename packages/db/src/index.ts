@@ -89,6 +89,7 @@ import type { saved_search } from "../types/tables/saved_search";
 import type { saved_search_subscription } from "../types/tables/saved_search_subscription";
 import type { saved_view } from "../types/tables/saved_view";
 import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
+import type { state_transition } from "../types/tables/state_transition";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
 import type { workspace } from "../types/tables/workspace";
 
@@ -298,6 +299,7 @@ export type tables = {
 	issue_watcher: issue_watcher;
 	issue_key_redirect: issue_key_redirect;
 	state: state;
+	state_transition: state_transition;
 	comment: comment;
 	notification: notification;
 	notification_preference: notification_preference;
