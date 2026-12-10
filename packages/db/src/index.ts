@@ -96,7 +96,9 @@ import type { saved_view } from "../types/tables/saved_view";
 import {
 	REQUIRED_FIELDS,
 	STATE_GROUP_COLORS,
+	STATE_MOVABLE_BY,
 	type state,
+	type state_mover,
 } from "../types/tables/state";
 import type { state_transition } from "../types/tables/state_transition";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
@@ -308,6 +310,7 @@ export type tables = {
 	issue_watcher: issue_watcher;
 	issue_key_redirect: issue_key_redirect;
 	state: state;
+	state_mover: state_mover;
 	state_transition: state_transition;
 	state_approval_rule: state_approval_rule;
 	state_approver: state_approver;
@@ -354,6 +357,7 @@ export type tables = {
 
 export const DEFAULTS = {
 	STATE_GROUP_COLORS: STATE_GROUP_COLORS,
+	STATE_MOVABLE_BY: STATE_MOVABLE_BY,
 	REACTION_EMOJIS: REACTION_EMOJIS,
 	ISSUE_TYPES: ISSUE_TYPES,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
@@ -396,7 +400,11 @@ export type {
 	IssueReleaseKind,
 	ReleaseStatus,
 } from "../types/tables/release";
-export type { RequiredField, StateGroup } from "../types/tables/state";
+export type {
+	RequiredField,
+	StateGroup,
+	StateMovableBy,
+} from "../types/tables/state";
 export type {
 	WebhookDeliveryStatus,
 	WebhookFormat,

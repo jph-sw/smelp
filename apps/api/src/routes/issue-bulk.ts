@@ -8,6 +8,7 @@ import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
 import { leaveState } from "../lib/workflow-approval";
+import { requireMayMoveInto } from "../lib/workflow-move-permission";
 import { requireFieldsToEnterBulk } from "../lib/workflow-required-fields";
 import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
@@ -102,7 +103,7 @@ export const bulkUpdateIssues = base
 	)
 	.handler(async ({ input, context }) => {
 		const caller = await requireUser(context.headers);
-		const { project } = await requireProjectPermission(
+		const { project, access } = await requireProjectPermission(
 			context.headers,
 			input.projectId,
 			"content:write",
@@ -141,6 +142,17 @@ export const bulkUpdateIssues = base
 				const byState = new Map(items.map((item) => [item.state, item.id]));
 				for (const [from, key] of byState) {
 					await requireMoveAllowed(tx, project.id, from, input.state, key);
+				}
+				const moving = items.filter((item) => item.state !== input.state);
+				if (moving.length > 0) {
+					await requireMayMoveInto(tx, {
+						access,
+						userId: caller.userId,
+						stateId: input.state,
+						assignees: moving.map((item) =>
+							input.assignee === undefined ? item.assignee : input.assignee,
+						),
+					});
 				}
 			}
 			if (
