@@ -12,6 +12,7 @@ import {
 	type RequiredFieldValues,
 	requiredFieldsOf,
 } from "#/lib/required-fields";
+import { askForResolution } from "../issue/resolution-dialog-store";
 import { askForRequiredFields } from "./required-fields-dialog-store";
 import { useRequiredFieldsGate } from "./use-required-fields-gate";
 
@@ -42,26 +43,47 @@ async function updateEach(
 }
 
 // Every place that moves an item to another state goes through here, so a
-// state's rules ask the same questions wherever the move starts: the fields it
-// requires and the items lack.
+// state's rules ask the same questions, in the same order, wherever the move
+// starts: why the items are cancelled, then the fields the state requires and
+// they lack. Everything answered saves with the move.
 export function usePrepareMove(projectId: string) {
 	const queryClient = useQueryClient();
 	const gate = useRequiredFieldsGate(projectId);
 	const cards = () =>
 		queryClient.getQueryData(issuesQueryOptions({ projectId }).queryKey) ?? [];
+	const stateOf = (stateId: string) =>
+		queryClient
+			.getQueryData(statesQueryOptions({ projectId }).queryKey)
+			?.find((candidate) => candidate.id === stateId);
 
 	// One item. Saved in the same tick when nothing needs asking, so a dropped
 	// card doesn't flicker back.
-	const move = <C extends { id: string; state?: string }>(
+	const move = <
+		C extends { id: string; state?: string; resolutionId?: string },
+	>(
 		change: C,
 		save: (change: C) => void,
 	) => {
 		const item = cards().find((card) => card.id === change.id);
 		if (!item || change.state === undefined) return save(change);
-		gate(item, change, save);
+		const state = stateOf(change.state);
+		if (
+			state?.group !== "cancelled" ||
+			item.state === state.id ||
+			change.resolutionId !== undefined
+		) {
+			return gate(item, change, save);
+		}
+		void askForResolution({
+			projectId,
+			stateName: state.name,
+			issueIds: [item.id],
+		}).then((resolutionId) => {
+			if (resolutionId) gate(item, { ...change, resolutionId }, save);
+		});
 	};
 
-	// Many items into one state. Resolves with null when a dialog is cancelled.
+	// Many items into one state. Resolves with null when a dialog is dismissed.
 	// A field every item lacks goes in the move itself, so the two save
 	// together; one only some lack is filled on those first, leaving the others'
 	// own values alone.
@@ -70,13 +92,20 @@ export function usePrepareMove(projectId: string) {
 		stateId: string,
 	): Promise<PreparedBulkMove | null> => {
 		const change: PreparedBulkMove = { state: stateId };
-		const state = queryClient
-			.getQueryData(statesQueryOptions({ projectId }).queryKey)
-			?.find((candidate) => candidate.id === stateId);
+		const state = stateOf(stateId);
 		const wanted = new Set(ids);
 		const moving = cards().filter(
 			(card) => wanted.has(card.id) && card.state !== stateId,
 		);
+		if (state?.group === "cancelled" && moving.length > 0) {
+			const resolutionId = await askForResolution({
+				projectId,
+				stateName: state.name,
+				issueIds: moving.map((card) => card.id),
+			});
+			if (!resolutionId) return null;
+			change.resolutionId = resolutionId;
+		}
 		const lacking = lackingByField(requiredFieldsOf(state), moving);
 		if (!state || lacking.size === 0) return change;
 

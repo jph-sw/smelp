@@ -721,7 +721,6 @@ export function IssueProperties({
 					</div>
 				)}
 			</footer>
-			{resolutionPrompt.dialog}
 		</div>
 	);
 }

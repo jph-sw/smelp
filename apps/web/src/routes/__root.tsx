@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { ErrorPage } from "#/components/error-page";
 import { CreateIssueDialog } from "#/components/issue/create-issue-dialog";
+import { ResolutionDialog } from "#/components/issue/resolution";
 import { RootNotFoundPage } from "#/components/not-found-page";
 import { Toaster } from "#/components/ui/toast";
 import { RequiredFieldsDialog } from "#/components/workflow/required-fields-dialog";
@@ -24,6 +25,7 @@ export const Route = createRootRouteWithContext<{
 			<Toaster />
 			<CreateIssueDialog />
 			<RequiredFieldsDialog />
+			<ResolutionDialog />
 			<Outlet />
 		</>
 	),
