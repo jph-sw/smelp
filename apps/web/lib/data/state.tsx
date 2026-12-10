@@ -1,3 +1,4 @@
+import type { RequiredField } from "@smelp/db";
 import { queryOptions } from "@tanstack/react-query";
 import { orpc } from "../orpc";
 
@@ -48,3 +49,8 @@ export const reorderStates = (input: {
 	projectId: string;
 	stateIds: string[];
 }) => orpc.state.reorder(input);
+
+export const setStateRequiredFields = (input: {
+	id: string;
+	requiredFields: RequiredField[];
+}) => orpc.state.setRequiredFields(input);

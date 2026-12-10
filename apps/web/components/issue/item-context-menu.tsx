@@ -82,6 +82,7 @@ export function ItemContextMenu({
 										<StateItems
 											value={card.state}
 											states={states}
+											item={card}
 											onChange={(stateId) => onMove(card.id, stateId)}
 										/>
 									</DropdownMenuSubContent>

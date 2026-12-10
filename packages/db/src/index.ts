@@ -97,7 +97,13 @@ import {
 import type { saved_search } from "../types/tables/saved_search";
 import type { saved_search_subscription } from "../types/tables/saved_search_subscription";
 import type { saved_view } from "../types/tables/saved_view";
-import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
+import {
+	REQUIRED_FIELDS,
+	STATE_GROUP_COLORS,
+	STATE_MOVABLE_BY,
+	type state,
+	type state_mover,
+} from "../types/tables/state";
 import type { state_transition } from "../types/tables/state_transition";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
 import type { workspace } from "../types/tables/workspace";
@@ -309,6 +315,7 @@ export type tables = {
 	issue_key_redirect: issue_key_redirect;
 	state: state;
 	resolution: resolution;
+	state_mover: state_mover;
 	state_transition: state_transition;
 	state_approval_rule: state_approval_rule;
 	state_approver: state_approver;
@@ -355,6 +362,7 @@ export type tables = {
 
 export const DEFAULTS = {
 	STATE_GROUP_COLORS: STATE_GROUP_COLORS,
+	STATE_MOVABLE_BY: STATE_MOVABLE_BY,
 	REACTION_EMOJIS: REACTION_EMOJIS,
 	ISSUE_TYPES: ISSUE_TYPES,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
@@ -363,6 +371,7 @@ export const DEFAULTS = {
 	ISSUE_RELEASE_KINDS: ISSUE_RELEASE_KINDS,
 	AUTOMATION_TARGETS: AUTOMATION_TARGETS,
 	RESOLUTIONS: DEFAULT_RESOLUTIONS,
+	REQUIRED_FIELDS: REQUIRED_FIELDS,
 };
 
 /** What boards and lists get of an item: no card shows its description. */
@@ -397,7 +406,11 @@ export type {
 	IssueReleaseKind,
 	ReleaseStatus,
 } from "../types/tables/release";
-export type { StateGroup } from "../types/tables/state";
+export type {
+	RequiredField,
+	StateGroup,
+	StateMovableBy,
+} from "../types/tables/state";
 export type {
 	WebhookDeliveryStatus,
 	WebhookFormat,

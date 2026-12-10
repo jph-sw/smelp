@@ -211,6 +211,7 @@ export function IssueItem({
 							<StateItems
 								value={issue.state}
 								states={states}
+								item={issue}
 								onChange={onMove}
 							/>
 						</DropdownMenuGroup>

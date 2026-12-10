@@ -1,6 +1,7 @@
 import type { IssueCard, ProjectMember, tables } from "@smelp/db";
 import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/react/menu";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
+import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { useAllowedStates } from "#/lib/data/state-transitions";
 import {
 	ISSUE_PRIORITIES,
@@ -19,6 +20,7 @@ import {
 	DropdownMenuRadioItem,
 } from "../ui/dropdown-menu";
 import { IssuePriorityIcon } from "./issue-priority-icon";
+import { MoveBlockedHint } from "./move-blocked-hint";
 import { StateDot } from "./state-dot";
 
 // The menu items that change one field of an item, shared by the board's field
@@ -31,12 +33,16 @@ const UNASSIGNED = "unassigned";
 export function StateItems({
 	value,
 	states,
+	item,
 	onChange,
 }: {
 	value: string;
 	states: tables["state"][];
+	/** The item being moved: states its mover may not move it to are disabled. */
+	item: Pick<FieldCard, "projectId" | "assignee">;
 	onChange: (stateId: string) => void;
 }) {
+	const blocked = useMoveBlocker(item.projectId);
 	// Only the states the project lets the item move to, and its own.
 	const allowed = useAllowedStates(states, value);
 	return (
@@ -46,17 +52,23 @@ export function StateItems({
 				if (next !== value) onChange(String(next));
 			}}
 		>
-			{allowed.map((state) => (
-				<DropdownMenuRadioItem
-					key={state.id}
-					value={state.id}
-					label={state.name}
-					closeOnSelect
-				>
-					<StateDot color={state.color} className="size-2.5" />
-					{state.name}
-				</DropdownMenuRadioItem>
-			))}
+			{allowed.map((state) => {
+				const block = state.id === value ? null : blocked(state, item.assignee);
+				return (
+					<DropdownMenuRadioItem
+						key={state.id}
+						value={state.id}
+						label={state.name}
+						disabled={block !== null}
+						title={block?.reason}
+						closeOnSelect
+					>
+						<StateDot color={state.color} className="size-2.5" />
+						<span className="min-w-0 flex-1 truncate">{state.name}</span>
+						{block && <MoveBlockedHint hint={block.hint} />}
+					</DropdownMenuRadioItem>
+				);
+			})}
 		</DropdownMenuRadioGroup>
 	);
 }

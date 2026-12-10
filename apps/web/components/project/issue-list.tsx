@@ -45,6 +45,7 @@ import {
 import type { CustomField } from "#/lib/data/custom-field";
 import { type Label, useSetIssueLabels } from "#/lib/data/label";
 import type { Release } from "#/lib/data/release";
+import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { useAllowedStates } from "#/lib/data/state-transitions";
 import { formatDay, formatShortDay } from "#/lib/day";
 import { isOverdue, localDay } from "#/lib/due-date";
@@ -77,6 +78,7 @@ import { DueDateProperty } from "../issue/issue-properties";
 import { IssueTypeIcon } from "../issue/issue-type-icon";
 import { ItemContextMenu } from "../issue/item-context-menu";
 import { LabelsContent, labelListItems } from "../issue/label-select";
+import { MoveBlockedHint } from "../issue/move-blocked-hint";
 import { StateDot } from "../issue/state-dot";
 import { SubItemProgress } from "../issue/sub-item-progress";
 import { GroupLabel } from "../kanban/swimlane";
@@ -366,6 +368,7 @@ function MoveMenu({
 
 function StateSelect({
 	issueId,
+	item,
 	value,
 	states,
 	stateById,
@@ -373,6 +376,8 @@ function StateSelect({
 	controller,
 }: {
 	issueId: string;
+	/** States its mover may not move this item to are disabled. */
+	item: { projectId: string; assignee: string | null };
 	value: string;
 	states: tables["state"][];
 	stateById: Map<string, tables["state"]>;
@@ -380,6 +385,7 @@ function StateSelect({
 	controller: SelectController<string>;
 }) {
 	const current = stateById.get(value);
+	const blocked = useMoveBlocker(item.projectId);
 	const allowed = useAllowedStates(states, value);
 	return (
 		<span className={cn(ABOVE_ROW_LINK, "block")}>
@@ -400,14 +406,23 @@ function StateSelect({
 					<SelectValue className="hidden truncate text-xs text-muted-foreground lg:inline" />
 				</SelectTrigger>
 				<SelectContent align="start" className="min-w-40">
-					{allowed.map((s) => (
-						<SelectItem key={s.id} value={s.id}>
-							<SelectItemIcon>
-								<StateDot color={s.color} />
-							</SelectItemIcon>
-							{s.name}
-						</SelectItem>
-					))}
+					{allowed.map((s) => {
+						const block = s.id === value ? null : blocked(s, item.assignee);
+						return (
+							<SelectItem
+								key={s.id}
+								value={s.id}
+								disabled={block !== null}
+								title={block?.reason}
+							>
+								<SelectItemIcon>
+									<StateDot color={s.color} />
+								</SelectItemIcon>
+								{s.name}
+								{block && <MoveBlockedHint hint={block.hint} />}
+							</SelectItem>
+						);
+					})}
 				</SelectContent>
 			</Select>
 		</span>
@@ -1117,6 +1132,7 @@ export function IssueList({
 					{onStateChange ? (
 						<StateSelect
 							issueId={issue.id}
+							item={issue}
 							value={issue.state}
 							states={states}
 							stateById={stateById}
