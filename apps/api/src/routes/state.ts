@@ -84,6 +84,7 @@ export const createState = base
 				isDefault: false,
 				position: next,
 				wipLimit: null,
+				movableBy: "everyone",
 			};
 			await tx`INSERT INTO state ${tx(state)}`;
 			return state;
