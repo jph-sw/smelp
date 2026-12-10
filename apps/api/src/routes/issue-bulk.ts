@@ -7,6 +7,7 @@ import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
@@ -230,6 +231,12 @@ export const bulkUpdateIssues = base
 					throw refuse(
 						`A work item can have at most ${MAX_LABELS_PER_ITEM} labels`,
 					);
+				}
+			}
+
+			for (const { item, fields } of changes) {
+				if (input.state !== undefined && fields.includes("state")) {
+					await leaveState(tx, item, input.state);
 				}
 			}
 

@@ -15,6 +15,7 @@ import { useState } from "react";
 import { StateDot } from "#/components/issue/state-dot";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { COLOR_INPUT, ColorSetting } from "#/components/settings/color-setting";
+import { StateApprovalRules } from "#/components/settings/state-approval-rules";
 import { StateTransitionsSettings } from "#/components/settings/state-transitions";
 import {
 	AlertDialog,
@@ -399,6 +400,7 @@ function RouteComponent() {
 				</Button>
 			</form>
 			<StateTransitionsSettings projectId={projectId} states={states} />
+			<StateApprovalRules projectId={projectId} states={states} />
 		</div>
 	);
 }

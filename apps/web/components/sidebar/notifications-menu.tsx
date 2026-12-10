@@ -48,6 +48,8 @@ function describe(item: InboxItem) {
 			return "sent a report:";
 		case "automation":
 			return "notified you about";
+		case "approval_requested":
+			return "asks for your approval on";
 	}
 }
 

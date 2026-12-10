@@ -39,6 +39,7 @@ import {
 	requireValidPlacement,
 } from "../lib/rank";
 import { watch } from "../lib/watchers";
+import { leaveState } from "../lib/workflow-approval";
 import { requireMoveAllowed } from "../lib/workflow-transitions";
 import { base } from "../orpc";
 
@@ -457,6 +458,7 @@ export const updateIssue = base
 			if (changed.state) {
 				await requireStateInProject(next.state, project.id);
 				await requireMoveAllowed(tx, project.id, oldIssue.state, next.state);
+				await leaveState(tx, oldIssue, next.state);
 			}
 			if (changed.assignee && next.assignee) {
 				await requireAssigneeInProject(next.assignee, project);
