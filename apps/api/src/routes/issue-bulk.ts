@@ -7,6 +7,7 @@ import { requireProjectPermission, requireUser } from "../lib/access";
 import { freezeCompleted } from "../lib/cycle-snapshot";
 import { displayNameOf } from "../lib/names";
 import { watch } from "../lib/watchers";
+import { requireFieldsToEnterBulk } from "../lib/workflow-required-fields";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -223,6 +224,13 @@ export const bulkUpdateIssues = base
 						`A work item can have at most ${MAX_LABELS_PER_ITEM} labels`,
 					);
 				}
+			}
+
+			if (input.state !== undefined) {
+				await requireFieldsToEnterBulk(tx, input.state, input, items, {
+					added,
+					removed,
+				});
 			}
 
 			if (input.state !== undefined || input.cycleId !== undefined) {

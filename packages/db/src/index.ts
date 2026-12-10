@@ -88,7 +88,11 @@ import {
 import type { saved_search } from "../types/tables/saved_search";
 import type { saved_search_subscription } from "../types/tables/saved_search_subscription";
 import type { saved_view } from "../types/tables/saved_view";
-import { STATE_GROUP_COLORS, type state } from "../types/tables/state";
+import {
+	REQUIRED_FIELDS,
+	STATE_GROUP_COLORS,
+	type state,
+} from "../types/tables/state";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
 import type { workspace } from "../types/tables/workspace";
 
@@ -347,6 +351,7 @@ export const DEFAULTS = {
 	RELEASE_STATUSES: RELEASE_STATUSES,
 	ISSUE_RELEASE_KINDS: ISSUE_RELEASE_KINDS,
 	AUTOMATION_TARGETS: AUTOMATION_TARGETS,
+	REQUIRED_FIELDS: REQUIRED_FIELDS,
 };
 
 /** What boards and lists get of an item: no card shows its description. */
@@ -380,7 +385,7 @@ export type {
 	IssueReleaseKind,
 	ReleaseStatus,
 } from "../types/tables/release";
-export type { StateGroup } from "../types/tables/state";
+export type { RequiredField, StateGroup } from "../types/tables/state";
 export type {
 	WebhookDeliveryStatus,
 	WebhookFormat,

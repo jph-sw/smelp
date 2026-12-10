@@ -281,6 +281,7 @@ import {
 	reorderStates,
 	updateState,
 } from "./routes/state";
+import { setStateRequiredFields } from "./routes/state-required-fields";
 import { findStates } from "./routes/states";
 import { addWatcher, findWatchers, setWatching } from "./routes/watchers";
 import {
@@ -640,6 +641,7 @@ export const router = {
 		update: updateState,
 		delete: deleteState,
 		reorder: reorderStates,
+		setRequiredFields: setStateRequiredFields,
 	},
 };
 
