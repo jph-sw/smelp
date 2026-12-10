@@ -23,6 +23,25 @@ export const REQUIRED_FIELD_LABELS: Record<RequiredField, string> = {
 	module: "Module",
 };
 
+// How a sentence names each field: "needs an assignee and an estimate".
+const REQUIRED_FIELD_NOUNS: Record<RequiredField, string> = {
+	assignee: "an assignee",
+	estimate: "an estimate",
+	dueDate: "a due date",
+	priority: "a priority",
+	label: "a label",
+	description: "a description",
+	cycle: "a cycle",
+	module: "a module",
+};
+
+export function requiredFieldsSentence(fields: readonly RequiredField[]) {
+	const nouns = fields.map((field) => REQUIRED_FIELD_NOUNS[field]);
+	return nouns.length <= 1
+		? (nouns[0] ?? "")
+		: `${nouns.slice(0, -1).join(", ")} and ${nouns.at(-1)}`;
+}
+
 // A state's stored list, as the API reads it: JSON, in the canonical order.
 export function requiredFieldsOf(
 	state: { requiredFields?: string } | null | undefined,

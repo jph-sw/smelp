@@ -7,8 +7,8 @@ import { modulesQueryOptions } from "#/lib/data/module";
 import { projectMembersQueryOptions } from "#/lib/data/project-members";
 import { ISSUE_PRIORITIES } from "#/lib/issue-priorities";
 import {
-	REQUIRED_FIELD_LABELS,
 	type RequiredFieldValues,
+	requiredFieldsSentence,
 } from "#/lib/required-fields";
 import { AssigneeSelect } from "../issue/assignee-select";
 import { ISSUE_PRIORITY_ITEMS } from "../issue/issue-priority-icon";
@@ -142,9 +142,6 @@ function RequiredFieldsForm({ request }: { request: RequiredFieldsRequest }) {
 	const openCycles = (cycles ?? []).filter(
 		(cycle) => cycle.status !== "completed",
 	);
-	const names = missing.map((field) =>
-		REQUIRED_FIELD_LABELS[field].toLowerCase(),
-	);
 
 	return (
 		<form
@@ -156,8 +153,9 @@ function RequiredFieldsForm({ request }: { request: RequiredFieldsRequest }) {
 			<DialogHeader>
 				<DialogTitle>{request.stateName} needs more</DialogTitle>
 				<DialogDescription>
-					{request.action === "create" ? "A new work item" : "A work item"} in{" "}
-					{request.stateName} needs {names.join(", ")}.
+					{request.action === "create"
+						? `A new work item in ${request.stateName} needs ${requiredFieldsSentence(missing)}.`
+						: `A work item needs ${requiredFieldsSentence(missing)} to move to ${request.stateName}.`}
 				</DialogDescription>
 			</DialogHeader>
 			<FieldGroup className="py-4">
