@@ -17,6 +17,7 @@ import { targetsOf } from "./automation/targets";
 import { freezeCompleted } from "./cycle-snapshot";
 import { displayNameOf } from "./names";
 import { watch } from "./watchers";
+import { tryLeaveState } from "./workflow-approval";
 import { moveRefusal } from "./workflow-transitions";
 
 const sql = new DB().sqlite;
@@ -583,7 +584,7 @@ async function apply(
 					}
 					return (
 						(await moveRefusal(tx, item.projectId, item.state, action.stateId))
-							?.message ?? null
+							?.message ?? (await tryLeaveState(tx, item, action.stateId))
 					);
 				},
 			);
