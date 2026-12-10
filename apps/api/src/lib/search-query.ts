@@ -58,6 +58,8 @@ export type SearchFilters = {
 	watcher: string[];
 	/** Item keys, or "none". */
 	parent: string[];
+	/** Resolution names, or "none". */
+	resolution: string[];
 	created: DateBound[];
 	updated: DateBound[];
 	due: DateBound[];
@@ -113,6 +115,7 @@ const KEYS = [
 	"reporter",
 	"watcher",
 	"parent",
+	"resolution",
 	"created",
 	"updated",
 	"due",
@@ -139,6 +142,7 @@ const EXAMPLES: Record<Key, string> = {
 	reporter: "reporter:me",
 	watcher: "watcher:me",
 	parent: "parent:WEB-12",
+	resolution: "resolution:Duplicate",
 	created: "created:>=2026-11-01",
 	updated: "updated:>=-7d",
 	due: "due:<=+1w",
