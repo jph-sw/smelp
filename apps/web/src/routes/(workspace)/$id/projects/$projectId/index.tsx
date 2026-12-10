@@ -53,6 +53,7 @@ import {
 } from "#/lib/data/project-members";
 import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
+import { useCreateBlocker } from "#/lib/data/state-choices";
 import { useMoveBlocker } from "#/lib/data/state-move-permission";
 import { useCanMove } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
@@ -144,6 +145,8 @@ function RouteComponent() {
 	const moveIssue = useMoveIssue(projectId);
 	// Who may move a card into a state, by the state's own setting.
 	const moveBlocked = useMoveBlocker(projectId);
+	// Who may create an item in a state: one they'd be the assignee of, at best.
+	const createBlocked = useCreateBlocker(projectId);
 
 	const today = localDay();
 	const visibleIssues = issues.filter((issue) =>
@@ -313,6 +316,7 @@ function RouteComponent() {
 								})
 						: undefined
 				}
+				createBlocked={createBlocked(state, user?.id ?? null)}
 				cardIds={columns[id] ?? []}
 				pinnedCardId={keyboard.pinnedCard}
 				points={sumPoints(
