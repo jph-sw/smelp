@@ -22,6 +22,7 @@ import {
 import { toastError } from "#/lib/errors";
 import {
 	AlertDialog,
+	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -130,18 +131,15 @@ function AttachButton({
 // The file is deleted from disk, so ask first, as removing a link does.
 function RemoveAttachmentButton({
 	name,
-	isPending,
 	onRemove,
 }: {
 	name: string;
-	isPending: boolean;
-	onRemove: () => void;
+	onRemove: () => Promise<unknown>;
 }) {
 	return (
-		<AlertDialog>
+		<AlertDialog pendingAnnouncement="Removing file">
 			<AlertDialogTrigger
 				aria-label={`Remove ${name}`}
-				disabled={isPending}
 				render={<Button type="button" variant="ghost" size="icon-sm" />}
 			>
 				<HugeiconsIcon icon={Cancel01Icon} />
@@ -156,13 +154,13 @@ function RemoveAttachmentButton({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogCancel
+					<AlertDialogAction
 						variant="destructive"
-						disabled={isPending}
-						onClick={onRemove}
+						// onError already reports the failure.
+						action={() => onRemove().catch(() => {})}
 					>
 						Remove file
-					</AlertDialogCancel>
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
@@ -219,7 +217,7 @@ function AttachmentList({
 	canDelete: (attachment: Attachment) => boolean;
 	onDeleted: () => void;
 }) {
-	const { mutate: remove, isPending } = useMutation({
+	const { mutateAsync: remove } = useMutation({
 		mutationFn: deleteAttachment,
 		onSuccess: onDeleted,
 		onError: (error) => toastError(error),
@@ -257,7 +255,6 @@ function AttachmentList({
 						{canDelete(attachment) && (
 							<RemoveAttachmentButton
 								name={attachment.name}
-								isPending={isPending}
 								onRemove={() => remove({ id: attachment.id })}
 							/>
 						)}

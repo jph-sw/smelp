@@ -18,7 +18,7 @@ export function SessionsCard() {
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: sessionsQueryOptions.queryKey });
 
-	const { mutate: revoke, isPending: isRevoking } = useMutation({
+	const { mutateAsync: revoke } = useMutation({
 		mutationFn: revokeSession,
 		onSuccess: () =>
 			toast({ type: "success", description: "That browser is signed out." }),
@@ -26,7 +26,7 @@ export function SessionsCard() {
 		onSettled: refresh,
 	});
 
-	const { mutate: revokeOthers, isPending: isRevokingOthers } = useMutation({
+	const { mutateAsync: revokeOthers } = useMutation({
 		mutationFn: revokeOtherSessions,
 		onSuccess: ({ revoked }) =>
 			toast({
@@ -81,7 +81,6 @@ export function SessionsCard() {
 											title={`Sign out ${name}?`}
 											description="Whoever uses that browser has to sign in again."
 											confirmLabel="Sign out"
-											disabled={isRevoking}
 											onConfirm={() => revoke({ id: session.id })}
 										/>
 									</div>
@@ -98,7 +97,6 @@ export function SessionsCard() {
 					title="Sign out all other browsers?"
 					description="Every browser but this one has to sign in again. API tokens keep working."
 					confirmLabel="Sign out all others"
-					disabled={isRevokingOthers}
 					onConfirm={() => revokeOthers()}
 				/>
 			)}

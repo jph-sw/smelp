@@ -46,7 +46,6 @@ function LastCopy({ offsite }: { offsite: OffsiteStatus }) {
 export function OffsiteBackups({ offsite }: { offsite: OffsiteStatus }) {
 	const queryClient = useQueryClient();
 	const [testing, setTesting] = useState(false);
-	const [removing, setRemoving] = useState(false);
 
 	const show = (data: Awaited<ReturnType<typeof updateOffsiteBackups>>) => {
 		queryClient.setQueryData(instanceBackupsQueryOptions.queryKey, data);
@@ -81,13 +80,10 @@ export function OffsiteBackups({ offsite }: { offsite: OffsiteStatus }) {
 	};
 
 	const remove = async () => {
-		setRemoving(true);
 		try {
 			show(await updateOffsiteBackups(null));
 		} catch (e) {
 			toastError(e);
-		} finally {
-			setRemoving(false);
 		}
 	};
 
@@ -188,8 +184,7 @@ export function OffsiteBackups({ offsite }: { offsite: OffsiteStatus }) {
 								description="New backups stay on this server only. Copies already in the bucket are kept."
 								confirmLabel="Stop copying"
 								buttonLabel="Remove"
-								disabled={removing}
-								onConfirm={() => remove()}
+								onConfirm={remove}
 							/>
 						)}
 						{testButton}

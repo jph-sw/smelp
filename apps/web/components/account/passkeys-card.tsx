@@ -47,7 +47,7 @@ export function PasskeysCard() {
 		},
 	});
 
-	const { mutate: remove, isPending: isRemoving } = useMutation({
+	const { mutateAsync: remove } = useMutation({
 		mutationFn: removePasskey,
 		onSuccess: () =>
 			toast({ type: "success", description: "Passkey deleted." }),
@@ -111,7 +111,6 @@ export function PasskeysCard() {
 									title={`Delete ${passkey.name}?`}
 									description="It won't sign you in any more. Remove it from the device or password manager too."
 									confirmLabel="Delete passkey"
-									disabled={isRemoving}
 									onConfirm={() => remove({ id: passkey.id })}
 								/>
 							</div>

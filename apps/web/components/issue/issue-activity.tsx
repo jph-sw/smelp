@@ -204,7 +204,7 @@ export function IssueActivity({
 		onError: (e) => toastError(e),
 	});
 
-	const { mutate: removeComment, isPending: isRemoving } = useMutation({
+	const { mutateAsync: removeComment } = useMutation({
 		mutationFn: deleteComment,
 		onSuccess: refreshComments,
 		onError: (e) => toastError(e),
@@ -410,7 +410,6 @@ export function IssueActivity({
 							onToggleReaction={(emoji, reacted) =>
 								react({ commentId: entry.id, emoji, reacted })
 							}
-							isRemoving={isRemoving}
 							onDelete={() => removeComment({ id: entry.id })}
 							onEdited={refreshComments}
 							isTarget={entry.id === targetCommentId}

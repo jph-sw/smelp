@@ -1,5 +1,6 @@
-// Feature: confirm dialogs (SMELP-25). Each confirm dialog stays open, with its
-// button busy, while its request is held, and closes once the request finishes.
+// Feature: confirm dialogs (SMELP-25, SMELP-99). Each confirm dialog stays
+// open, with its button busy, while its request is held, and closes once the
+// request finishes.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -105,7 +106,7 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 		},
 		confirm: "Delete work item",
 		after: async () => {
-			await toast(`Deleted ${seed.projectId}-1.`).waitFor();
+			await toast(`Moved ${seed.projectId}-1 to the trash.`).waitFor();
 		},
 	});
 
@@ -163,6 +164,92 @@ export default async ({ page, seed, step, shot, aria, expect, evidenceDir }) => 
 			await toast("Workspace deleted.").waitFor();
 		},
 	});
+
+	step("Setup: a work item with a comment, a link and a file, a spare state and an API token");
+	const [backlog] = await rpc(page, "states/find", { projectId: seed.projectId });
+	const host = await rpc(page, "issue/create", { title: "Confirm host", description: "", state: backlog.id, type: "task", workspaceId: ws, projectId: seed.projectId });
+	await rpc(page, "comments/create", { issueId: host.id, body: "Doomed comment" });
+	await rpc(page, "links/create", { issueId: host.id, url: "https://example.com/doomed", title: "Doomed link" });
+	const upload = await page.request.post(`/api/attachments?issueId=${encodeURIComponent(host.id)}`, {
+		headers: { "X-Smelp-Upload": "1" },
+		multipart: { file: { name: "doomed.txt", mimeType: "text/plain", buffer: Buffer.from("doomed") } },
+	});
+	if (!upload.ok()) throw new Error(`upload ${upload.status()} ${await upload.text()}`);
+	await rpc(page, "state/create", { projectId: seed.projectId, name: "Doomed state", color: "#888888", group: "unstarted" });
+	await rpc(page, "apiTokens/create", { name: "Doomed token", expiresInDays: null });
+
+	await holdsUntilDone({
+		name: "delete-comment",
+		procedure: "comments/delete",
+		open: async () => {
+			await page.goto(`/${ws}/browse/${host.id}`);
+			await page.getByRole("button", { name: "Delete comment" }).click();
+		},
+		confirm: "Delete comment",
+		after: async () => {
+			await page.getByText("Doomed comment").waitFor({ state: "detached" });
+		},
+	});
+
+	await holdsUntilDone({
+		name: "remove-link",
+		procedure: "links/delete",
+		open: async () => {
+			await page.getByRole("button", { name: "Remove link" }).click();
+		},
+		confirm: "Remove link",
+		after: async () => {
+			await page.getByRole("link", { name: "Doomed link" }).waitFor({ state: "detached" });
+		},
+	});
+
+	await holdsUntilDone({
+		name: "remove-attachment",
+		procedure: "attachments/delete",
+		open: async () => {
+			await page.getByRole("button", { name: "Remove doomed.txt" }).click();
+		},
+		confirm: "Remove file",
+		after: async () => {
+			await page.getByRole("button", { name: "Remove doomed.txt" }).waitFor({ state: "detached" });
+		},
+	});
+
+	await holdsUntilDone({
+		name: "delete-state",
+		procedure: "state/delete",
+		open: async () => {
+			await page.goto(`/${ws}/settings/projects/${seed.projectId}/states`);
+			await page.getByRole("button", { name: "Delete Doomed state" }).click();
+		},
+		confirm: "Delete state",
+		after: async () => {
+			await page.getByRole("button", { name: "Delete Doomed state" }).waitFor({ state: "detached" });
+		},
+	});
+
+	await holdsUntilDone({
+		name: "revoke-token",
+		procedure: "apiTokens/revoke",
+		open: async () => {
+			await page.goto("/account");
+			await page.getByRole("button", { name: "Revoke Doomed token" }).click();
+		},
+		confirm: "Revoke token",
+		after: async () => {
+			await toast("Token revoked.").waitFor();
+		},
+	});
+
+	step("Read back the deleted comment, link, file, state and token");
+	const comments = await rpc(page, "comments/find", { issueId: host.id }).catch(() => null);
+	if (comments) expect(!JSON.stringify(comments).includes("Doomed comment"), "the comment is gone from the API");
+	const links = await rpc(page, "links/find", { issueId: host.id });
+	expect(!JSON.stringify(links).includes("Doomed link"), "the link is gone from the API");
+	const states = await rpc(page, "states/find", { projectId: seed.projectId });
+	expect(!states.some((s) => s.name === "Doomed state"), "the state is gone from the API");
+	const tokens = await rpc(page, "apiTokens/find", {});
+	expect(!JSON.stringify(tokens).includes("Doomed token"), "the token is gone from the API");
 
 	step("Read back the deleted workspace");
 	const workspaces = await rpc(page, "workspaces/find", {});

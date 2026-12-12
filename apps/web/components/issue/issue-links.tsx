@@ -20,6 +20,7 @@ import {
 import { toastError } from "#/lib/errors";
 import {
 	AlertDialog,
+	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -88,18 +89,11 @@ function LinkForm({
 	);
 }
 
-function RemoveLinkButton({
-	isPending,
-	onRemove,
-}: {
-	isPending: boolean;
-	onRemove: () => void;
-}) {
+function RemoveLinkButton({ onRemove }: { onRemove: () => Promise<unknown> }) {
 	return (
-		<AlertDialog>
+		<AlertDialog pendingAnnouncement="Removing link">
 			<AlertDialogTrigger
 				aria-label="Remove link"
-				disabled={isPending}
 				render={<Button variant="ghost" size="icon-sm" />}
 			>
 				<HugeiconsIcon icon={Delete02Icon} />
@@ -113,13 +107,13 @@ function RemoveLinkButton({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogCancel
+					<AlertDialogAction
 						variant="destructive"
-						disabled={isPending}
-						onClick={onRemove}
+						// onError already reports the failure.
+						action={() => onRemove().catch(() => {})}
 					>
 						Remove link
-					</AlertDialogCancel>
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
@@ -163,11 +157,7 @@ export function IssueLinks({
 		},
 		onError: (e) => toastError(e, "Couldn't save the link."),
 	});
-	const {
-		mutate: remove,
-		variables: removing,
-		isPending: isRemoving,
-	} = useMutation({
+	const { mutateAsync: remove } = useMutation({
 		mutationFn: deleteLink,
 		onSuccess: refresh,
 		onError: (e) => toastError(e, "Couldn't remove the link."),
@@ -234,10 +224,7 @@ export function IssueLinks({
 									>
 										<HugeiconsIcon icon={PencilEdit01Icon} />
 									</Button>
-									<RemoveLinkButton
-										isPending={isRemoving && removing?.id === link.id}
-										onRemove={() => remove({ id: link.id })}
-									/>
+									<RemoveLinkButton onRemove={() => remove({ id: link.id })} />
 								</>
 							)}
 						</li>

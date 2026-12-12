@@ -71,7 +71,7 @@ export function ApiTokensCard() {
 		},
 	});
 
-	const { mutate: revoke, isPending: isRevoking } = useMutation({
+	const { mutateAsync: revoke } = useMutation({
 		mutationFn: revokeApiToken,
 		onSuccess: (_, { id }) => {
 			setNewToken((shown) => (shown?.id === id ? null : shown));
@@ -166,7 +166,6 @@ export function ApiTokensCard() {
 									title={`Revoke ${token.name}?`}
 									description="Anything still using this token stops working right away. This can't be undone."
 									confirmLabel="Revoke token"
-									disabled={isRevoking}
 									onConfirm={() => revoke({ id: token.id })}
 								/>
 							</div>

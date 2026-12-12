@@ -419,8 +419,7 @@ function RuleCard({
 						title={`Delete “${rule.name}”?`}
 						description="It stops running, and its run log goes with it. What it already changed stays."
 						confirmLabel="Delete"
-						disabled={remove.isPending}
-						onConfirm={() => remove.mutate({ id: rule.id })}
+						onConfirm={() => remove.mutateAsync({ id: rule.id })}
 					/>
 				)}
 			</div>
