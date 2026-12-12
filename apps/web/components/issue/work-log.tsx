@@ -152,7 +152,9 @@ function WorkLogForm({
 				<FieldDescription>
 					Like 1h 30m, 1.5h or 45m. A day is 8h.
 				</FieldDescription>
-				<FieldError>Enter a duration, like 1h 30m.</FieldError>
+				{submitted && minutes === null && (
+					<FieldError>Enter a duration, like 1h 30m.</FieldError>
+				)}
 			</Field>
 			<Field invalid={submitted && !day}>
 				<FieldLabel>Day</FieldLabel>
@@ -161,7 +163,9 @@ function WorkLogForm({
 					value={day}
 					onValueChange={(value) => setDay(value)}
 				/>
-				<FieldError>Pick the day the work was done.</FieldError>
+				{submitted && !day && (
+					<FieldError>Pick the day the work was done.</FieldError>
+				)}
 			</Field>
 			<Field>
 				<FieldLabel>Note</FieldLabel>
