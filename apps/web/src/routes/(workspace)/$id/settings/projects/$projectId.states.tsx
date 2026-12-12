@@ -21,6 +21,7 @@ import { StateMovableBySetting } from "#/components/settings/state-movable-by";
 import { StateTransitionsSettings } from "#/components/settings/state-transitions";
 import {
 	AlertDialog,
+	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -143,7 +144,7 @@ function DeleteStateButton({
 }: {
 	state: tables["state"];
 	others: tables["state"][];
-	onDelete: (moveToStateId: string) => void;
+	onDelete: (moveToStateId: string) => Promise<unknown>;
 }) {
 	const [chosen, setChosen] = useState("");
 	// The list can change while this row stays mounted, so fall back to the
@@ -171,7 +172,7 @@ function DeleteStateButton({
 	}
 
 	return (
-		<AlertDialog>
+		<AlertDialog pendingAnnouncement="Deleting state">
 			<AlertDialogTrigger
 				aria-label={`Delete ${state.name}`}
 				render={<Button variant="ghost" size="icon" />}
@@ -203,12 +204,13 @@ function DeleteStateButton({
 				</Select>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogCancel
+					<AlertDialogAction
 						variant="destructive"
-						onClick={() => onDelete(target)}
+						// onError already reports the failure.
+						action={() => onDelete(target).catch(() => {})}
 					>
 						Delete state
-					</AlertDialogCancel>
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
@@ -370,7 +372,7 @@ function RouteComponent() {
 							state={state}
 							others={states.filter((other) => other.id !== state.id)}
 							onDelete={(moveToStateId) =>
-								remove.mutate({ id: state.id, moveToStateId })
+								remove.mutateAsync({ id: state.id, moveToStateId })
 							}
 						/>
 					</li>

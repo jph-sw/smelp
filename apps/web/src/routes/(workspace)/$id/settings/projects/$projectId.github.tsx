@@ -243,9 +243,8 @@ function GithubConnections({
 								title={`Make a new secret for ${connection.repo}?`}
 								description={`${FORGES[connection.provider].name}'s deliveries are refused until you paste the new secret into the webhook.`}
 								confirmLabel="Regenerate secret"
-								disabled={regenerate.isPending}
 								onConfirm={() =>
-									regenerate.mutate({ connectionId: connection.id })
+									regenerate.mutateAsync({ connectionId: connection.id })
 								}
 							/>
 							<ConfirmButton
@@ -253,9 +252,8 @@ function GithubConnections({
 								title={`Disconnect ${connection.repo}?`}
 								description="New branches, commits and pull requests from it stop showing on work items. What is already linked stays."
 								confirmLabel="Disconnect"
-								disabled={disconnect.isPending}
 								onConfirm={() =>
-									disconnect.mutate({ connectionId: connection.id })
+									disconnect.mutateAsync({ connectionId: connection.id })
 								}
 							/>
 						</div>

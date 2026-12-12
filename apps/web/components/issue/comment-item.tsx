@@ -19,6 +19,7 @@ import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { RichTextView } from "../rich-text/rich-text-view";
 import {
 	AlertDialog,
+	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -90,13 +91,11 @@ function ReplyQuote({
 
 function DeleteCommentButton({
 	onDelete,
-	isPending,
 }: {
-	onDelete: () => void;
-	isPending: boolean;
+	onDelete: () => Promise<unknown>;
 }) {
 	return (
-		<AlertDialog>
+		<AlertDialog pendingAnnouncement="Deleting comment">
 			<AlertDialogTrigger
 				aria-label="Delete comment"
 				render={<Button variant="ghost" size="icon-sm" />}
@@ -112,13 +111,13 @@ function DeleteCommentButton({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogCancel
+					<AlertDialogAction
 						variant="destructive"
-						disabled={isPending}
-						onClick={onDelete}
+						// onError already reports the failure.
+						action={() => onDelete().catch(() => {})}
 					>
 						Delete comment
-					</AlertDialogCancel>
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
@@ -138,7 +137,6 @@ export function CommentItem({
 	canReact,
 	repliedTo,
 	onReply,
-	isRemoving,
 	onDelete,
 	onEdited,
 	onToggleReaction,
@@ -165,8 +163,7 @@ export function CommentItem({
 	/** Missing when the viewer can't comment. */
 	onReply: (() => void) | undefined;
 	onToggleReaction: (emoji: ReactionEmoji, reacted: boolean) => void;
-	isRemoving: boolean;
-	onDelete: () => void;
+	onDelete: () => Promise<unknown>;
 	onEdited: () => Promise<void>;
 	isTarget: boolean;
 	/** Changes with each arrival, so the highlight plays again. */
@@ -271,7 +268,7 @@ export function CommentItem({
 							</Button>
 						)}
 						{canDelete && !editing && (
-							<DeleteCommentButton isPending={isRemoving} onDelete={onDelete} />
+							<DeleteCommentButton onDelete={onDelete} />
 						)}
 					</div>
 				</div>

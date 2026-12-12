@@ -244,12 +244,12 @@ function RouteComponent() {
 		onError: (e) => toastError(e),
 		onSettled: refresh,
 	});
-	const { mutate: remove, isPending: isRemoving } = useMutation({
+	const { mutateAsync: remove } = useMutation({
 		mutationFn: removeWorkspaceMember,
 		onError: (e) => toastError(e),
 		onSettled: refresh,
 	});
-	const { mutate: leave, isPending: isLeaving } = useMutation({
+	const { mutateAsync: leave } = useMutation({
 		mutationFn: leaveWorkspace,
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
@@ -306,7 +306,6 @@ function RouteComponent() {
 											title={`Remove ${member.displayName}?`}
 											description="They lose access to this workspace and all of its projects, and their work items become unassigned. You can invite them again later."
 											confirmLabel="Remove member"
-											disabled={isRemoving}
 											onConfirm={() =>
 												remove({ workspaceId, memberId: member.id })
 											}
@@ -330,7 +329,6 @@ function RouteComponent() {
 						title="Leave this workspace?"
 						description="You lose access to this workspace and all of its projects, and your work items become unassigned. You'd need a new invite to come back."
 						confirmLabel="Leave workspace"
-						disabled={isLeaving}
 						onConfirm={() => leave({ workspaceId })}
 					/>
 				</div>

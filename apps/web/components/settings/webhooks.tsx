@@ -472,8 +472,7 @@ function WebhookCard({
 						title="Make a new secret for this webhook?"
 						description="Deliveries are signed with the new secret from now on, so the receiver needs it to check them."
 						confirmLabel="Regenerate secret"
-						disabled={regenerate.isPending}
-						onConfirm={() => regenerate.mutate({ webhookId: webhook.id })}
+						onConfirm={() => regenerate.mutateAsync({ webhookId: webhook.id })}
 					/>
 				)}
 				<ConfirmButton
@@ -481,8 +480,7 @@ function WebhookCard({
 					title="Delete this webhook?"
 					description="Nothing more is sent to it, and its delivery log goes with it."
 					confirmLabel="Delete"
-					disabled={remove.isPending}
-					onConfirm={() => remove.mutate({ webhookId: webhook.id })}
+					onConfirm={() => remove.mutateAsync({ webhookId: webhook.id })}
 				/>
 			</div>
 			{showLog && (

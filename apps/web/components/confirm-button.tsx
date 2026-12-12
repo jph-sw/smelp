@@ -1,5 +1,6 @@
 import {
 	AlertDialog,
+	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -16,6 +17,7 @@ export function ConfirmButton({
 	description,
 	confirmLabel,
 	buttonLabel,
+	pendingAnnouncement,
 	disabled,
 	onConfirm,
 }: {
@@ -24,11 +26,18 @@ export function ConfirmButton({
 	description: string;
 	confirmLabel: string;
 	buttonLabel: string;
+	/** What screen readers hear while a slow confirm runs, like "Deleting token". */
+	pendingAnnouncement?: string;
 	disabled?: boolean;
-	onConfirm: () => void;
+	/**
+	 * Return the work's Promise to keep the dialog open and busy until it
+	 * settles. A rejection still closes it, so report the failure yourself, the
+	 * way a mutation's onError does.
+	 */
+	onConfirm: () => unknown;
 }) {
 	return (
-		<AlertDialog>
+		<AlertDialog pendingAnnouncement={pendingAnnouncement}>
 			<AlertDialogTrigger
 				aria-label={label}
 				render={<Button variant="ghost" size="sm" className="shrink-0" />}
@@ -44,13 +53,13 @@ export function ConfirmButton({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogCancel
+					<AlertDialogAction
 						variant="destructive"
 						disabled={disabled}
-						onClick={onConfirm}
+						action={() => Promise.resolve(onConfirm()).catch(() => {})}
 					>
 						{confirmLabel}
-					</AlertDialogCancel>
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>

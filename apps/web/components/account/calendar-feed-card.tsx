@@ -25,14 +25,18 @@ export function CalendarFeedCard() {
 			queryKey: calendarFeedQueryOptions.queryKey,
 		});
 
-	const { mutate: create, isPending: isCreating } = useMutation({
+	const {
+		mutate: create,
+		mutateAsync: createAsync,
+		isPending: isCreating,
+	} = useMutation({
 		mutationFn: createCalendarFeed,
 		onSuccess: (created) => setNewUrl(created.url),
 		onError: (e) => toastError(e),
 		onSettled: refresh,
 	});
 
-	const { mutate: remove, isPending: isRemoving } = useMutation({
+	const { mutateAsync: remove } = useMutation({
 		mutationFn: removeCalendarFeed,
 		onSuccess: () => {
 			setNewUrl(null);
@@ -68,15 +72,13 @@ export function CalendarFeedCard() {
 								title="Regenerate the calendar address?"
 								description="Calendar apps using the current address stop getting updates right away. You'll get a new address to add instead."
 								confirmLabel="Regenerate address"
-								disabled={isCreating}
-								onConfirm={() => create()}
+								onConfirm={() => createAsync()}
 							/>
 							<ConfirmButton
 								buttonLabel="Turn off"
 								title="Turn off the calendar feed?"
 								description="Calendar apps using the address stop getting updates right away."
 								confirmLabel="Turn off"
-								disabled={isRemoving}
 								onConfirm={() => remove()}
 							/>
 						</div>
