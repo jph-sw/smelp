@@ -252,6 +252,12 @@ describe("a check before a write still holds when another process changes the da
 		const ids = (await owner.client.states.find({ projectId })).map(
 			(found) => found.id,
 		);
+		// After the end, since a state deleted by another test leaves a gap.
+		const { next } = (
+			(await sql`SELECT MAX(position) + 1 AS next FROM state WHERE projectId = ${projectId}`) as {
+				next: number;
+			}[]
+		)[0] as { next: number };
 		const { error } = await whileAnotherProcessWrites(
 			[
 				[
@@ -259,7 +265,7 @@ describe("a check before a write still holds when another process changes the da
 					VALUES (?, 'added', 'Added meanwhile', '#000000', 'started', ?, 0, ?)`,
 					crypto.randomUUID(),
 					projectId,
-					ids.length,
+					next,
 				],
 			],
 			() =>

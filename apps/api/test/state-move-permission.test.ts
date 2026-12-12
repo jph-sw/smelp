@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createRouterClient } from "@orpc/server";
 
 // Imported dynamically so setup.ts points the database at a temp file first.
@@ -87,6 +87,14 @@ beforeAll(async () => {
 	}
 });
 
+// Each test starts with every state of the project open to everyone, so none
+// depends on what an earlier one restricted.
+beforeEach(async () => {
+	for (const id of Object.values(state)) {
+		await admin.client.state.setMovableBy({ id, movableBy: "everyone" });
+	}
+});
+
 describe("who can move items into a state", () => {
 	test("by default every member who can write may move an item anywhere", async () => {
 		const states = await alice.client.states.find({ projectId: PROJECT });
@@ -143,6 +151,10 @@ describe("who can move items into a state", () => {
 			workspaceId: WORKSPACE,
 			projectId: PROJECT,
 		};
+		await admin.client.state.setMovableBy({
+			id: state.Done as string,
+			movableBy: "admins",
+		});
 		await refused(
 			alice.client.issue.create({ ...base, state: state.Done as string }),
 			"Only project admins can move work items to Done.",
@@ -157,10 +169,6 @@ describe("who can move items into a state", () => {
 			state: state.Backlog as string,
 		});
 		expect(created.state).toBe(state.Backlog as string);
-		await admin.client.state.setMovableBy({
-			id: state.Backlog as string,
-			movableBy: "everyone",
-		});
 	});
 
 	test("assignee: only the item's assignee may start it", async () => {
@@ -251,10 +259,6 @@ describe("moving an item to another project", () => {
 		await admin.client.state.setMovableBy({
 			id: targetState.Done as string,
 			movableBy: "admins",
-		});
-		await admin.client.state.setMovableBy({
-			id: state.Done as string,
-			movableBy: "everyone",
 		});
 	});
 

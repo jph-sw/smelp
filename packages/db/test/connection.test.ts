@@ -136,14 +136,35 @@ describe("closing connections", () => {
 		}
 	});
 
+	// DB.close() closes every connection in the process, so it runs in a child
+	// process. Here it would also close the connection other test files share.
 	test("DB.close() closes open connections cleanly", async () => {
-		const { sql, file } = freshConnection();
-		await sql`CREATE TABLE note (value TEXT)`;
-		await sql`INSERT INTO note VALUES ('saved')`;
-		expect(existsSync(`${file}-wal`)).toBe(true);
-
-		await DB.close();
-		expect(existsSync(`${file}-wal`)).toBe(false);
-		expect(existsSync(`${file}-shm`)).toBe(false);
+		const file = path.join(directory, `db-${opened++}.sqlite`);
+		const script = `
+			import { existsSync } from "node:fs";
+			import { DB } from ${JSON.stringify(path.join(import.meta.dir, "../src/index"))};
+			const sql = new DB().sqlite;
+			await sql\`CREATE TABLE note (value TEXT)\`;
+			await sql\`INSERT INTO note VALUES ('saved')\`;
+			const before = existsSync(process.env.DATABASE_PATH + "-wal");
+			await DB.close();
+			console.log(JSON.stringify({
+				before,
+				wal: existsSync(process.env.DATABASE_PATH + "-wal"),
+				shm: existsSync(process.env.DATABASE_PATH + "-shm"),
+			}));
+		`;
+		const child = Bun.spawn([process.execPath, "-e", script], {
+			env: { ...process.env, DATABASE_PATH: file },
+			stdout: "pipe",
+			stderr: "inherit",
+		});
+		const output = await new Response(child.stdout).text();
+		expect(await child.exited).toBe(0);
+		expect(JSON.parse(output.trim().split("\n").at(-1) ?? "")).toEqual({
+			before: true,
+			wal: false,
+			shm: false,
+		});
 	});
 });
