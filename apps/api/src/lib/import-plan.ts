@@ -1247,6 +1247,7 @@ export function buildPlan<I extends ImportIssue>(
 				boardOpensOnCurrentCycle: 0,
 				intake: 0,
 				anonymousIntake: 0,
+				timeTracking: 0,
 			},
 			counter: {
 				projectId: p.id,

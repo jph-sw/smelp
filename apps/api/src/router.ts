@@ -313,6 +313,12 @@ import {
 	updateWebhook,
 } from "./routes/webhook";
 import {
+	createWorkLog,
+	deleteWorkLog,
+	findWorkLogs,
+	updateWorkLog,
+} from "./routes/work-log";
+import {
 	createWorkspace,
 	deleteWorkspace,
 	findWorkspace,
@@ -512,6 +518,12 @@ export const router = {
 		create: createLink,
 		update: updateLink,
 		delete: deleteLink,
+	},
+	workLogs: {
+		find: findWorkLogs,
+		create: createWorkLog,
+		update: updateWorkLog,
+		delete: deleteWorkLog,
 	},
 	githubRepo: {
 		list: listGithubRepos,

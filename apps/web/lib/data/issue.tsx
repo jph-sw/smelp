@@ -268,6 +268,29 @@ export const updateLink = (input: {
 
 export const deleteLink = ({ id }: { id: string }) => orpc.links.delete({ id });
 
+export const workLogsQueryOptions = ({ issueId }: { issueId: string }) =>
+	queryOptions({
+		queryKey: ["work-logs", issueId],
+		queryFn: () => orpc.workLogs.find({ issueId }),
+	});
+
+export const createWorkLog = (input: {
+	issueId: string;
+	minutes: number;
+	day: string;
+	note?: string;
+}) => orpc.workLogs.create(input);
+
+export const updateWorkLog = (input: {
+	id: string;
+	minutes?: number;
+	day?: string;
+	note?: string;
+}) => orpc.workLogs.update(input);
+
+export const deleteWorkLog = ({ id }: { id: string }) =>
+	orpc.workLogs.delete({ id });
+
 export const createComment = (input: {
 	issueId: string;
 	body: string;

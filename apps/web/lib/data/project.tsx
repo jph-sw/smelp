@@ -38,6 +38,7 @@ export const updateProject = (input: {
 	boardOpensOnCurrentCycle?: boolean;
 	intake?: boolean;
 	anonymousIntake?: boolean;
+	timeTracking?: boolean;
 	leadUserId?: string | null;
 	defaultAssigneeUserId?: string | null;
 }) => orpc.project.update(input);

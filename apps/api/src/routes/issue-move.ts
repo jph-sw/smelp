@@ -150,6 +150,7 @@ export const moveIssue = base
 			// Moving the comments rewrites both items' search rows through their triggers.
 			await tx`UPDATE comment SET issueId = ${newId} WHERE issueId = ${old.id}`;
 			await tx`UPDATE issue_link SET issueId = ${newId} WHERE issueId = ${old.id}`;
+			await tx`UPDATE work_log SET issueId = ${newId} WHERE issueId = ${old.id}`;
 			await tx`UPDATE attachment SET issueId = ${newId} WHERE issueId = ${old.id}`;
 			await tx`UPDATE issue_github_ref SET issueId = ${newId} WHERE issueId = ${old.id}`;
 			await tx`UPDATE intake_report SET issueId = ${newId} WHERE issueId = ${old.id}`;

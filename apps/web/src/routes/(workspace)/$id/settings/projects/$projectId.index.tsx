@@ -339,6 +339,46 @@ function IntakeCard({
 	);
 }
 
+function TimeTrackingCard({
+	project,
+	disabled,
+}: {
+	project: tables["project"];
+	disabled: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const { mutate, isPending } = useMutation({
+		mutationFn: (timeTracking: boolean) =>
+			updateProject({ projectId: project.id, timeTracking }),
+		onSuccess: () =>
+			queryClient.invalidateQueries({ queryKey: ["project", project.id] }),
+		onError: (error) => toastError(error),
+	});
+
+	return (
+		<Card>
+			<CardContent>
+				<Field className="w-full flex-row items-center justify-between gap-4">
+					<div>
+						<h3 className="text-sm font-semibold">
+							<FieldLabel>Time tracking</FieldLabel>
+						</h3>
+						<p className="text-card-foreground/70">
+							Members log time spent on work items, and each item shows its
+							total. Turning it off hides logged time without deleting it.
+						</p>
+					</div>
+					<Switch
+						checked={project.timeTracking === 1}
+						disabled={disabled || isPending}
+						onCheckedChange={(on) => mutate(on)}
+					/>
+				</Field>
+			</CardContent>
+		</Card>
+	);
+}
+
 function BoardBackgroundCard({
 	project,
 	disabled,
@@ -522,6 +562,7 @@ function RouteComponent() {
 				disabled={isArchived || !canManage}
 			/>
 			<IntakeCard project={project} disabled={isArchived} />
+			<TimeTrackingCard project={project} disabled={isArchived} />
 			<BoardBackgroundCard project={project} disabled={isArchived} />
 			<Card>
 				<CardContent>
