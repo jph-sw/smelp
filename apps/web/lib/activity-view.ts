@@ -4,6 +4,7 @@ export const ACTIVITY_FILTERS = {
 	all: "All activity",
 	comments: "Comments",
 	history: "History",
+	worklog: "Work log",
 } as const;
 
 export const ACTIVITY_SORTS = {
@@ -42,6 +43,7 @@ const KIND_FOR_FILTER = {
 	all: null,
 	comments: "comment",
 	history: "activity",
+	worklog: "worklog",
 } as const satisfies Record<ActivityFilter, string | null>;
 
 export function arrangeTimeline<T extends { kind: string; createdAt: number }>(

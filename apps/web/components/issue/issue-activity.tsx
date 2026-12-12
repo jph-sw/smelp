@@ -25,6 +25,7 @@ import {
 	deleteComment,
 	issueActivityQueryOptions,
 	setReaction,
+	workLogsQueryOptions,
 } from "#/lib/data/issue";
 import { toastError } from "#/lib/errors";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
@@ -37,11 +38,13 @@ import {
 	Timestamp,
 } from "./comment-item";
 import { describeActivity } from "./describe-activity";
+import { WorkLogItem } from "./work-log";
 
 const EMPTY_MESSAGES = {
 	all: "No comments yet.",
 	comments: "No comments yet.",
 	history: "No changes yet.",
+	worklog: "No time logged yet.",
 } as const;
 
 // Rich text and attachments can still move the comment after the first paint.
@@ -114,6 +117,7 @@ export function IssueActivity({
 	readOnly = false,
 	join,
 	targetCommentId,
+	timeTracking = false,
 }: {
 	issueId: string;
 	userId: string | undefined;
@@ -128,6 +132,8 @@ export function IssueActivity({
 	join?: { onJoin: () => void; isJoining: boolean };
 	/** The comment a link pointed at, which stays in the URL. */
 	targetCommentId?: string;
+	/** The project tracks time, so logged time shows here and gets its own filter. */
+	timeTracking?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const commentsOptions = commentsQueryOptions({ issueId });
@@ -135,6 +141,10 @@ export function IssueActivity({
 	const { data: activity = [] } = useQuery(
 		issueActivityQueryOptions({ issueId }),
 	);
+	const { data: workLogs = [] } = useQuery({
+		...workLogsQueryOptions({ issueId }),
+		enabled: timeTracking,
+	});
 	const [draftStore] = useState(() => commentDraftStore(userId, issueId));
 	const [draft, setDraft] = useState(draftStore.read);
 	// A new editor after each post starts empty, with no undo history.
@@ -269,14 +279,26 @@ export function IssueActivity({
 		setComposer((n) => n + 1);
 	};
 
-	const filter = displayedActivityFilter(view.filter, {
+	// Work log is offered only while the project tracks time.
+	const filters = Object.fromEntries(
+		Object.entries(ACTIVITY_FILTERS).filter(
+			([key]) => timeTracking || key !== "worklog",
+		),
+	) as typeof ACTIVITY_FILTERS;
+	const shownFilter = displayedActivityFilter(view.filter, {
 		revealsComment: arrival !== null,
 		pickedSinceArrival: filterPickedAt === arrival,
 	});
+	const filter =
+		shownFilter === "worklog" && !timeTracking ? "all" : shownFilter;
 	const timeline = arrangeTimeline(
 		[
 			...comments.map((comment) => ({ kind: "comment" as const, ...comment })),
 			...activity.map((entry) => ({ kind: "activity" as const, ...entry })),
+			...(timeTracking ? workLogs : []).map((entry) => ({
+				kind: "worklog" as const,
+				...entry,
+			})),
 		],
 		{ filter, sort: view.sort },
 	);
@@ -353,7 +375,7 @@ export function IssueActivity({
 					<ViewSelect
 						label="Show"
 						value={filter}
-						options={ACTIVITY_FILTERS}
+						options={filters}
 						isOption={isActivityFilter}
 						onChange={(next) => {
 							setView({ filter: next });
@@ -377,7 +399,14 @@ export function IssueActivity({
 			)}
 			<ol className="space-y-3">
 				{timeline.map((entry) =>
-					entry.kind === "activity" ? (
+					entry.kind === "worklog" ? (
+						<WorkLogItem
+							key={entry.id}
+							issueId={issueId}
+							entry={entry}
+							canChange={canWrite && (entry.userId === userId || canManage)}
+						/>
+					) : entry.kind === "activity" ? (
 						<li
 							key={entry.id}
 							className="flex items-baseline justify-between gap-3 text-xs"

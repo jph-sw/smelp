@@ -90,6 +90,7 @@ const PROJECT_CHANGE_WORDS: Record<string, string> = {
 	boardOpensOnCurrentCycle: "board default cycle",
 	defaultAssignee: "default assignee",
 	anonymousIntake: "reports from visitors",
+	timeTracking: "time tracking",
 };
 
 function listWords(words: string[]) {

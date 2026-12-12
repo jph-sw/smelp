@@ -77,6 +77,7 @@ import {
 import { ReleaseSelect } from "./release-select";
 import { ResolutionProperty, useResolutionPrompt } from "./resolution";
 import { StateDot } from "./state-dot";
+import { TimeProperty } from "./work-log";
 
 const NO_MODULE = "none";
 const NO_CYCLE = "none";
@@ -317,6 +318,7 @@ export function IssueProperties({
 	labels,
 	releases,
 	customFields,
+	timeTracking = false,
 	onUpdate,
 }: {
 	issue: IssueDetail;
@@ -335,6 +337,8 @@ export function IssueProperties({
 	releases: Release[];
 	/** The project's custom fields, in their list order. */
 	customFields: CustomField[];
+	/** The project tracks time, so the item shows its logged time. */
+	timeTracking?: boolean;
 	onUpdate: (changes: {
 		type?: IssueType;
 		priority?: IssuePriority;
@@ -573,6 +577,9 @@ export function IssueProperties({
 					disabled={!canWrite}
 					onChange={(estimate) => onUpdate({ estimate })}
 				/>
+				{timeTracking && (
+					<TimeProperty issueId={issue.id} canWrite={canWrite} />
+				)}
 				{/* A project that doesn't use releases isn't shown empty pickers. */}
 				{(releases.length > 0 || issue.fixReleaseIds.length > 0) && (
 					<PropertyRow label="Fix release">

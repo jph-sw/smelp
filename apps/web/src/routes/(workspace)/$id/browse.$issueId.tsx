@@ -58,7 +58,7 @@ import {
 import { labelsQueryOptions } from "#/lib/data/label";
 import { modulesQueryOptions } from "#/lib/data/module";
 import { markIssueNotificationRead } from "#/lib/data/notifications";
-import { joinProject } from "#/lib/data/project";
+import { joinProject, projectQueryOptions } from "#/lib/data/project";
 import {
 	ensureProjectAccessData,
 	projectMembersQueryOptions,
@@ -238,6 +238,10 @@ function RouteComponent() {
 		canJoin,
 		isArchived,
 	} = useProjectAccess(issue.projectId);
+	const { data: project } = useSuspenseQuery(
+		projectQueryOptions({ projectId: issue.projectId }),
+	);
+	const timeTracking = project.timeTracking === 1;
 	const isPublic = useWorkspaceViewer().mode === "public";
 	// The properties sit beside the content from Tailwind's lg breakpoint, and
 	// between its sections below it.
@@ -364,6 +368,7 @@ function RouteComponent() {
 			labels={labels}
 			releases={releases}
 			customFields={customFields}
+			timeTracking={timeTracking}
 			onUpdate={(changes) => gate(issue, changes, update)}
 		/>
 	);
@@ -501,6 +506,7 @@ function RouteComponent() {
 							readOnly={!canComment}
 							join={canJoin ? { onJoin: () => join(), isJoining } : undefined}
 							targetCommentId={targetCommentId}
+							timeTracking={timeTracking}
 						/>
 					</div>
 					{wide && (
