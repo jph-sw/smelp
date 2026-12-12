@@ -106,6 +106,7 @@ import {
 } from "../types/tables/state";
 import type { state_transition } from "../types/tables/state_transition";
 import type { webhook, webhook_delivery } from "../types/tables/webhook";
+import type { work_log } from "../types/tables/work_log";
 import type { workspace } from "../types/tables/workspace";
 
 export function databasePath() {
@@ -334,6 +335,7 @@ export type tables = {
 	automation_due_fired: automation_due_fired;
 	comment_reaction: comment_reaction;
 	issue_link: issue_link;
+	work_log: work_log;
 	issue_github_ref: issue_github_ref;
 	project_github_repo: project_github_repo;
 	import_record: import_record;

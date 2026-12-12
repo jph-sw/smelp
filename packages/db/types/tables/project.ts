@@ -23,6 +23,8 @@ export type project = {
 	intake: number;
 	/** 1 when visitors who aren't signed in may send reports too, while intake is on; 0 otherwise. */
 	anonymousIntake: number;
+	/** 1 when members log time spent on the project's work items; 0 otherwise. */
+	timeTracking: number;
 };
 
 export type project_background = {

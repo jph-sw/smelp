@@ -112,6 +112,7 @@ export type ProjectChange =
 	| "boardOpensOnCurrentCycle"
 	| "intake"
 	| "anonymousIntake"
+	| "timeTracking"
 	| "lead"
 	| "defaultAssignee";
 export type ModuleChange = "name" | "description" | "lead" | "targetDate";

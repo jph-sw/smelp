@@ -81,6 +81,7 @@ export const createProject = base
 			boardOpensOnCurrentCycle: 0,
 			intake: 0,
 			anonymousIntake: 0,
+			timeTracking: 0,
 		};
 
 		const project_counter: tables["project_counter"] = {
@@ -195,6 +196,7 @@ export const updateProject = base
 			boardOpensOnCurrentCycle: v.optional(v.boolean()),
 			intake: v.optional(v.boolean()),
 			anonymousIntake: v.optional(v.boolean()),
+			timeTracking: v.optional(v.boolean()),
 			leadUserId: v.optional(v.nullable(NonEmpty)),
 			defaultAssigneeUserId: v.optional(v.nullable(NonEmpty)),
 		}),
@@ -225,6 +227,12 @@ export const updateProject = base
 					: input.anonymousIntake
 						? 1
 						: 0,
+			timeTracking:
+				input.timeTracking === undefined
+					? project.timeTracking
+					: input.timeTracking
+						? 1
+						: 0,
 		};
 		const lead =
 			input.leadUserId === undefined ? project.leadUserId : input.leadUserId;
@@ -253,6 +261,7 @@ export const updateProject = base
 				boardOpensOnCurrentCycle = ${next.boardOpensOnCurrentCycle},
 				intake = ${next.intake},
 				anonymousIntake = ${next.anonymousIntake},
+				timeTracking = ${next.timeTracking},
 				leadUserId = CASE WHEN ${setLead} = 1 THEN ${lead} ELSE leadUserId END,
 				defaultAssigneeUserId = CASE WHEN ${setDefaultAssignee} = 1
 					THEN ${defaultAssignee} ELSE defaultAssigneeUserId END,
