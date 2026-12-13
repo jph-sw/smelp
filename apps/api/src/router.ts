@@ -204,6 +204,7 @@ import {
 	purgeIssue,
 	restoreIssue,
 } from "./routes/issue-trash";
+import { findIssueTypes } from "./routes/issue-type";
 import {
 	findChildIssues,
 	findIssues,
@@ -678,6 +679,9 @@ export const router = {
 		update: updateResolution,
 		delete: deleteResolution,
 		reorder: reorderResolutions,
+	},
+	issueTypes: {
+		find: findIssueTypes,
 	},
 };
 

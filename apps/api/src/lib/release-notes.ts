@@ -1,4 +1,4 @@
-import { DB, type IssueType, type tables } from "@smelp/db";
+import { DB, type IssueTypeKind, type tables } from "@smelp/db";
 
 const sql = new DB().sqlite;
 
@@ -7,13 +7,14 @@ type NotesRelease = Pick<
 	"id" | "name" | "description" | "releaseDate" | "status"
 >;
 
-type NotesItem = Pick<tables["issue"], "id" | "title" | "type" | "workspaceId">;
-
-const SECTIONS: { heading: string; types: IssueType[] }[] = [
-	{ heading: "Stories", types: ["story"] },
-	{ heading: "Bugs", types: ["bug"] },
-	{ heading: "Tasks", types: ["task"] },
-];
+type NotesItem = Pick<
+	tables["issue"],
+	"id" | "title" | "type" | "workspaceId"
+> & {
+	/** Its type's kind and place in the project's list of types. */
+	kind: IssueTypeKind;
+	typePosition: number;
+};
 
 // Escapes what would turn a title into a link, emphasis or HTML in a list line,
 // the same as the Markdown export.
@@ -25,9 +26,12 @@ export async function completedFixItems(
 	releaseId: string,
 ): Promise<NotesItem[]> {
 	return (await sql`
-		SELECT issue.id, issue.title, issue.type, issue.workspaceId
+		SELECT issue.id, issue.title, issue.type, issue.workspaceId,
+			issue_type.kind, issue_type.position AS typePosition
 		FROM issue_release
 		JOIN issue ON issue.id = issue_release.issueId
+		JOIN issue_type
+			ON issue_type.projectId = issue.projectId AND issue_type.name = issue.type
 		JOIN state ON state.id = issue.state
 		WHERE issue_release.releaseId = ${releaseId}
 			AND issue_release.kind = 'fix'
@@ -41,7 +45,7 @@ export async function completedFixItems(
 /**
  * Release notes as Markdown: a heading with the release's name, its date (when
  * it was released, or when it is planned for), its description, then one
- * section per item type (stories, bugs, tasks, then every other type as Other),
+ * section per item type in the project's order, epics last as Other,
  * each line the item's key linked to it and its title.
  * Only completed items are named, and empty sections are left out.
  */
@@ -57,13 +61,20 @@ export function releaseNotesMarkdown(
 	}
 	if (release.description.trim()) lines.push(release.description.trim(), "");
 
-	const known = new Set(SECTIONS.flatMap((section) => section.types));
+	const byType = new Map<string, { position: number; items: NotesItem[] }>();
+	for (const item of items.filter((item) => item.kind !== "epic")) {
+		const section = byType.get(item.type) ?? {
+			position: item.typePosition,
+			items: [],
+		};
+		section.items.push(item);
+		byType.set(item.type, section);
+	}
 	const sections = [
-		...SECTIONS.map(({ heading, types }) => ({
-			heading,
-			items: items.filter((item) => types.includes(item.type)),
-		})),
-		{ heading: "Other", items: items.filter((item) => !known.has(item.type)) },
+		...[...byType]
+			.sort(([, a], [, b]) => a.position - b.position)
+			.map(([type, { items }]) => ({ heading: type, items })),
+		{ heading: "Other", items: items.filter((item) => item.kind === "epic") },
 	].filter((section) => section.items.length > 0);
 
 	if (sections.length === 0) {

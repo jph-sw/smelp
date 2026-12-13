@@ -111,7 +111,8 @@ function grouping(field: GroupField, n: number): Grouping {
 					key,
 					label: key ?? "",
 					color: null,
-					filter: `${field}:${key}`,
+					filter:
+						field === "type" ? quoted("type", key ?? "") : `${field}:${key}`,
 				}),
 			};
 		case "project":

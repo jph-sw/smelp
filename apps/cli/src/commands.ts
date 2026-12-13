@@ -33,7 +33,7 @@ Usage:
   smelp ls [PROJECT] [--all]    Your open items, or a project's (--all adds done and cancelled)
   smelp ls PROJECT --release <name>
                                 Only the project's items with that fix release
-  smelp new PROJECT <title> [--description <text>] [--type task|bug|story|epic]
+  smelp new PROJECT <title> [--description <text>] [--type <type, like Bug>]
             [--field Name=value]...
                                 --field sets a custom field; repeat it for more.
                                 A multi select takes names separated by commas.
@@ -44,9 +44,6 @@ Usage:
 
 A piped token is read from stdin without --token. Create API tokens on your
 account page in smelp. SMELP_URL and SMELP_TOKEN override the saved login.`;
-
-const ISSUE_TYPES = ["task", "bug", "story", "epic"] as const;
-type IssueType = (typeof ISSUE_TYPES)[number];
 
 type Page<Item, Cursor> = { items: Item[]; next: Cursor | null };
 
@@ -362,10 +359,6 @@ async function create(
 	if (!project || !title.trim()) {
 		throw new CliError('Usage: smelp new PROJECT "title of the item"');
 	}
-	const type = options.type?.toLowerCase();
-	if (type !== undefined && !ISSUE_TYPES.includes(type as IssueType)) {
-		throw new CliError(`--type must be one of ${ISSUE_TYPES.join(", ")}`);
-	}
 	const projectId = project.toUpperCase();
 	const [found, states] = await Promise.all([
 		api.project.find({ projectId }),
@@ -387,7 +380,8 @@ async function create(
 		title: title.trim(),
 		description: options.description ?? "",
 		state: initial.id,
-		type: type as IssueType | undefined,
+		// The API names the project's types when this isn't one of them.
+		type: options.type,
 		customFields,
 	});
 	deps.out(

@@ -1,4 +1,4 @@
-import type { IssuePriority, IssueType } from "@smelp/db";
+import type { DefaultIssueTypeName, IssuePriority } from "@smelp/db";
 import {
 	buildPlan,
 	clip,
@@ -18,16 +18,16 @@ export type JiraMapping = Mapping & {
 	jiraBaseUrl?: string;
 };
 
-const JIRA_TYPES = new Map<string, IssueType>([
-	["task", "task"],
-	["bug", "bug"],
-	["story", "story"],
-	["user story", "story"],
-	["epic", "epic"],
+const JIRA_TYPES = new Map<string, DefaultIssueTypeName>([
+	["task", "Task"],
+	["bug", "Bug"],
+	["story", "Story"],
+	["user story", "Story"],
+	["epic", "Epic"],
 ]);
 
-function typeOf(jiraType: string): IssueType {
-	return JIRA_TYPES.get(jiraType.trim().toLowerCase()) ?? "task";
+function typeOf(jiraType: string): DefaultIssueTypeName {
+	return JIRA_TYPES.get(jiraType.trim().toLowerCase()) ?? "Task";
 }
 
 const JIRA_PRIORITIES = new Map<string, IssuePriority>([
@@ -68,7 +68,10 @@ export const JIRA_PROFILE: SourceProfile<JiraIssue> = {
 			: issue.resolution,
 	footerLines: (issue) => {
 		const lines: string[] = [];
-		if (issue.type && issue.type.trim().toLowerCase() !== typeOf(issue.type)) {
+		if (
+			issue.type &&
+			issue.type.trim().toLowerCase() !== typeOf(issue.type).toLowerCase()
+		) {
 			lines.push(`Jira type: ${clip(issue.type, 100)}`);
 		}
 		if (

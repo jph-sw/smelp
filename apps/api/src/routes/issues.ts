@@ -671,7 +671,9 @@ function filterConditions(
 		);
 	}
 	if (filters.type.length > 0) {
-		conditions.push(anyOf(filters.type, (type) => sql`issue.type = ${type}`));
+		conditions.push(
+			anyOf(filters.type, (type) => sql`issue.type = ${type} COLLATE NOCASE`),
+		);
 	}
 	if (filters.priority.length > 0) {
 		conditions.push(
@@ -912,6 +914,13 @@ async function unknownNames(
 				WHERE ${readable} AND lower(label.name) = lower(${name})`))
 				? null
 				: `No project here has a label named “${name}”.`,
+		),
+		...filters.type.map(async (name) =>
+			(await exists(sql`
+				SELECT 1 FROM issue_type JOIN project ON project.id = issue_type.projectId
+				WHERE ${readable} AND issue_type.name = ${name}`))
+				? null
+				: `No project here has a work item type named “${name}”.`,
 		),
 		...filters.state.map(async (name) =>
 			(await exists(sql`

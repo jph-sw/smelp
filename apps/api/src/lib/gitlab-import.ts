@@ -1,4 +1,4 @@
-import type { IssueType } from "@smelp/db";
+import type { DefaultIssueTypeName } from "@smelp/db";
 import * as v from "valibot";
 import { Day, daySpan, MAX_CYCLE_DAYS } from "./day";
 import type { ImportData, ImportIssue, SourceProfile } from "./import-plan";
@@ -522,12 +522,12 @@ export const GITLAB_PROFILE: SourceProfile<GitlabIssue> = {
 	name: "GitLab",
 	// GitLab's incidents are bugs. Plain issues have no type, so a "bug" label (or a
 	// scoped "type::bug") decides.
-	typeOf: (issue): IssueType => {
-		if (issue.issueType === "incident") return "bug";
+	typeOf: (issue): DefaultIssueTypeName => {
+		if (issue.issueType === "incident") return "Bug";
 		const bug = issue.labels.some((label) =>
 			/^(?:.*::)?bug$/.test(label.trim().toLowerCase()),
 		);
-		return bug ? "bug" : "task";
+		return bug ? "Bug" : "Task";
 	},
 	priorityOf: () => "none",
 	// GitLab's own markup (#123, @username) stays as text: the link back to the

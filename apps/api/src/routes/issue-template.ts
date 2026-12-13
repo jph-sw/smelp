@@ -9,6 +9,7 @@ import {
 	customFieldsOfProject,
 	normalizeCustomFieldValue,
 } from "../lib/custom-field-values";
+import { requireIssueType } from "../lib/issue-type";
 import { base } from "../orpc";
 
 const sql = new DB().sqlite;
@@ -17,7 +18,8 @@ const MAX_LABELS_PER_TEMPLATE = 50;
 
 const Name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60));
 const Description = v.pipe(v.string(), v.maxLength(20_000));
-const IssueType = v.picklist(DEFAULTS.ISSUE_TYPES);
+// The name of one of the project's types, in any case. The handler checks it.
+const IssueType = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40));
 const IssuePriority = v.picklist(DEFAULTS.ISSUE_PRIORITIES);
 const LabelIds = v.pipe(
 	v.array(v.string()),
@@ -234,7 +236,7 @@ export const createIssueTemplate = base
 			id: crypto.randomUUID(),
 			projectId: project.id,
 			name: input.name,
-			type: input.type,
+			type: (await requireIssueType(project.id, input.type)).name,
 			description: input.description,
 			priority: input.priority,
 			createdAt: now,
@@ -276,7 +278,10 @@ export const updateIssueTemplate = base
 		const next: tables["issue_template"] = {
 			...old,
 			name: input.name ?? old.name,
-			type: input.type ?? old.type,
+			type:
+				input.type === undefined
+					? old.type
+					: (await requireIssueType(old.projectId, input.type)).name,
 			description: input.description ?? old.description,
 			priority: input.priority ?? old.priority,
 			updatedAt: Date.now(),

@@ -2,8 +2,8 @@ import {
 	type CustomFieldOption,
 	type CustomFieldValue,
 	DEFAULTS,
+	type DefaultIssueTypeName,
 	type IssuePriority,
-	type IssueType,
 	type StateGroup,
 	type tables,
 } from "@smelp/db";
@@ -20,6 +20,7 @@ import {
 	type ImportFieldType,
 	suggestFieldType,
 } from "./import-custom-fields";
+import { defaultIssueTypes } from "./issue-type";
 import { PROJECT_KEY_PATTERN as ID_PATTERN } from "./project-key";
 
 // Turns another tracker's data plus the importer's choices into (a) the dry run shown
@@ -120,7 +121,8 @@ export type SourceProfile<I extends ImportIssue = ImportIssue> = {
 	source: string;
 	/** The tracker's name, as messages and footers show it. */
 	name: string;
-	typeOf: (issue: I) => IssueType;
+	/** One of the default types, which every imported project starts with. */
+	typeOf: (issue: I) => DefaultIssueTypeName;
 	priorityOf: (issue: I) => IssuePriority;
 	/** Rewrites source-specific markup, like mentions, in descriptions and comments. */
 	rewrite: (text: string, userNames: ReadonlyMap<string, string>) => string;
@@ -286,6 +288,8 @@ export type ProjectWrite = {
 	states: tables["state"][];
 	/** The defaults every project starts with, then any the source adds. */
 	resolutions: tables["resolution"][];
+	/** The types every project starts with, which items name by `type`. */
+	issueTypes: tables["issue_type"][];
 	cycles: tables["cycle"][];
 	modules: tables["module"][];
 	releases: tables["release"][];
@@ -1254,6 +1258,7 @@ export function buildPlan<I extends ImportIssue>(
 			},
 			states,
 			resolutions: [...resolutions.values()],
+			issueTypes: defaultIssueTypes(p.id),
 			cycles: byStart,
 			modules: [...modules.values()],
 			releases: [...releases.values()],
