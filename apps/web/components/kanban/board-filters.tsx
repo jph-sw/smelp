@@ -25,10 +25,10 @@ import type { CustomField } from "#/lib/data/custom-field";
 import type { Label } from "#/lib/data/label";
 import type { Release } from "#/lib/data/release";
 import { isIssuePriority } from "#/lib/issue-priorities";
-import { isIssueType } from "#/lib/issue-types";
+import { findIssueType, type IssueTypeRow } from "#/lib/issue-types";
 import { cn } from "#/lib/utils";
 import { ISSUE_PRIORITY_ITEMS } from "../issue/issue-priority-icon";
-import { ISSUE_TYPE_ITEMS } from "../issue/issue-type-icon";
+import { issueTypeItems } from "../issue/issue-type-icon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
@@ -95,6 +95,7 @@ export function BoardFilterBar({
 	onChange,
 	members,
 	states,
+	types,
 	modules,
 	cycles,
 	labels,
@@ -112,6 +113,8 @@ export function BoardFilterBar({
 	opensOnCurrentCycle: boolean;
 	members: ProjectMember[];
 	states: tables["state"][];
+	/** The project's work item types, in its order. */
+	types: IssueTypeRow[];
 	modules: { id: string; name: string }[];
 	cycles: {
 		id: string;
@@ -190,14 +193,9 @@ export function BoardFilterBar({
 				/>
 				<FilterSelect
 					label="Filter by type"
-					value={filters.type}
-					onChange={(type) =>
-						onChange({
-							...filters,
-							type: isIssueType(type) ? type : undefined,
-						})
-					}
-					items={[{ label: "All types", value: ALL }, ...ISSUE_TYPE_ITEMS]}
+					value={findIssueType(types, filters.type)?.name ?? filters.type}
+					onChange={(type) => onChange({ ...filters, type })}
+					items={[{ label: "All types", value: ALL }, ...issueTypeItems(types)]}
 				/>
 				<FilterSelect
 					label="Filter by priority"

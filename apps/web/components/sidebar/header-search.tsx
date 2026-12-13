@@ -23,6 +23,7 @@ import {
 	recentIssuesQueryOptions,
 	searchIssuesQueryOptions,
 } from "#/lib/data/issue";
+import { workspaceIssueTypesQueryOptions } from "#/lib/data/issue-type";
 import { projectsQueryOptions } from "#/lib/data/project";
 import { workspaceMembersQueryOptions } from "#/lib/data/workspace-members";
 import { readRecentIssues } from "#/lib/recent-issues";
@@ -133,9 +134,14 @@ export function HeaderSearch({ workspaceId }: { workspaceId: string }) {
 		...projectsQueryOptions({ workspaceId }),
 		enabled: open,
 	});
+	const types = useQuery({
+		...workspaceIssueTypesQueryOptions({ workspaceId }),
+		enabled: open,
+	});
 	const suggestions = searchTokenSuggestions(text, {
 		members: (members.data ?? []).map((member) => member.displayName),
 		projects: (projects.data ?? []).map((project) => project.id),
+		types: [...new Set((types.data ?? []).map((type) => type.name))],
 	});
 	const isSuggestion = (value: string | null) =>
 		value?.startsWith(SUGGESTION) ?? false;

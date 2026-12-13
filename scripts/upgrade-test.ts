@@ -312,8 +312,20 @@ try {
 		workspaces.some((w) => w.id === workspace.id),
 		"keeps the workspace and membership",
 	);
-	const found = await ok("issue/find", { issueId: issue.id });
+	const found = await ok<{ title: string; type: string }>("issue/find", {
+		issueId: issue.id,
+	});
 	check(found.title === issueTitle, "keeps the work item");
+	// Versions with per-project types name an item's type by one of its project's.
+	const types = await rpc<{ name: string }[]>("issueTypes/find", {
+		projectId: "UPG",
+	});
+	if (types.status === 200) {
+		check(
+			types.data.some((type) => type.name === found.type),
+			`the work item's type (${found.type}) is one of its project's types`,
+		);
+	}
 	if (lostState && lostParent) {
 		const board = await list<{ id: string; state: string }>("issues/find", {
 			projectId: "UPG",

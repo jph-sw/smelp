@@ -5,7 +5,6 @@ import {
 	ISSUE_PRIORITY_INFO,
 	type IssuePriority,
 } from "#/lib/issue-priorities";
-import { ISSUE_TYPE_INFO, type IssueType } from "#/lib/issue-types";
 import { withFilter } from "#/lib/search-drilldown";
 
 // Mirrors GROUP_FIELDS in apps/api/src/lib/issue-aggregate.ts.
@@ -29,9 +28,6 @@ export function valueLabel(value: GroupValue): string {
 		return value.key === "none"
 			? "No priority"
 			: (ISSUE_PRIORITY_INFO[value.key as IssuePriority]?.label ?? value.label);
-	}
-	if (value.filter?.startsWith("type:")) {
-		return ISSUE_TYPE_INFO[value.key as IssueType]?.label ?? value.label;
 	}
 	return value.label;
 }

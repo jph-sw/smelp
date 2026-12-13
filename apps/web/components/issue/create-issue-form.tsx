@@ -33,7 +33,6 @@ import { releasesQueryOptions } from "#/lib/data/release";
 import { statesQueryOptions } from "#/lib/data/state";
 import { toastError } from "#/lib/errors";
 import { ISSUE_PRIORITIES } from "#/lib/issue-priorities";
-import { ISSUE_TYPES, type IssueType } from "#/lib/issue-types";
 import { orpc } from "#/lib/orpc";
 import { RichTextEditor } from "../rich-text/rich-text-editor";
 import { Button } from "../ui/button";
@@ -60,7 +59,7 @@ import {
 } from "./create-issue-dialog-store";
 import { CustomFieldControl } from "./custom-field-control";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
-import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
+import { issueTypeItems, useIssueTypes } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
 import { ReleaseSelect, releaseOptions } from "./release-select";
 
@@ -71,7 +70,7 @@ const CreateIssueSchema = v.object({
 		v.maxLength(120, "Use at most 120 characters."),
 	),
 	description: v.string(),
-	type: v.picklist(ISSUE_TYPES),
+	type: v.string(),
 	priority: v.picklist(ISSUE_PRIORITIES),
 	assignee: v.undefinedable(v.nullable(v.string())),
 	labelIds: v.array(v.string()),
@@ -112,6 +111,9 @@ export function CreateIssueForm({
 	const { data: releases } = useQuery(
 		releasesQueryOptions({ projectId: params.projectId }),
 	);
+	const types = useIssueTypes(params.projectId);
+	// An empty type means the project's first, which a new item gets anyway.
+	const typeOrDefault = (type: string) => type || types[0]?.name || "";
 	// Kept beside the form rather than in the draft: they're left as they are
 	// for the next item when "Create another" is on.
 	const [fieldValues, setFieldValues] = useState<
@@ -204,7 +206,7 @@ export function CreateIssueForm({
 					title: value.title,
 					description: extra.description ?? value.description,
 					state: stateId,
-					type: value.type,
+					type: value.type || undefined,
 					priority: extra.priority ?? value.priority,
 					assignee: extra.assignee ?? value.assignee,
 					parentId: params.parentId,
@@ -288,11 +290,18 @@ export function CreateIssueForm({
 
 	// A fresh draft starts from its type's template once the templates load.
 	useEffect(() => {
-		if (!templates || form.state.values.templateId !== undefined) return;
-		applyTemplate(defaultTemplateFor(templates, form.state.values.type));
+		if (
+			!templates ||
+			types.length === 0 ||
+			form.state.values.templateId !== undefined
+		)
+			return;
+		applyTemplate(
+			defaultTemplateFor(templates, typeOrDefault(form.state.values.type)),
+		);
 	});
 
-	const changeType = (type: IssueType) => {
+	const changeType = (type: string) => {
 		if (!templates) return;
 		if (templateOf(form.state.values.templateId)?.type === type) return;
 		applyTemplate(defaultTemplateFor(templates, type));
@@ -301,7 +310,7 @@ export function CreateIssueForm({
 	const pickTemplate = (id: string) => {
 		const next = templateOf(id);
 		applyTemplate(next);
-		if (next && next.type !== form.state.values.type) {
+		if (next && next.type !== typeOrDefault(form.state.values.type)) {
 			form.setFieldValue("type", next.type, { dontValidate: true });
 		}
 	};
@@ -384,8 +393,9 @@ export function CreateIssueForm({
 					children={(field) => (
 						<field.SelectField
 							label="Type"
-							items={ISSUE_TYPE_ITEMS}
-							onChange={(type) => changeType(type as IssueType)}
+							items={issueTypeItems(types)}
+							emptyValue={types[0]?.name}
+							onChange={changeType}
 						/>
 					)}
 				/>

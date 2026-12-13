@@ -135,7 +135,7 @@ export function IssueItem({
 			>
 				<div className="mb-1 flex items-center justify-between gap-2">
 					<span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<IssueTypeIcon type={issue.type} />
+						<IssueTypeIcon type={issue.type} projectId={issue.projectId} />
 						{issue.id}
 					</span>
 					<span

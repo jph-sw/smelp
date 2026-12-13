@@ -10,7 +10,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CustomFieldControl } from "#/components/issue/custom-field-control";
 import { ISSUE_PRIORITY_ITEMS } from "#/components/issue/issue-priority-icon";
-import { ISSUE_TYPE_ITEMS } from "#/components/issue/issue-type-icon";
+import {
+	issueTypeItems,
+	useIssueTypes,
+} from "#/components/issue/issue-type-icon";
 import { LabelSelect } from "#/components/issue/label-select";
 import { ArchivedBanner } from "#/components/project/archived-banner";
 import { RichTextEditor } from "#/components/rich-text/rich-text-editor";
@@ -49,6 +52,7 @@ import {
 	issueTemplatesQueryOptions,
 	updateIssueTemplate,
 } from "#/lib/data/issue-template";
+import { issueTypesQueryOptions } from "#/lib/data/issue-type";
 import { type Label, labelsQueryOptions } from "#/lib/data/label";
 import {
 	ensureProjectAccessData,
@@ -56,7 +60,6 @@ import {
 	useProjectAccess,
 } from "#/lib/data/project-members";
 import { toastError } from "#/lib/errors";
-import { ISSUE_TYPE_INFO, type IssueType } from "#/lib/issue-types";
 
 export const Route = createFileRoute(
 	"/(workspace)/$id/settings/projects/$projectId/templates",
@@ -65,6 +68,7 @@ export const Route = createFileRoute(
 	loader: ({ context: { queryClient }, params: { projectId } }) =>
 		Promise.all([
 			queryClient.ensureQueryData(issueTemplatesQueryOptions({ projectId })),
+			queryClient.ensureQueryData(issueTypesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(labelsQueryOptions({ projectId })),
 			queryClient.ensureQueryData(customFieldsQueryOptions({ projectId })),
 			queryClient.ensureQueryData(projectMembersQueryOptions({ projectId })),
@@ -219,6 +223,7 @@ function TemplateCard({
 	) => void;
 	onDelete: () => Promise<unknown>;
 }) {
+	const typeItems = issueTypeItems(useIssueTypes(template.projectId));
 	return (
 		<li className="flex flex-col gap-3 rounded-md border p-3">
 			<div className="flex flex-wrap items-center gap-2">
@@ -242,7 +247,7 @@ function TemplateCard({
 				/>
 				<ItemSelect
 					label={`${template.name} type`}
-					items={ISSUE_TYPE_ITEMS}
+					items={typeItems}
 					value={template.type}
 					onChange={(type) => onUpdate({ type })}
 				/>
@@ -287,9 +292,7 @@ function TemplateList({ templates }: { templates: IssueTemplate[] }) {
 			{templates.map((template) => (
 				<li key={template.id} className="text-sm">
 					{template.name}{" "}
-					<span className="text-muted-foreground">
-						({ISSUE_TYPE_INFO[template.type].label})
-					</span>
+					<span className="text-muted-foreground">({template.type})</span>
 				</li>
 			))}
 		</ul>
@@ -313,7 +316,13 @@ function RouteComponent() {
 	const { canManage, isArchived } = useProjectAccess(projectId);
 
 	const [newName, setNewName] = useState("");
-	const [newType, setNewType] = useState<IssueType>("bug");
+	const types = useIssueTypes(projectId);
+	// A new template is for bugs unless someone picks another type.
+	const [pickedType, setNewType] = useState<string | null>(null);
+	const newType =
+		pickedType ??
+		(types.find((type) => type.kind === "bug") ?? types[0])?.name ??
+		"";
 
 	const options = {
 		onSettled: () => invalidateIssueTemplates(queryClient, projectId),
@@ -393,7 +402,7 @@ function RouteComponent() {
 				/>
 				<ItemSelect
 					label="New template type"
-					items={ISSUE_TYPE_ITEMS}
+					items={issueTypeItems(types)}
 					value={newType}
 					onChange={setNewType}
 				/>

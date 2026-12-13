@@ -227,6 +227,32 @@ describe("work item types", () => {
 		]);
 	});
 
+	test("the workspace's types list only projects the viewer can read", async () => {
+		await admin.client.project.create({
+			id: "PRV",
+			name: "Private types",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
+		const projectsOf = async (user: User) =>
+			new Set(
+				(
+					await user.client.issueTypes.findForWorkspace({
+						workspaceId: WORKSPACE,
+					})
+				).map((type) => type.projectId),
+			);
+		expect(await projectsOf(admin)).toEqual(
+			new Set([PROJECT, OTHER_PROJECT, "PRV"]),
+		);
+		expect(await projectsOf(member)).toEqual(new Set([PROJECT]));
+		await expect(
+			member.client.issueTypes.find({ projectId: "PRV" }),
+		).rejects.toThrow();
+	});
+
 	test("a new work item is a task unless it says otherwise", async () => {
 		const task = await member.client.issue.create(newIssue());
 		const bug = await member.client.issue.create({

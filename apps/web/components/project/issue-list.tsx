@@ -1056,7 +1056,11 @@ export function IssueList({
 				)}
 				<TableCell className={cn(COLUMNS.key.className, CELL)}>
 					<span className="flex min-w-0 items-center gap-1.5">
-						<IssueTypeIcon type={issue.type} className={ABOVE_ROW_LINK} />
+						<IssueTypeIcon
+							type={issue.type}
+							projectId={issue.projectId}
+							className={ABOVE_ROW_LINK}
+						/>
 						<span className="truncate text-xs font-semibold text-foreground/70">
 							{issue.id}
 						</span>
@@ -1066,7 +1070,11 @@ export function IssueList({
 					{/* On phones the title takes the first line and the rest wraps under it. */}
 					<span className="flex min-w-0 items-center gap-1.5 max-sm:flex-wrap max-sm:gap-y-0.5">
 						<span className="flex min-w-0 items-center gap-1.5 sm:hidden">
-							<IssueTypeIcon type={issue.type} className={ABOVE_ROW_LINK} />
+							<IssueTypeIcon
+								type={issue.type}
+								projectId={issue.projectId}
+								className={ABOVE_ROW_LINK}
+							/>
 							<span className="truncate text-xs font-semibold text-foreground/70">
 								{issue.id}
 							</span>

@@ -43,6 +43,7 @@ import { useCollapsedStates } from "#/lib/collapsed-states";
 import { customFieldsQueryOptions } from "#/lib/data/custom-field";
 import { cyclesQueryOptions } from "#/lib/data/cycle";
 import { issuesQueryOptions } from "#/lib/data/issue";
+import { issueTypesQueryOptions } from "#/lib/data/issue-type";
 import { labelsQueryOptions } from "#/lib/data/label";
 import { modulesQueryOptions } from "#/lib/data/module";
 import { projectQueryOptions } from "#/lib/data/project";
@@ -66,6 +67,7 @@ export const Route = createFileRoute("/(workspace)/$id/projects/$projectId/")({
 	loader: async ({ context: { queryClient }, params: { projectId } }) => {
 		await Promise.all([
 			queryClient.ensureQueryData(statesQueryOptions({ projectId })),
+			queryClient.ensureQueryData(issueTypesQueryOptions({ projectId })),
 			queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
 			ensureProjectAccessData(queryClient, projectId),
 			queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
@@ -114,6 +116,9 @@ function RouteComponent() {
 	}, [projectId, search]);
 
 	const { data: states } = useSuspenseQuery(statesQueryOptions({ projectId }));
+	const { data: issueTypes } = useSuspenseQuery(
+		issueTypesQueryOptions({ projectId }),
+	);
 	const { data: issues } = useSuspenseQuery(issuesQueryOptions({ projectId }));
 	const { data: members } = useSuspenseQuery(
 		projectMembersQueryOptions({ projectId }),
@@ -387,6 +392,7 @@ function RouteComponent() {
 				}
 				members={members}
 				states={states}
+				types={issueTypes}
 				modules={modules}
 				cycles={cycles}
 				labels={labels}

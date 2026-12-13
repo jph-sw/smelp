@@ -1,11 +1,11 @@
 import type { CustomFieldValue } from "@smelp/db";
 import type { IssuePriority } from "./issue-priorities";
-import type { IssueType } from "./issue-types";
 
 export type CreateIssueDraft = {
 	title: string;
 	description: string;
-	type: IssueType;
+	// Empty until someone picks one, which leaves it to the project's first type.
+	type: string;
 	priority: IssuePriority;
 	// Undefined until someone picks, which leaves it to the project's default
 	// assignee. Null is a choice of nobody.
@@ -19,7 +19,7 @@ export type CreateIssueDraft = {
 /** The fields a work item template fills in. */
 export type DraftTemplate = {
 	id: string;
-	type: IssueType;
+	type: string;
 	description: string;
 	priority: IssuePriority;
 	labelIds: string[];
@@ -30,7 +30,7 @@ type DraftScope = { projectId: string; parentId?: string };
 export const EMPTY_CREATE_ISSUE_DRAFT: CreateIssueDraft = {
 	title: "",
 	description: "",
-	type: "task",
+	type: "",
 	priority: "none",
 	assignee: undefined,
 	labelIds: [],
@@ -48,7 +48,7 @@ const sameIds = (a: string[], b: string[]) =>
 /** The template a type starts from: the first of that type, by name. */
 export function defaultTemplateFor<T extends DraftTemplate>(
 	templates: T[],
-	type: IssueType,
+	type: string,
 ) {
 	return templates.find((template) => template.type === type) ?? null;
 }

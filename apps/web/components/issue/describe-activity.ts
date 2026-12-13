@@ -2,7 +2,6 @@ import type { ProjectMember, tables } from "@smelp/db";
 import { formatDay } from "#/lib/day";
 import { pullRequestPhrase } from "#/lib/forges";
 import { issuePriorityLabel } from "#/lib/issue-priorities";
-import { issueTypeLabel } from "#/lib/issue-types";
 import { formatPoints } from "#/lib/points";
 import { RELATION_PHRASES } from "#/lib/relations";
 
@@ -96,7 +95,7 @@ export function describeActivity(
 				return `changed the priority to ${issuePriorityLabel(entry.newValue)}`;
 			}
 			if (entry.field === "type") {
-				return `changed the type to ${issueTypeLabel(entry.newValue)}`;
+				return `changed the type to ${entry.newValue ?? "another type"}`;
 			}
 			if (entry.field === "cycle") {
 				if (entry.newValue) return `added this to the cycle ${entry.newValue}`;

@@ -1,9 +1,4 @@
-import type {
-	CustomFieldValue,
-	IssuePriority,
-	IssueType,
-	tables,
-} from "@smelp/db";
+import type { CustomFieldValue, IssuePriority, tables } from "@smelp/db";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { localDay } from "../due-date";
 import { orpc } from "../orpc";
@@ -127,7 +122,7 @@ export const updateIssue = (input: {
 	description?: string;
 	// The description the edit started from: the save is refused if it changed.
 	baseDescription?: string;
-	type?: IssueType;
+	type?: string;
 	priority?: IssuePriority;
 	assignee?: string | null;
 	parentId?: string | null;

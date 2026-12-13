@@ -3,14 +3,14 @@ import { type GroupBy, isGroupBy } from "./board-grouping";
 import { isDueThisWeek, isOverdue } from "./due-date";
 import { isListSort, type ListSort } from "./issue-list-sort";
 import { type IssuePriority, isIssuePriority } from "./issue-priorities";
-import { type IssueType, isIssueType } from "./issue-types";
 
 export type BoardFilters = {
 	q?: string;
 	assignee?: string[];
 	label?: string[];
 	state?: string;
-	type?: IssueType;
+	/** A type name, matched without case. */
+	type?: string;
 	priority?: IssuePriority;
 	cycle?: string;
 	module?: string;
@@ -138,7 +138,7 @@ export function parseBoardFilters(
 		assignee: asIdList(search.assignee),
 		label: asIdList(search.label),
 		state: asString(search.state),
-		type: isIssueType(search.type) ? search.type : undefined,
+		type: asString(search.type),
 		priority: isIssuePriority(search.priority) ? search.priority : undefined,
 		module: asString(search.module),
 		cycle: asString(search.cycle),
@@ -238,7 +238,8 @@ export function matchesFilters(
 	}
 	return (
 		(!filters.state || issue.state === filters.state) &&
-		(!filters.type || issue.type === filters.type) &&
+		(!filters.type ||
+			issue.type.toLowerCase() === filters.type.toLowerCase()) &&
 		(!filters.priority || issue.priority === filters.priority) &&
 		(filters.cycle === CURRENT_CYCLE
 			? currentCycleId !== null && issue.cycleId === currentCycleId

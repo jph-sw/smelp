@@ -2,7 +2,6 @@ import type { CustomFieldValue } from "@smelp/db";
 import type { QueryClient } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
 import type { IssuePriority } from "../issue-priorities";
-import type { IssueType } from "../issue-types";
 import { orpc } from "../orpc";
 
 export type IssueTemplate = Awaited<
@@ -22,7 +21,7 @@ export const issueTemplatesQueryOptions = ({
 export const createIssueTemplate = (input: {
 	projectId: string;
 	name: string;
-	type: IssueType;
+	type: string;
 	description?: string;
 	priority?: IssuePriority;
 	labelIds?: string[];
@@ -32,7 +31,7 @@ export const createIssueTemplate = (input: {
 export const updateIssueTemplate = (input: {
 	id: string;
 	name?: string;
-	type?: IssueType;
+	type?: string;
 	description?: string;
 	priority?: IssuePriority;
 	labelIds?: string[];
