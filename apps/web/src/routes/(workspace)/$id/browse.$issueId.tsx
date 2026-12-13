@@ -55,6 +55,7 @@ import {
 	linksQueryOptions,
 	updateIssue,
 } from "#/lib/data/issue";
+import { issueTypesQueryOptions } from "#/lib/data/issue-type";
 import { labelsQueryOptions } from "#/lib/data/label";
 import { modulesQueryOptions } from "#/lib/data/module";
 import { markIssueNotificationRead } from "#/lib/data/notifications";
@@ -88,6 +89,7 @@ export const Route = createFileRoute("/(workspace)/$id/browse/$issueId")({
 			Promise.all([
 				ensureProjectAccessData(queryClient, projectId),
 				queryClient.ensureQueryData(statesQueryOptions({ projectId })),
+				queryClient.ensureQueryData(issueTypesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(issuesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(modulesQueryOptions({ projectId })),
 				queryClient.ensureQueryData(cyclesQueryOptions({ projectId })),
@@ -421,7 +423,7 @@ function RouteComponent() {
 					<div className="relative min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-9 lg:overflow-y-auto">
 						<div className="space-y-3">
 							<div className="flex items-center gap-1.5 text-sm font-medium text-foreground/60">
-								<IssueTypeIcon type={issue.type} />
+								<IssueTypeIcon type={issue.type} projectId={issue.projectId} />
 								{issue.id}
 								<CopyItemMenu
 									workspaceId={workspaceId}

@@ -14,7 +14,6 @@ import {
 	withKnownFields,
 } from "./board-filters";
 import type { IssuePriority } from "./issue-priorities";
-import type { IssueType } from "./issue-types";
 
 const issue = (
 	id: string,
@@ -22,7 +21,7 @@ const issue = (
 		title: string;
 		assignee: string | null;
 		state: string;
-		type: IssueType;
+		type: string;
 		priority: IssuePriority;
 		cycleId: string | null;
 		moduleId: string | null;
@@ -34,7 +33,7 @@ const issue = (
 	title: `Work item ${id}`,
 	assignee: null,
 	state: "todo",
-	type: "task" as IssueType,
+	type: "Task",
 	priority: "none" as IssuePriority,
 	cycleId: null,
 	moduleId: null,
@@ -46,8 +45,8 @@ const issue = (
 const issues = [
 	issue("WEB-1", { assignee: "ana", title: "Fix login", priority: "high" }),
 	issue("WEB-2", { assignee: "ben", state: "done", priority: "urgent" }),
-	issue("WEB-3", { assignee: "cleo", type: "bug", priority: "high" }),
-	issue("WEB-4", { type: "bug" }),
+	issue("WEB-3", { assignee: "cleo", type: "Bug", priority: "high" }),
+	issue("WEB-4", { type: "Bug" }),
 	issue("WEB-5", { assignee: "ana", moduleId: "mod-1" }),
 ];
 
@@ -128,15 +127,17 @@ describe("matchesFilters", () => {
 	});
 
 	test("shows only items of the chosen type", () => {
-		expect(shown({ type: "bug" })).toEqual(["WEB-3", "WEB-4"]);
-		expect(shown({ type: "bug", assignee: ["cleo"] })).toEqual(["WEB-3"]);
-		expect(isFiltered(parseBoardFilters({ type: "bug" }))).toBe(true);
+		expect(shown({ type: "Bug" })).toEqual(["WEB-3", "WEB-4"]);
+		expect(shown({ type: "Bug", assignee: ["cleo"] })).toEqual(["WEB-3"]);
+		expect(isFiltered(parseBoardFilters({ type: "Bug" }))).toBe(true);
 	});
 
-	test("ignores a type that isn't one of the known ones", () => {
-		expect(parseBoardFilters({ type: "Bug" }).type).toBeUndefined();
+	test("matches a type's name in any case, as older links spell it", () => {
+		expect(shown({ type: "bug" })).toEqual(["WEB-3", "WEB-4"]);
+	});
+
+	test("ignores a type that isn't a name", () => {
 		expect(parseBoardFilters({ type: ["bug"] }).type).toBeUndefined();
-		expect(shown({ type: "incident" })).toHaveLength(issues.length);
 	});
 
 	test("shows only items of the chosen priority", () => {
@@ -406,7 +407,7 @@ describe("remembered board search", () => {
 		expect(recalled("ABC")).toEqual({});
 		stored.set("smelp.board-search.ABC", "null");
 		expect(recalled("ABC")).toEqual({});
-		stored.set("smelp.board-search.ABC", '{"view":"grid","type":"nope"}');
+		stored.set("smelp.board-search.ABC", '{"view":"grid","type":["nope"]}');
 		expect(recalled("ABC")).toEqual({});
 	});
 

@@ -1,6 +1,5 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { IssueType } from "#/lib/issue-types";
 import { cn } from "#/lib/utils";
 import {
 	Select,
@@ -16,7 +15,12 @@ import { IssueTypeIcon } from "./issue-type-icon";
 
 const NO_PARENT = "none";
 
-export type ParentOption = { id: string; title: string; type: IssueType };
+export type ParentOption = {
+	id: string;
+	title: string;
+	type: string;
+	projectId: string;
+};
 
 export function ParentSelect({
 	value,
@@ -112,7 +116,10 @@ export function ParentSelect({
 									value={option.id}
 									label={option.title}
 								>
-									<IssueTypeIcon type={option.type} />
+									<IssueTypeIcon
+										type={option.type}
+										projectId={option.projectId}
+									/>
 									<span className="shrink-0 text-muted-foreground">
 										{option.id}
 									</span>

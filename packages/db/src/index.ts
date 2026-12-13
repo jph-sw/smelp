@@ -62,11 +62,7 @@ import type {
 } from "../types/tables/github";
 import type { import_record } from "../types/tables/import_record";
 import type { intake_report } from "../types/tables/intake_report";
-import {
-	ISSUE_PRIORITIES,
-	ISSUE_TYPES,
-	type issue,
-} from "../types/tables/issue";
+import { ISSUE_PRIORITIES, type issue } from "../types/tables/issue";
 import type { issue_key_redirect } from "../types/tables/issue_key_redirect";
 import type { issue_link } from "../types/tables/issue_link";
 import type { issue_relation } from "../types/tables/issue_relation";
@@ -75,6 +71,11 @@ import type {
 	issue_template_field_value,
 	issue_template_label,
 } from "../types/tables/issue_template";
+import {
+	DEFAULT_ISSUE_TYPES,
+	ISSUE_TYPE_KINDS,
+	type issue_type,
+} from "../types/tables/issue_type";
 import type { issue_watcher } from "../types/tables/issue_watcher";
 import type { issue_label, label } from "../types/tables/label";
 import type { schema_migrations } from "../types/tables/migration";
@@ -353,6 +354,7 @@ export type tables = {
 	dashboard_gadget: dashboard_gadget;
 	dashboard_home: dashboard_home;
 	issue_template: issue_template;
+	issue_type: issue_type;
 	issue_template_label: issue_template_label;
 	issue_template_field_value: issue_template_field_value;
 	intake_report: intake_report;
@@ -364,7 +366,8 @@ export const DEFAULTS = {
 	STATE_GROUP_COLORS: STATE_GROUP_COLORS,
 	STATE_MOVABLE_BY: STATE_MOVABLE_BY,
 	REACTION_EMOJIS: REACTION_EMOJIS,
-	ISSUE_TYPES: ISSUE_TYPES,
+	ISSUE_TYPES: DEFAULT_ISSUE_TYPES,
+	ISSUE_TYPE_KINDS: ISSUE_TYPE_KINDS,
 	ISSUE_PRIORITIES: ISSUE_PRIORITIES,
 	CUSTOM_FIELD_TYPES: CUSTOM_FIELD_TYPES,
 	RELEASE_STATUSES: RELEASE_STATUSES,
@@ -401,7 +404,11 @@ export type {
 	ForgeProvider,
 	PullRequestState,
 } from "../types/tables/github";
-export type { IssuePriority, IssueType } from "../types/tables/issue";
+export type { IssuePriority } from "../types/tables/issue";
+export type {
+	DefaultIssueTypeName,
+	IssueTypeKind,
+} from "../types/tables/issue_type";
 export type {
 	IssueReleaseKind,
 	ReleaseStatus,

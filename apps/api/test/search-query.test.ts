@@ -20,7 +20,7 @@ describe("parseSearchQuery", () => {
 	test("reads keys and fixed values in any case", () => {
 		const parsed = parseSearchQuery("TYPE:Bug Priority:HIGH is:Overdue");
 		expect(parsed.filters).toMatchObject({
-			type: ["bug"],
+			type: ["Bug"],
 			priority: ["high"],
 			is: ["overdue"],
 		});
@@ -33,9 +33,9 @@ describe("parseSearchQuery", () => {
 	});
 
 	test("reports empty and unknown values", () => {
-		expect(parseSearchQuery("label: type:x").errors).toEqual([
+		expect(parseSearchQuery("label: priority:x").errors).toEqual([
 			"Give label: a value, like label:bug.",
-			"type:x isn't one of type:task, type:bug, type:story, type:epic.",
+			"priority:x isn't one of priority:none, priority:low, priority:medium, priority:high, priority:urgent.",
 		]);
 	});
 
@@ -202,8 +202,8 @@ describe("parseSearchQuery OR and groups", () => {
 	});
 
 	test("an OR next to a mistyped filter reports only the filter", () => {
-		expect(parseSearchQuery("type:x OR assignee:me").errors).toEqual([
-			"type:x isn't one of type:task, type:bug, type:story, type:epic.",
+		expect(parseSearchQuery("priority:x OR assignee:me").errors).toEqual([
+			"priority:x isn't one of priority:none, priority:low, priority:medium, priority:high, priority:urgent.",
 		]);
 	});
 

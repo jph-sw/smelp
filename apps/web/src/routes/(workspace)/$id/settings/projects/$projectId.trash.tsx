@@ -88,7 +88,7 @@ function TrashRow({
 
 	return (
 		<li className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-2 last:border-b-0">
-			<IssueTypeIcon type={item.type} />
+			<IssueTypeIcon type={item.type} projectId={projectId} />
 			<div className="flex min-w-0 flex-1 flex-col">
 				<span className="truncate text-sm">
 					<span className="font-mono text-muted-foreground">{item.id}</span>{" "}

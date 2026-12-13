@@ -1,6 +1,3 @@
-export const ISSUE_TYPES = ["task", "bug", "story", "epic"] as const;
-export type IssueType = (typeof ISSUE_TYPES)[number];
-
 export const ISSUE_PRIORITIES = [
 	"none",
 	"low",
@@ -16,7 +13,8 @@ export type issue = {
 	state: string;
 	title: string;
 	description: string;
-	type: IssueType;
+	/** The name of one of its project's types (issue_type.name). */
+	type: string;
 	priority: IssuePriority;
 	parentId: string | null;
 	moduleId: string | null;

@@ -14,6 +14,7 @@ import {
 	releaseIdsOfIssue,
 	remapIssueReleases,
 } from "../lib/issue-releases";
+import { findIssueType, matchingIssueType } from "../lib/issue-type";
 import { labelIdsOfIssue } from "../lib/labels";
 import { displayNameOf } from "../lib/names";
 import { rankAtEnd } from "../lib/rank";
@@ -121,10 +122,19 @@ export const moveIssue = base
 			if (!counter) throw new Error(`Project ${target.id} has no counter`);
 			const newId = `${target.id}-${counter.lastNumber}`;
 
+			// The type of the same name there, else one of the same kind.
+			const oldType = await findIssueType(old.projectId, old.type, tx);
+			const type = await matchingIssueType(
+				oldType ?? { name: old.type, kind: "standard" },
+				target.id,
+				tx,
+			);
+
 			const row: tables["issue"] = {
 				...old,
 				id: newId,
 				projectId: target.id,
+				type: type.name,
 				state: state.id,
 				assignee,
 				parentId: null,

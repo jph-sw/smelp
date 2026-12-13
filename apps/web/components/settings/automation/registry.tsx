@@ -528,6 +528,7 @@ export const CONDITIONS: ConditionEntry[] = [
 				value={value.query ?? ""}
 				onChange={(query) => onChange({ ...value, query })}
 				members={context.members.map((member) => member.displayName)}
+				projectId={context.projectId}
 			/>
 		),
 	},

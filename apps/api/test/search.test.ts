@@ -692,7 +692,10 @@ describe("issues.search filters", () => {
 	});
 
 	test("explains a filter it can't use instead of finding nothing", async () => {
-		await rejects("type:feature", "type:feature isn't one of type:task");
+		await rejects(
+			"type:feature",
+			"No project here has a work item type named “feature”",
+		);
 		await rejects("priority:soon", "priority:soon isn't one of");
 		await rejects("is:late", "is:late isn't one of is:open, is:overdue");
 		await rejects("label:", "Give label: a value");

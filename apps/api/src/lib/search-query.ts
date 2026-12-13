@@ -1,4 +1,4 @@
-import { DEFAULTS, type IssuePriority, type IssueType } from "@smelp/db";
+import { DEFAULTS, type IssuePriority } from "@smelp/db";
 
 export const SEARCH_FLAGS = [
 	"open",
@@ -49,7 +49,8 @@ export type SearchFilters = {
 	assignee: string[];
 	label: string[];
 	state: string[];
-	type: IssueType[];
+	/** Work item type names, matched without case. */
+	type: string[];
 	priority: IssuePriority[];
 	project: string[];
 	cycle: string[];
@@ -290,22 +291,19 @@ function readFilter(
 				};
 	}
 	if (
-		key === "type" ||
 		key === "priority" ||
 		key === "is" ||
 		key === "has" ||
 		key === "state-group"
 	) {
 		const options =
-			key === "type"
-				? DEFAULTS.ISSUE_TYPES
-				: key === "priority"
-					? DEFAULTS.ISSUE_PRIORITIES
-					: key === "is"
-						? SEARCH_FLAGS
-						: key === "has"
-							? SEARCH_HAS
-							: STATE_GROUPS;
+			key === "priority"
+				? DEFAULTS.ISSUE_PRIORITIES
+				: key === "is"
+					? SEARCH_FLAGS
+					: key === "has"
+						? SEARCH_HAS
+						: STATE_GROUPS;
 		const option = oneOf<string>(options, value);
 		return option
 			? ({ filter: { key, value: option } } as { filter: SearchFilter })

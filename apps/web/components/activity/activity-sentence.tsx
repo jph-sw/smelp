@@ -4,7 +4,6 @@ import type { FeedEvent } from "#/lib/data/activity";
 import { formatDay } from "#/lib/day";
 import { forgeOf, onForge } from "#/lib/forges";
 import { issuePriorityLabel } from "#/lib/issue-priorities";
-import { issueTypeLabel } from "#/lib/issue-types";
 import { formatPoints } from "#/lib/points";
 import { RELATION_PHRASES } from "#/lib/relations";
 
@@ -216,7 +215,7 @@ export function ActivitySentence({
 				return (
 					<>
 						changed the type of {issue} to{" "}
-						<Strong>{issueTypeLabel(d.to)}</Strong>
+						<Strong>{d.to ?? "another type"}</Strong>
 					</>
 				);
 			}

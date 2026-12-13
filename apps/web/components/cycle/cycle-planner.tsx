@@ -105,7 +105,7 @@ function PlanRow({
 					}
 				/>
 			)}
-			<IssueTypeIcon type={issue.type} />
+			<IssueTypeIcon type={issue.type} projectId={issue.projectId} />
 			<span className="w-16 shrink-0 truncate text-xs font-semibold text-foreground/70">
 				{issue.id}
 			</span>

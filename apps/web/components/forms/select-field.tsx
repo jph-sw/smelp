@@ -13,23 +13,27 @@ export default function SelectField({
 	label,
 	items,
 	className,
+	emptyValue,
 	onChange,
 }: {
 	label: string;
 	items: { label: string; value: string; icon?: React.ReactNode }[];
 	className?: React.ComponentProps<"select">["className"];
+	/** What the field shows, and stands for, while it holds no value. */
+	emptyValue?: string;
 	/** Runs after the field takes a value the user picked. */
 	onChange?: (value: string) => void;
 }) {
 	const field = useFieldContext();
 	const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
+	const value = (field.state.value as string) || emptyValue;
 
 	return (
 		<Field className={className} invalid={isInvalid}>
 			<FieldLabel>{label}</FieldLabel>
 			<Select
 				items={items}
-				value={field.state.value}
+				value={value}
 				onValueChange={(value) => {
 					field.handleChange(value);
 					onChange?.(value as string);
@@ -37,7 +41,7 @@ export default function SelectField({
 			>
 				<SelectTrigger className="w-full">
 					<SelectValueWithIcon
-						icon={items.find((item) => item.value === field.state.value)?.icon}
+						icon={items.find((item) => item.value === value)?.icon}
 					/>
 				</SelectTrigger>
 				<SelectContent>

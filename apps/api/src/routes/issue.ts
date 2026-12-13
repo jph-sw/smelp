@@ -29,6 +29,7 @@ import {
 	releaseIdsOfIssue,
 	writeIssueReleases,
 } from "../lib/issue-releases";
+import { defaultIssueType, requireIssueType } from "../lib/issue-type";
 import {
 	emitLabelsAdded,
 	LabelIdsInput,
@@ -155,7 +156,8 @@ async function moduleName(moduleId: string | null) {
 const NonEmpty = v.pipe(v.string(), v.minLength(1));
 const Title = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120));
 const Description = v.pipe(v.string(), v.maxLength(20_000));
-const IssueType = v.picklist(DEFAULTS.ISSUE_TYPES);
+// The name of one of the project's types, in any case. The handler checks it.
+const IssueType = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40));
 const IssuePriority = v.picklist(DEFAULTS.ISSUE_PRIORITIES);
 
 async function requireAssigneeInProject(
@@ -386,7 +388,10 @@ export const updateIssue = base
 				state: input.state ?? oldIssue.state,
 				title: input.title ?? oldIssue.title,
 				description: input.description ?? oldIssue.description,
-				type: input.type ?? oldIssue.type,
+				type:
+					input.type === undefined
+						? oldIssue.type
+						: (await requireIssueType(oldIssue.projectId, input.type, tx)).name,
 				priority: input.priority ?? oldIssue.priority,
 				assignee:
 					input.assignee === undefined ? oldIssue.assignee : input.assignee,
@@ -818,7 +823,8 @@ export const createIssue = base
 			title: Title,
 			description: Description,
 			state: v.string(),
-			type: v.optional(IssueType, "task"),
+			// Left out, the project's first type.
+			type: v.optional(IssueType),
 			priority: v.optional(IssuePriority, "none"),
 			// Left out, the item goes to the project's default assignee. Null or an
 			// empty string leaves it unassigned.
@@ -846,12 +852,16 @@ export const createIssue = base
 			input.projectId,
 			"content:write",
 		);
+		const type =
+			input.type === undefined
+				? await defaultIssueType(project.id)
+				: await requireIssueType(project.id, input.type);
 		const draft: Omit<tables["issue"], "id" | "rank"> = {
 			assignee: input.assignee || null,
 			state: input.state,
 			title: input.title,
 			description: input.description,
-			type: input.type,
+			type: type.name,
 			priority: input.priority,
 			parentId: input.parentId || null,
 			moduleId: input.moduleId ?? null,

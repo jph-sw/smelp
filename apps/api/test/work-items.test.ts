@@ -217,35 +217,82 @@ describe("editing work items", () => {
 });
 
 describe("work item types", () => {
+	test("a project starts with Task, Bug, Story and Epic", async () => {
+		const types = await guest.client.issueTypes.find({ projectId: PROJECT });
+		expect(types.map(({ name, kind }) => ({ name, kind }))).toEqual([
+			{ name: "Task", kind: "standard" },
+			{ name: "Bug", kind: "bug" },
+			{ name: "Story", kind: "standard" },
+			{ name: "Epic", kind: "epic" },
+		]);
+	});
+
+	test("the workspace's types list only projects the viewer can read", async () => {
+		await admin.client.project.create({
+			id: "PRV",
+			name: "Private types",
+			description: "",
+			access: "private",
+			icon: "AppWindowIcon",
+			workspaceId: WORKSPACE,
+		});
+		const projectsOf = async (user: User) =>
+			new Set(
+				(
+					await user.client.issueTypes.findForWorkspace({
+						workspaceId: WORKSPACE,
+					})
+				).map((type) => type.projectId),
+			);
+		expect(await projectsOf(admin)).toEqual(
+			new Set([PROJECT, OTHER_PROJECT, "PRV"]),
+		);
+		expect(await projectsOf(member)).toEqual(new Set([PROJECT]));
+		await expect(
+			member.client.issueTypes.find({ projectId: "PRV" }),
+		).rejects.toThrow();
+	});
+
 	test("a new work item is a task unless it says otherwise", async () => {
 		const task = await member.client.issue.create(newIssue());
 		const bug = await member.client.issue.create({
 			...newIssue(),
-			type: "bug",
+			type: "Bug",
 		});
 
 		expect((await member.client.issue.find({ issueId: task.id })).type).toBe(
-			"task",
+			"Task",
 		);
 		expect((await member.client.issue.find({ issueId: bug.id })).type).toBe(
-			"bug",
+			"Bug",
 		);
 	});
 
-	test("rejects a type that isn't one of the known ones", async () => {
-		await expectCode(
-			member.client.issue.create({
-				...newIssue(),
-				type: "Bug" as "bug",
-			}),
-			"BAD_REQUEST",
+	test("takes a type's name in any case and stores the type's own", async () => {
+		const { id } = await member.client.issue.create({
+			...newIssue(),
+			type: " bug ",
+		});
+		expect((await member.client.issue.find({ issueId: id })).type).toBe("Bug");
+		await member.client.issue.update({ id, type: "STORY" });
+		expect((await member.client.issue.find({ issueId: id })).type).toBe(
+			"Story",
 		);
+	});
+
+	test("rejects a type the project doesn't have, naming the ones it has", async () => {
+		await expect(
+			member.client.issue.create({ ...newIssue(), type: "Incident" }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: `${PROJECT} has no work item type "Incident". Its types are Task, Bug, Story, Epic.`,
+		});
 		const { id } = await member.client.issue.create(newIssue());
 		await expectCode(
-			member.client.issue.update({ id, type: "incident" as "bug" }),
+			member.client.issue.update({ id, type: "incident" }),
 			"BAD_REQUEST",
 		);
-		expect((await member.client.issue.find({ issueId: id })).type).toBe("task");
+		expect((await member.client.issue.find({ issueId: id })).type).toBe("Task");
 	});
 
 	test("changing the type is saved and shows in the timeline", async () => {
@@ -253,7 +300,7 @@ describe("work item types", () => {
 		await member.client.issue.update({ id, type: "story" });
 		await eventBus.drain();
 
-		expect((await guest.client.issue.find({ issueId: id })).type).toBe("story");
+		expect((await guest.client.issue.find({ issueId: id })).type).toBe("Story");
 		const activity = await guest.client.activity.findForIssue({ issueId: id });
 		expect(activity.map((entry) => entry.action)).toEqual([
 			"created",
@@ -261,8 +308,8 @@ describe("work item types", () => {
 		]);
 		expect(activity[1]).toMatchObject({
 			field: "type",
-			oldValue: "task",
-			newValue: "story",
+			oldValue: "Task",
+			newValue: "Story",
 		});
 	});
 });

@@ -1,5 +1,4 @@
 import { ISSUE_PRIORITIES } from "./issue-priorities";
-import { ISSUE_TYPES } from "./issue-types";
 
 // The filters issues.search understands. Keep in sync with
 // apps/api/src/lib/search-query.ts.
@@ -37,7 +36,12 @@ export type TokenSuggestion = {
 	text: string;
 };
 
-type Sources = { members: string[]; projects: string[] };
+type Sources = {
+	members: string[];
+	projects: string[];
+	/** Work item type names, like "Bug". */
+	types?: string[];
+};
 
 const SORT_FIELDS = [
 	"priority",
@@ -52,7 +56,7 @@ const VALUES: Record<string, (sources: Sources) => readonly string[]> = {
 	assignee: ({ members }) => ["me", "none", ...members],
 	reporter: ({ members }) => ["me", ...members],
 	watcher: ({ members }) => ["me", ...members],
-	type: () => ISSUE_TYPES,
+	type: ({ types = [] }) => types,
 	priority: () => ISSUE_PRIORITIES,
 	is: () => ["open", "overdue", "blocked", "blocking", "awaiting-my-approval"],
 	has: () => ["attachment", "comment"],
@@ -99,7 +103,7 @@ const MAX_SUGGESTIONS = 6;
  */
 export function searchTokenSuggestions(
 	text: string,
-	{ members, projects }: Sources,
+	sources: Sources,
 ): TokenSuggestion[] {
 	const typedWord = text.match(LAST_WORD)?.[0];
 	if (!typedWord) return [];
@@ -126,7 +130,7 @@ export function searchTokenSuggestions(
 		.replace(/^"/, "")
 		.toLowerCase();
 	const values: readonly string[] =
-		(Object.hasOwn(VALUES, key) && VALUES[key]?.({ members, projects })) || [];
+		(Object.hasOwn(VALUES, key) && VALUES[key]?.(sources)) || [];
 	return [...new Set(values)]
 		.filter((value) => {
 			const lower = value.toLowerCase();

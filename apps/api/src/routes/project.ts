@@ -15,6 +15,7 @@ import {
 	removeAttachmentFiles,
 } from "../lib/attachments";
 import { detectImageType } from "../lib/avatars";
+import { defaultIssueTypes } from "../lib/issue-type";
 import { MAX_BACKGROUND_BYTES } from "../lib/project-backgrounds";
 import { PROJECT_KEY_PATTERN, PROJECT_KEY_RULE } from "../lib/project-key";
 import { defaultResolutions } from "../lib/resolution";
@@ -147,6 +148,7 @@ export const createProject = base
 				await tx`INSERT INTO project_counter ${tx(project_counter)}`;
 				await tx`INSERT INTO state ${tx(states)}`;
 				await tx`INSERT INTO resolution ${tx(defaultResolutions(project.id))}`;
+				await tx`INSERT INTO issue_type ${tx(defaultIssueTypes(project.id))}`;
 			});
 		} catch (e) {
 			if (e instanceof SQL.SQLiteError) {

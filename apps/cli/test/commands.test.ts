@@ -247,11 +247,10 @@ describe("smelp new, show and open", () => {
 		);
 	});
 
-	test("new rejects an unknown type", async () => {
-		const { deps } = setup();
-		await expect(
-			run(["new", "ABC", "x", "--type", "chore"], deps),
-		).rejects.toThrow("--type must be one of");
+	test("new leaves checking the type to the project's own types", async () => {
+		const { deps, calls } = setup();
+		await run(["new", "ABC", "x", "--type", "Incident"], deps);
+		expect(calls.create).toMatchObject([{ type: "Incident" }]);
 	});
 
 	test("show prints the item", async () => {

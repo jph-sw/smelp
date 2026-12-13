@@ -115,7 +115,7 @@ function ItemLink({
 					GROUP_COLOR[group ?? "backlog"],
 				)}
 			/>
-			<IssueTypeIcon type={issue.type} />
+			<IssueTypeIcon type={issue.type} projectId={issue.projectId} />
 			<span
 				className={cn(
 					"min-w-0 truncate",

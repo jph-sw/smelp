@@ -1,4 +1,4 @@
-import type { IssueType } from "@smelp/db";
+import type { DefaultIssueTypeName } from "@smelp/db";
 import * as v from "valibot";
 import type { ImportData, ImportIssue, SourceProfile } from "./import-plan";
 
@@ -447,13 +447,13 @@ export async function fetchGithubRepo(
 	};
 }
 
-const GITHUB_TYPES = new Map<string, IssueType>([
-	["bug", "bug"],
-	["task", "task"],
-	["feature", "story"],
-	["story", "story"],
-	["enhancement", "story"],
-	["epic", "epic"],
+const GITHUB_TYPES = new Map<string, DefaultIssueTypeName>([
+	["bug", "Bug"],
+	["task", "Task"],
+	["feature", "Story"],
+	["story", "Story"],
+	["enhancement", "Story"],
+	["epic", "Epic"],
 ]);
 
 export const GITHUB_PROFILE: SourceProfile<GithubIssue> = {
@@ -463,8 +463,8 @@ export const GITHUB_PROFILE: SourceProfile<GithubIssue> = {
 	typeOf: (issue) =>
 		GITHUB_TYPES.get(issue.type.trim().toLowerCase()) ??
 		(issue.labels.some((label) => label.trim().toLowerCase() === "bug")
-			? "bug"
-			: "task"),
+			? "Bug"
+			: "Task"),
 	priorityOf: () => "none",
 	// GitHub's own markup (#123, @login) stays as text: the link back to the issue
 	// keeps it readable.

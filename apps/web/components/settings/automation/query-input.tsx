@@ -8,6 +8,7 @@ import {
 import { useId } from "react";
 import { searchTokenSuggestions, searchTokens } from "#/lib/search-tokens";
 import { cn } from "#/lib/utils";
+import { useIssueTypes } from "../../issue/issue-type-icon";
 
 const TOKEN_CLASS = {
 	filter: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
@@ -20,12 +21,19 @@ export function QueryInput({
 	value,
 	onChange,
 	members,
+	projectId,
 }: {
 	value: string;
 	onChange: (value: string) => void;
 	members: string[];
+	projectId: string;
 }) {
-	const suggestions = searchTokenSuggestions(value, { members, projects: [] });
+	const types = useIssueTypes(projectId).map((type) => type.name);
+	const suggestions = searchTokenSuggestions(value, {
+		members,
+		projects: [],
+		types,
+	});
 	const tokens = searchTokens(value);
 	const hintId = useId();
 	return (

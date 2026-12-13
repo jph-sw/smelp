@@ -101,8 +101,11 @@ export const findProjectInsights = base
 
 		const items = (await sql`
 			SELECT id, state, createdAt, assignee, estimate FROM issue
-			WHERE projectId = ${input.projectId} AND type != 'epic'
-				AND deletedAt IS NULL
+			WHERE projectId = ${input.projectId} AND deletedAt IS NULL
+				AND type NOT IN (
+					SELECT name FROM issue_type
+					WHERE projectId = ${input.projectId} AND kind = 'epic'
+				)
 		`) as (FlowItem & Pick<tables["issue"], "assignee" | "estimate">)[];
 
 		const cycleTimes: number[] = [];

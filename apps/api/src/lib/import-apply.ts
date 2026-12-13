@@ -189,6 +189,7 @@ export async function applyPlan(
 				await tx`INSERT INTO project_counter ${tx(write.counter)}`;
 				await tx`INSERT INTO state ${tx(write.states)}`;
 				await tx`INSERT INTO resolution ${tx(write.resolutions)}`;
+				await tx`INSERT INTO issue_type ${tx(write.issueTypes)}`;
 				for (const rows of chunks(write.cycles, 400)) {
 					await tx`INSERT INTO cycle ${tx(rows)}`;
 				}

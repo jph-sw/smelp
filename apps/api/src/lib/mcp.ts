@@ -524,9 +524,11 @@ const AffectsReleaseNames = z
 		"The releases a bug was found in, by name from list_releases. The list replaces the item's affected releases, and an empty list removes them all.",
 	);
 const IssueType = z
-	.enum(DEFAULTS.ISSUE_TYPES)
+	.string()
+	.min(1)
+	.max(40)
 	.describe(
-		"The kind of work item. New items are tasks unless you say otherwise.",
+		'The kind of work item, by name from list_issue_types, like "Bug". New items get the project\'s first type, Task by default, unless you say otherwise.',
 	);
 const FieldValues = z
 	.record(
@@ -842,6 +844,22 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 	);
 
 	server.registerTool(
+		"list_issue_types",
+		{
+			annotations: { readOnlyHint: true },
+			description:
+				"A project's work item types, like Task, Bug, Story and Epic, in its order. Work items take a type by its name. Kind says what a type means: epic for types whose items group other items, bug for types that can name the releases they affect, and standard for every other type.",
+			inputSchema: { project: ProjectKey },
+		},
+		({ project }) =>
+			respond(async () =>
+				(await api.issueTypes.find({ projectId: project })).map(
+					({ name, kind }) => ({ name, kind }),
+				),
+			),
+	);
+
+	server.registerTool(
 		"list_fields",
 		{
 			annotations: { readOnlyHint: true },
@@ -1066,7 +1084,7 @@ function createServer(api: Api, appUrl: string, headers: Headers) {
 		{
 			annotations: { readOnlyHint: true },
 			description:
-				"Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<task|bug|story|epic>, priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, resolution:<name> (why a closed item was closed, like resolution:Duplicate), resolution:none (no resolution: the item is open), created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), is:awaiting-my-approval (in a state that needs approval, where you are an approver and haven't approved or declined yet), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:\"In Progress\", and a field name or value the same way, like field:\"Customer tier\"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can't take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn't a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project's backlog order, top first, and across projects, newest changes first. Instead of a query, pass savedSearch with the name of a saved search from list_saved_searches to run its query in its workspace.",
+				"Find work items whose key is exactly the text, whose title contains it, or whose title, description or comments contain all its words (a word also matches longer words it starts), at most 50. The query can also hold filters, alone or with text: assignee:me, assignee:<name or email>, assignee:none, label:<name>, state:<name>, type:<name> (a work item type, like type:Bug), priority:<none|low|medium|high|urgent>, project:<KEY>, cycle:<name>, cycle:current (the cycle running today), cycle:none, module:<name>, module:none, release:<name> (a fix release), release:none (no fix release), affects:<name> (an affected release), affects:none, reporter:me or reporter:<name or email> (who created it), watcher:me or watcher:<name or email>, parent:<KEY>, parent:none, resolution:<name> (why a closed item was closed, like resolution:Duplicate), resolution:none (no resolution: the item is open), created:<day>, updated:<day>, due:<day> and completed:<day> (the day it last entered a completed state; only items completed now match), where a day is a UTC day as YYYY-MM-DD, today, or days or weeks from today like -7d or +2w, optionally after <, <=, > or >=, like created:>=2026-11-01, updated:>=-7d or due:<=+1w, estimate:<points> (optionally after <, <=, > or >=, like estimate:>=3) and estimate:none, is:open (not completed or cancelled), is:overdue (open, due before today in UTC), is:blocked (open, and an open item blocks it), is:blocking (open, and it blocks an open item), is:awaiting-my-approval (in a state that needs approval, where you are an approver and haven't approved or declined yet), has:attachment, has:comment, state-group:<backlog|unstarted|started|completed|cancelled>, and field:<name>=<value> for a custom field (an option by name, a person by name, email or me, a checkbox by yes or no, a number, a YYYY-MM-DD day, or exact text ignoring case). Quote a value with spaces, like state:\"In Progress\", and a field name or value the same way, like field:\"Customer tier\"=Gold. The same filter twice matches either value, and so does the same field twice, except the day filters and estimate:, whose bounds all apply so two make a range; different filters all apply. OR (uppercase) between filters or groups matches either side, and parentheses group, like (type:bug priority:urgent) OR assignee:me; filters side by side bind tighter than OR, and the same filter twice in separate groups must match both. A minus before a filter or a group leaves out what it matches, like -label:bug, -is:open or -(type:bug priority:low); a minus before plain text, like -bug, is just text. Plain text always applies to the whole search, so it can't take an OR, and a search with no filters is all text. An unclosed parenthesis, a ) without a (, or an OR without a filter or group on each side is an error. A name or parent key nothing matches is an error. sort:<field>, or sort:-<field> for descending, orders the whole result by priority, due, created, updated, estimate or rank; items with no due day or estimate come last either way. It isn't a filter: it goes outside parentheses, never after a minus or next to an OR, at most once per search, and a search of only sort: lists every item in that order. Without it, within one project they come in the project's backlog order, top first, and across projects, newest changes first. Instead of a query, pass savedSearch with the name of a saved search from list_saved_searches to run its query in its workspace.",
 			inputSchema: {
 				query: z.string().min(2).max(200).optional(),
 				savedSearch: z

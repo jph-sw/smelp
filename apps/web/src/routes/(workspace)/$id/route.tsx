@@ -8,6 +8,7 @@ import { KeyboardShortcutsDialog } from "#/components/sidebar/keyboard-shortcuts
 import { AppSidebar } from "#/components/sidebar/sidebar";
 import { SidebarInset, SidebarProvider } from "#/components/ui/sidebar";
 import { VerifyEmailBanner } from "#/components/verify-email-banner";
+import { workspaceIssueTypesQueryOptions } from "#/lib/data/issue-type";
 import { projectsQueryOptions } from "#/lib/data/project";
 import {
 	workspaceQueryOptions,
@@ -50,6 +51,9 @@ export const Route = createFileRoute("/(workspace)/$id")({
 					workspacesQueryOptions({ userId: user.id }),
 				),
 			queryClient.ensureQueryData(projectsQueryOptions({ workspaceId: id })),
+			queryClient.ensureQueryData(
+				workspaceIssueTypesQueryOptions({ workspaceId: id }),
+			),
 		]);
 	},
 	errorComponent: ErrorPage,

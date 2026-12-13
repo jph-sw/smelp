@@ -35,7 +35,7 @@ import { useAllowedStates } from "#/lib/data/state-transitions";
 import { isOverdue, localDay } from "#/lib/due-date";
 import { toastError } from "#/lib/errors";
 import { type IssuePriority, isIssuePriority } from "#/lib/issue-priorities";
-import { type IssueType, isIssueType } from "#/lib/issue-types";
+import { findIssueType } from "#/lib/issue-types";
 import { cn, formatDate, formatRelativeTime } from "#/lib/utils";
 import {
 	AlertDialog,
@@ -63,7 +63,7 @@ import { AssigneeSelect } from "./assignee-select";
 import { CustomFieldsGroup } from "./custom-field-control";
 import { IssueDevelopment } from "./issue-development";
 import { ISSUE_PRIORITY_ITEMS } from "./issue-priority-icon";
-import { ISSUE_TYPE_ITEMS } from "./issue-type-icon";
+import { issueTypeItems, useIssueTypes } from "./issue-type-icon";
 import { LabelSelect } from "./label-select";
 import { MoveBlockedHint } from "./move-blocked-hint";
 import { MoveItemDialog } from "./move-item-dialog";
@@ -336,7 +336,7 @@ export function IssueProperties({
 	/** The project's custom fields, in their list order. */
 	customFields: CustomField[];
 	onUpdate: (changes: {
-		type?: IssueType;
+		type?: string;
 		priority?: IssuePriority;
 		state?: string;
 		assignee?: string | null;
@@ -359,6 +359,7 @@ export function IssueProperties({
 	});
 
 	const { data: user } = useSuspenseQuery(currentUserQueryOptions);
+	const types = useIssueTypes(issue.projectId);
 	const moveBlocked = useMoveBlocker(issue.projectId);
 	// Only the states the project lets the item move to, and its own.
 	const allowedStates = useAllowedStates(states, issue.state);
@@ -526,8 +527,8 @@ export function IssueProperties({
 					label="Type"
 					value={issue.type}
 					disabled={!canWrite}
-					onChange={(type) => isIssueType(type) && onUpdate({ type })}
-					items={ISSUE_TYPE_ITEMS}
+					onChange={(type) => onUpdate({ type })}
+					items={issueTypeItems(types)}
 				/>
 			</PropertyGroup>
 
@@ -586,7 +587,7 @@ export function IssueProperties({
 						/>
 					</PropertyRow>
 				)}
-				{issue.type === "bug" &&
+				{findIssueType(types, issue.type)?.kind === "bug" &&
 					(releases.length > 0 || issue.affectsReleaseIds.length > 0) && (
 						<PropertyRow label="Affects release">
 							<ReleaseSelect

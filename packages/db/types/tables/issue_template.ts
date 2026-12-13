@@ -1,10 +1,11 @@
-import type { IssuePriority, IssueType } from "./issue";
+import type { IssuePriority } from "./issue";
 
 export type issue_template = {
 	id: string;
 	projectId: string;
 	name: string;
-	type: IssueType;
+	/** The name of one of its project's types (issue_type.name). */
+	type: string;
 	/** Markdown, like an item's description. */
 	description: string;
 	priority: IssuePriority;

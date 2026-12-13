@@ -41,8 +41,11 @@ export const createdCompletedGadget = defineGadget({
 		const bucket: Bucket = config.days === 30 ? "day" : "week";
 		const items = (await sql`
 			SELECT id, state, createdAt FROM issue
-			WHERE projectId = ${project.id} AND type != 'epic'
-				AND deletedAt IS NULL
+			WHERE projectId = ${project.id} AND deletedAt IS NULL
+				AND type NOT IN (
+					SELECT name FROM issue_type
+					WHERE projectId = ${project.id} AND kind = 'epic'
+				)
 		`) as FlowItem[];
 		const inPeriod = (time: number) => time >= from && time <= now;
 		const doneAts = (await flowsOfDone(items, await stateGroupsOf(project.id)))

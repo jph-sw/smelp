@@ -31,8 +31,8 @@ export const LINEAR_PROFILE: SourceProfile<LinearIssue> = {
 	// Linear has no item types. Its default "Bug" label is the closest thing.
 	typeOf: (issue) =>
 		issue.labels.some((label) => label.trim().toLowerCase() === "bug")
-			? "bug"
-			: "task",
+			? "Bug"
+			: "Task",
 	priorityOf: (issue) => priorityOf(issue.priority),
 	// Descriptions are Markdown already, which is what smelp stores.
 	rewrite: (text) => text,

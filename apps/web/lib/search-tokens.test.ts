@@ -4,6 +4,7 @@ import { searchTokenSuggestions, searchTokens } from "./search-tokens";
 const sources = {
 	members: ["Ada Lovelace", "grace"],
 	projects: ["WEB", "API"],
+	types: ["Task", "Bug", "Story", "Epic"],
 };
 const tokens = (text: string) =>
 	searchTokenSuggestions(text, sources).map((s) => s.token);
@@ -25,7 +26,7 @@ describe("searchTokenSuggestions", () => {
 		]);
 		expect(tokens('assignee:"ad')).toEqual(['assignee:"Ada Lovelace"']);
 		expect(tokens("is:o")).toEqual(["is:open", "is:overdue"]);
-		expect(tokens("type:B")).toEqual(["type:bug"]);
+		expect(tokens("type:B")).toEqual(["type:Bug"]);
 		expect(tokens("project:w")).toEqual(["project:WEB"]);
 	});
 
